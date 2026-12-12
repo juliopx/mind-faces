@@ -1,0 +1,39 @@
+name: Bug report
+description: Something in the library, the C engine or the demo does not work as documented.
+labels: [bug]
+body:
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part
+      options:
+        - TypeScript library (ts/)
+        - C engine (c/, mind_cubo)
+        - C desktop library (c/desktop, mind_face)
+        - Demo page
+        - Build or tooling
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you expected and what happened instead. Screenshots or a short video help for anything visual.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: The smallest steps or code that show it.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Browser and GPU (WebGPU, WebGL2), or OS, compiler and target for the C engine.

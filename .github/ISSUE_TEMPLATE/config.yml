@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/juliopx/mind-faces/security/advisories/new
+    about: Report it privately, never in a public issue (SECURITY.md).
+  - name: Ask a question
+    url: https://github.com/juliopx/mind-faces/discussions
+    about: Questions and ideas go to Discussions; issues are for bugs and feature requests.
+  - name: How to contribute
+    url: https://github.com/juliopx/mind-faces/blob/HEAD/CONTRIBUTING.md
+    about: Setup, the check command and how to add a shape, an emotion or a palette.

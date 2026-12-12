@@ -1,0 +1,38 @@
+# TypeScript half
+node_modules/
+ts/dist/
+# The package's copies of the repository's LICENSE and NOTICE (ts/tools/build.ts)
+ts/LICENSE
+ts/NOTICE
+ts/demo/dist/
+*.tsbuildinfo
+
+# C half: host and desktop builds
+c/host/cubo_host
+c/host/cubo_goldens
+c/desktop/build/
+build/
+
+# ESP-IDF (c/bench_s3)
+c/bench_s3/managed_components/
+c/bench_s3/sdkconfig
+c/bench_s3/sdkconfig.old
+c/bench_s3/dependencies.lock
+
+.DS_Store
+
+# Agent tools' personal settings
+.claude/settings.local.json
+
+# ESP-IDF example (examples/esp32-lvgl)
+examples/esp32-lvgl/build/
+examples/esp32-lvgl/managed_components/
+examples/esp32-lvgl/sdkconfig
+examples/esp32-lvgl/sdkconfig.old
+examples/esp32-lvgl/dependencies.lock
+# Web examples
+examples/*/node_modules/
+examples/*/dist/
+# The registry package's copies of the repository's LICENSE and NOTICE (.github/workflows/publish.yml)
+c/LICENSE
+c/NOTICE

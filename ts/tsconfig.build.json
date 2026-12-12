@@ -1,0 +1,15 @@
+{
+  // The library alone (`pnpm build`, tools/build.ts), with no Node types: src/ must not lean on Node.
+  // No source or declaration maps: the package ships dist/ without src/, which they would point at.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "sourceMap": false,
+    "declarationMap": false,
+    "rootDir": "src",
+    "outDir": "dist",
+    "types": []
+  },
+  "include": ["src/**/*"],
+  "exclude": ["test", "dist", "node_modules"]
+}

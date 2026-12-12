@@ -1,0 +1,5 @@
+:root { --font-mono: ui-monospace, monospace; --current-color: #b19cd9; }
+html[data-state='thinking'] { --current-color: #00bbff; }
+
+/* Optional: the size of the big face (xl). */
+.hero { --face-xl-size: 9rem; }

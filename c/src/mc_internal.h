@@ -1,0 +1,313 @@
+/* Internal declarations shared by the mind_cubo sources. Not part of the public API. */
+#ifndef MC_INTERNAL_H
+#define MC_INTERNAL_H
+
+#include "mind_cubo.h"
+
+#include <math.h>
+
+/* The per-pixel code, kept out of the S3's 16 KB flash instruction cache: in IRAM under ESP-IDF,
+ * plain elsewhere. */
+#if defined(ESP_PLATFORM) && !defined(MC_HOT)
+#include "esp_attr.h"
+#define MC_HOT IRAM_ATTR
+#endif
+#ifndef MC_HOT
+#define MC_HOT
+#endif
+
+/* Scratch only the preparation uses: in PSRAM under ESP-IDF (when its .bss may go there), plain
+ * elsewhere (a host build may name a section, to measure it apart). */
+#if defined(ESP_PLATFORM) && !defined(MC_COLD)
+#include "esp_attr.h"
+#define MC_COLD EXT_RAM_BSS_ATTR
+#elif !defined(MC_COLD)
+#define MC_COLD
+#endif
+
+/* Cycle profile (MC_PROFILE, single-core runs): the caller supplies the clock (the S3's CCOUNT). Slots:
+ * 0 prepare, 1 rows, 2 shape coverage (and the spans' row masks), 3 interior runs, 4 hull band (a mesh
+ * body's rows), 5 black, 6 the feature pixels' compositing, packing and writing, 7 the pixel loop's
+ * bookkeeping (shade runs, feature boxes); a mesh body's preparation (inside 0): 8 its vertices, 9 its
+ * triangles and band lists, 10 its silhouette; and inside 4, 11 the silhouette's pixels. */
+#define MC_PROF_SLOTS 12
+#ifdef MC_PROFILE
+#if defined(__XTENSA__)
+static inline uint32_t mc_prof_clock(void) { uint32_t c; __asm__ volatile("rsr %0, ccount" : "=r"(c)); return c; }
+#else
+uint32_t mc_prof_clock(void);
+#endif
+extern uint32_t mc_prof[MC_PROF_SLOTS];
+#define PROF_T(v) uint32_t v = mc_prof_clock()
+#define PROF_ADD(slot, v) (mc_prof[slot] += mc_prof_clock() - (v))
+#else
+#define PROF_T(v) ((void)0)
+#define PROF_ADD(slot, v) ((void)0)
+#endif
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+#define MC_PI 3.14159265358979f
+#define MC_DEG (MC_PI / 180.0f)
+
+/* ── Constants: mind_faces.h ───────────────────────────────────────────────────────────────
+ * The face's numbers come from mind_faces.h, the header the mind-faces library generates
+ * (ts/c/mind_faces.h; regenerated and copied by host/sync_faces.sh, never edited by hand).
+ * Here they only get the engine's names. A value the watch derives from others is still derived,
+ * from the MF_ entries, when the header's literal (computed in double) differs by 1 ulp from the
+ * watch's float computation: that way the watch draws exactly what it drew before. */
+#include "mind_faces.h"
+
+#define MC_CUBE_HALF MF_CUBE_HALF
+#define MC_CORNER_RADIUS MF_CUBE_CORNER_RADIUS
+#define MC_FACE_WIDTH MF_FACE_WIDTH
+#define MC_FACE_DEPTH MF_FACE_DEPTH
+#define MC_MAX_LIGHT MF_MAX_LIGHT
+#define MC_MAX_SHADE MF_MAX_SHADE
+#define MC_SHADING_THRESHOLD MF_SHADING_THRESHOLD
+#define MC_FEATURE_ALPHA MF_FEATURE_ALPHA
+
+/* MF: one design em is 48*288/346 face units; x0.693 in box units. MC_BOX_UNITS_PER_MF_EM and
+ * MC_CUBE_PERSPECTIVE are derived in float (the header's MF_ values are 1 ulp lower). */
+#define MC_EYE_UNITS_PER_MF_EM MF_EYE_UNITS_PER_MF_EM
+#define MC_BOX_UNITS_PER_MF_EM (MC_EYE_UNITS_PER_MF_EM * (MC_FACE_WIDTH / 100.0f))
+#define MC_MF_PERSPECTIVE_EM MF_PERSPECTIVE_EM
+#define MC_CUBE_PERSPECTIVE (MC_MF_PERSPECTIVE_EM * MC_BOX_UNITS_PER_MF_EM)
+
+/* The face while the cube spins (cubeRig.ts FACE_SPIN_*). */
+#define MC_FACE_SPIN_DROP MF_FACE_SPIN_DROP
+#define MC_FACE_SPIN_ROLL_DEG MF_FACE_SPIN_ROLL_DEG
+#define MC_FACE_SPIN_YAW_DEG MF_FACE_SPIN_YAW_DEG
+/* The spin axis's drift is sin(t / 1900) and cos(t / 2700): its clocks wrap at these (ms). */
+#define MC_SPIN_DRIFT_X_WRAP (2 * MC_PI * MF_SPIN_DRIFT_X_MS)
+#define MC_SPIN_DRIFT_Z_WRAP (2 * MC_PI * MF_SPIN_DRIFT_Z_MS)
+
+/* FACE_LAYOUT */
+#define MC_EYE_X MF_FACE_EYE_X
+#define MC_EYE_Y MF_FACE_EYE_Y
+#define MC_EYE_SCALE MF_FACE_EYE_SCALE
+#define MC_MOUTH_Y MF_FACE_MOUTH_Y
+#define MC_MOUTH_SCALE MF_FACE_MOUTH_SCALE
+
+/* The head (cubeRig.ts): HEAD_GAIN, HEAD_REACH, HEAD_KNEE and the reach per axis
+ * ((HEAD_ENVELOPE_DEG + DRIFT_MAX_DEG) * HEAD_REACH; z without drift). x and y are derived in float
+ * (MF_HEAD_LIMIT_X_DEG and _Y_DEG are 1 ulp lower); z is the header's, identical. */
+#define MC_HEAD_GAIN MF_HEAD_GAIN
+#define MC_HEAD_REACH MF_HEAD_REACH
+#define MC_HEAD_KNEE MF_HEAD_KNEE
+#define MC_HEAD_LIMIT_X ((MF_HEAD_ENVELOPE_X_DEG + MF_DRIFT_MAX_X_DEG) * MC_HEAD_REACH)
+#define MC_HEAD_LIMIT_Y ((MF_HEAD_ENVELOPE_Y_DEG + MF_DRIFT_MAX_Y_DEG) * MC_HEAD_REACH)
+#define MC_HEAD_LIMIT_Z MF_HEAD_LIMIT_Z_DEG
+
+/* motionConstants.ts (em of MindFace's design: d / 288) */
+#define MC_SACCADE_RANGE_X MF_SACCADE_RANGE_X_EM
+#define MC_SACCADE_RANGE_Y MF_SACCADE_RANGE_Y_EM
+#define MC_BREATH_AMP_EM MF_BREATH_AMP_EM
+#define MC_BREATH_HARMONIC_EM MF_BREATH_HARMONIC_EM
+#define MC_BREATH_MAX_EM MF_BREATH_MAX_EM
+#define MC_EYE_DIV_OUT MF_EYE_DIVERGENCE_OUT
+#define MC_EYE_DIV_IN MF_EYE_DIVERGENCE_IN
+#define MC_BLINK_CLOSED_SCALE MF_BLINK_CLOSED_SCALE
+#define MC_MOUTH_MAX_OPEN MF_MOUTH_MAX_OPEN
+#define MC_MOUTH_LABIAL MF_MOUTH_OPEN_LABIAL
+
+/* cubeMouth.ts */
+#define MC_MOUTH_OPEN_DEPTH MF_MOUTH_OPEN_DEPTH
+#define MC_MOUTH_PRESS_NARROW MF_MOUTH_PRESS_NARROW
+#define MC_MOUTH_PRESS_FLAT MF_MOUTH_PRESS_FLAT
+#define MC_MOUTH_OVAL_WIDEN MF_MOUTH_OVAL_WIDEN
+#define MC_MOUTH_SAMPLES MF_MOUTH_SAMPLES_PER_SEGMENT
+
+/* The engine's state enum (mind_cubo.h) follows the order of MF_CUBE_STATES: each state's palette
+ * and face are built from their tables row by row. Checked at compile time (C99: an array of
+ * negative size if they differ). */
+#define MC_MF_STATE_INDEX(state) MC_MF_STATE_##state,
+enum { MF_CUBE_STATES(MC_MF_STATE_INDEX) MC_MF_STATE_COUNT };
+#undef MC_MF_STATE_INDEX
+#define MC_MF_STATE_CHECK(state) typedef char mc_state_order_##state[MC_MF_STATE_##state == (int)MIND_CUBO_##state ? 1 : -1];
+MF_CUBE_STATES(MC_MF_STATE_CHECK)
+#undef MC_MF_STATE_CHECK
+typedef char mc_state_count[(int)MC_MF_STATE_COUNT == (int)MIND_CUBO_STATE_COUNT && MF_CUBE_STATE_COUNT == (int)MIND_CUBO_STATE_COUNT ? 1 : -1];
+
+/* Mouth kinds (mind_cubo_shape_t.mouth_kind). */
+enum { MC_MOUTH_STATIC = 0, MC_MOUTH_LINE, MC_MOUTH_STRETCH, MC_MOUTH_ELLIPSE };
+enum { MC_SHAPE_PATH = 0, MC_SHAPE_ELLIPSE = 1 };
+
+/* ── Division-free reciprocal and square roots ────────────────────────────────────────────
+ * The S3's compiler turns a float division into a software call (__divsf3) and sqrtf into a
+ * library call; these are a bit-trick estimate refined by Newton steps (3 for the reciprocal: the
+ * relative error 0.125 -> 6e-8; 2 for 1/sqrt: 1.8e-3 -> 1e-7), the same code on the host and the
+ * S3, so both draw the same pixels. Domain: x > 0 (mc_rsqrt(0) is large and finite, mc_sqrt(0)
+ * is 0); mc_rcp keeps the sign. */
+static inline float mc_rcp(float x)
+{
+    union { float f; uint32_t i; } u;
+    float a = x < 0 ? -x : x;
+    u.f = a;
+    u.i = 0x7EF311C7u - u.i;
+    float y = u.f;
+    y = y * (2.0f - a * y);
+    y = y * (2.0f - a * y);
+    y = y * (2.0f - a * y);
+    return x < 0 ? -y : y;
+}
+
+static inline float mc_rsqrt(float x)
+{
+    union { float f; uint32_t i; } u;
+    u.f = x;
+    u.i = 0x5F375A86u - (u.i >> 1);
+    float y = u.f, h = 0.5f * x;
+    y = y * (1.5f - h * y * y);
+    y = y * (1.5f - h * y * y);
+    return y;
+}
+
+static inline float mc_sqrt(float x) { return x > 0 ? x * mc_rsqrt(x) : 0.0f; }
+
+/* ── Shared helpers ───────────────────────────────────────────────────────────────────────── */
+
+void mc_mat_apply(const float m[3][3], const float v[3], float out[3]);
+void mc_head_matrix(float rx, float ry, float rz, float out[3][3]);
+float mc_soft_limit(float x, float limit, float knee);
+void mc_drawn_head(const float pose[3], float amplitude, float out[3]);
+float mc_clamp01(float v);
+/** drawTurnVariation from its nine draws: a hop's wobble from MF_HOP_WOBBLE_*, a turn's from
+ *  MF_TURN_WOBBLE_* (mind_cubo_turn_variation is the turn's). */
+void mc_turn_variation(const float u[MIND_CUBO_TURN_DRAWS], bool hop, mind_cubo_turn_variation_t *v);
+/** sphereDirection: the unit vector (sqrt(1 - z^2) cos phi, sqrt(1 - z^2) sin phi, z), z = 2u - 1,
+ *  phi = 2 pi v: uniform on the sphere for uniform u, v. */
+void mc_sphere_direction(float u, float v, float out[3]);
+/** A spin's swell and a hop's squash at progress p, as height scales minus 1 (0 at both ends and
+ *  outside), and a hop's motion. */
+float mc_spin_turn_bulge(float p);
+float mc_hop_squash(float p);
+float mc_hop_motion(float p);
+
+/** The avatar shapes (mc_avatar.c, MF_AVATAR_SHAPES in flash): the rest pose, the turn set and the
+ *  face layout of a row. */
+typedef struct {
+    float rest[3][3];
+    float axes[MF_AVATAR_MAX_SPIN_AXES][3]; /* spin axes (unit; `naxes` of them): WORLD axes, the turn on the
+                                             * left of the orientation, R(axis) · rest; a roll's axes are
+                                             * the body's own, on the right */
+    uint8_t rolls, naxes;                   /* rolls: a quarter or half turn about its own axes */
+    float face_s, face_y, face_d;           /* the face plane: scale, drop and depth (box units) */
+} mc_avatar_shape_t;
+/** The motion's half of mind_cubo_set_avatar (mc_anim.c): its rest pose and turn set. The tests
+ *  that replay the motion alone call it directly. */
+struct mind_cubo_anim;
+void mc_anim_set_avatar(struct mind_cubo_anim *anim, int shape);
+/** mind_cubo_set_mesh's: which shape that mesh is (the cube's, or MIND_CUBO_AVATAR_CUSTOM). */
+void mc_avatar_mesh_set(const mind_cubo_mesh_t *mesh);
+/** A row (an unknown index: the cube's). */
+const mc_avatar_shape_t *mc_avatar_shape(int shape);
+/** A shape's rest pose: the cube's is mind_cubo_rest_matrix's, to the bit. */
+void mc_avatar_rest(int shape, float m[3][3]);
+
+/** The thinking spin at a phase of its turn ([0, 1); the identity at 0), its axis drifted by tx and tz
+ *  ms of spin (mind_cubo_spin_turn with its clocks apart, so the motion can wrap them), and its
+ *  stretch (height scale minus 1). */
+void mc_spin_matrix(float phase, float tx, float tz, float m[3][3]);
+float mc_spin_stretch(float phase);
+
+/** The body of one frame of the motion (cubeRoll.ts CubeRoll.step and CubeSpin.step, as cubeView.ts
+ *  composes them): what mind_cubo_anim_tick puts in the scene from the roll and the spin. The motion's
+ *  clock must already be advanced by dt. Draws from the anim's seed only when a turn starts. The host
+ *  tests replay the library's parity table with it. */
+typedef struct {
+    float orient[3][3], stretch_m1, face_turn[4], face_spin[3], motion, colour[3], face_opacity;
+    bool woke;
+} mc_body_t;
+void mc_anim_body(mind_cubo_anim_t *anim, float dt, mc_body_t *out);
+
+/** A part's path, SVG `d`, parsed into absolute M L Q C Z segments appended to the part's pool.
+ *  Returns false on a syntax error or a full pool (what was parsed stays). */
+bool mc_path_parse(mind_cubo_part_t *part, const char *d);
+
+/** A flattened outline: points, with subpath boundaries. */
+#define MC_FLAT_MAX_PTS 512
+#define MC_FLAT_MAX_SUB 32
+typedef struct {
+    int npts;
+    float x[MC_FLAT_MAX_PTS], y[MC_FLAT_MAX_PTS];
+    int nsub;
+    int sub_start[MC_FLAT_MAX_SUB];
+    int sub_len[MC_FLAT_MAX_SUB];
+    bool sub_closed[MC_FLAT_MAX_SUB];
+} mc_flat_t;
+
+/** Flattens segments within `tol` (segment units). Appends to `out`. */
+void mc_flatten(const mind_cubo_seg_t *segs, int nseg, float tol, mc_flat_t *out);
+/** Samples segments as the web's `sampleSegments`: the M point, then `per` steps per segment. */
+int mc_sample_segments(const mind_cubo_seg_t *segs, int nseg, int per, float *xs, float *ys, int cap);
+
+/** The mouth at an aperture: writes the morphed shapes into `out` (same order). */
+void mc_mouth_frame(const mind_cubo_part_t *mouth, float open, float press, mind_cubo_part_t *out);
+
+/* ── The body as a 3D mesh (mc_mesh.c) ────────────────────────────────────────────────────── */
+
+#define MC_BODY_ROWS 640 /* the largest box a mesh body is drawn in */
+/** Prepares the mesh for a frame: turned by `m`, `k` px per box unit, its centre at (ox, oy) px
+ *  from the box's corner, clipped to the columns [x0, x1) and rows [y0, y1) of the box. False: no
+ *  mesh, or the box is too large (the caller then draws the cube as before). */
+/* The body's colours, in the mesh's work memory (PSRAM on the watch: nothing in internal RAM, and
+ * nothing at all without a mesh): per fresnel, the 8-bit colour (the edge pixels' tone), the colour
+ * in the target's format and, for the 16-bit targets, one per place in a 4 x 4 dither tile at
+ * [((y & 3) << 10) | ((x & 3) << 8) | fresnel]. NULL without a mesh. */
+#define MC_BODY_SHADES (16 * 256)
+typedef struct {
+    uint16_t shades[MC_BODY_SHADES];
+    uint32_t px[256];
+    uint8_t rgb[256][3];
+} mc_body_colours_t;
+mc_body_colours_t *mc_body_colours(void);
+/** A row of cells for `mc_body_row`, one per column of the largest box, from the mesh's work memory:
+ *  one for each of the MC_BODY_TASKS tasks that may draw rows at once (the watch's two cores). NULL
+ *  when all are taken; give it back with `mc_body_cells_give`. */
+#define MC_BODY_TASKS 2
+uint16_t *mc_body_cells_take(void);
+void mc_body_cells_give(uint16_t *cells);
+/** Whether the last prepared frame listed its triangles per band (false: the lists did not fit and
+ *  every row looked at every triangle; the host tests require true). */
+bool mc_body_banded(void);
+/* sx, sy: the body's stretch on screen (the positions' x and y scaled about the centre; the normals
+ * keep m's rotation). */
+bool mc_body_prepare(const float m[3][3], float sx, float sy, float k, float ox, float oy, int box, int x0, int y0, int x1, int y1);
+/** mind_cubo_set_mesh for a body that may hide parts of itself (`self_hiding`): each row keeps a depth
+ *  per pixel, and the outline's antialiasing applies only where the body meets the background. The
+ *  work memory then also holds a depth per vertex, a depth plane per triangle and a row of depths per
+ *  task (mc_body_work_size). */
+bool mc_body_set_mesh(const mind_cubo_mesh_t *mesh, bool self_hiding, void *work, size_t work_bytes);
+size_t mc_body_work_size(const mind_cubo_mesh_t *mesh, bool self_hiding);
+/** The tests': the band list's length, and whether every array in the work memory is aligned to its
+ *  type (4 bytes for the floats and ints, 2 for the 16-bit ones). */
+int mc_body_band_cap(void);
+/** Rows of a self-hiding body drawn without depth, by a task beyond MC_BODY_TASKS (since its mesh was
+ *  set): 0 on the watch. */
+uint32_t mc_body_spare_rows(void);
+bool mc_body_aligned(void);
+
+/** The face plane's layout (mind_cubo_set_avatar): its scale (1: the cube's face, 69.3 box units
+ *  across), its drop (box units, down) and its depth in front of the centre (box units; the cube's is
+ *  MC_FACE_DEPTH). Read at the next prepare. */
+void mc_render_face_layout(float s, float y, float d);
+/** One row of the prepared body, into `cov` (one cell per column of the box; the clipped columns
+ *  are written, the body's are [*lo, *hi], none when lo > hi). A cell: bits 0-7 the fresnel (0
+ *  face-on .. 255 edge-on), bits 8-14 how much of the pixel the body covers (0..127), bit 15 the
+ *  pixel's centre is in the body. Rows may be asked in any order, from several tasks at once. */
+void mc_body_row(int row, uint16_t *cov, int *lo, int *hi);
+
+/** The drawing task's next wake, in ticks: `wake` (the last) unchanged while the task is on time
+ *  (now - wake < period: it sleeps until wake + period); behind, one tick from now (returns
+ *  now + 1 - period). Never a whole period after a frame longer than the period (that halved the frame
+ *  rate of a body a hair slower than it), never a burst to catch up, and always a tick for the idle
+ *  task (its watchdog). Unsigned: across the counter's wrap. */
+uint32_t mc_frame_wake(uint32_t now, uint32_t wake, uint32_t period);
+
+/** Decodes one UTF-8 code point; returns bytes consumed (0 at the end). */
+int mc_utf8_next(const char *s, uint32_t *cp);
+
+#endif

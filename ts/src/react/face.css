@@ -1,0 +1,92 @@
+/*
+ * MindFace's face: an avatar's body (the cube by default) in the state's colour with the MindEmotion
+ * painted on its front (docs/design.md), built and moved by avatar/avatarView.ts from the S3 shared
+ * loop (faceLoop.ts), only while the face is rendered, the tab is visible and there is no
+ * reduced-motion preference. No glow, no ring, no particles (D6, D7). This sheet only lays the box
+ * out; every colour and transform inside it is the renderer's.
+ *
+ * The box is fixed and square: the old glyph line (1em) plus the motion room above and below
+ * (`--face-room-y`, the same numbers as S3's, so the header row keeps its height). The body at rest
+ * fills about 80% of its height, and `overflow: clip` holds a fallback character too wide for its
+ * slot. Only transforms move, so nothing around a face shifts.
+ *
+ * The box is the size container: the renderer writes its motion in `cqw` (1cqw = 1% of the box), so
+ * the same numbers serve the header's 35px and the call's 300px.
+ */
+
+.face {
+  --face-box: calc(1em + 2 * var(--face-room-y));
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+  width: var(--face-box);
+  height: var(--face-box);
+  container-type: size;
+  overflow: clip;
+  line-height: 1;
+  font-family: var(--font-mono);
+  font-weight: 400;
+  color: var(--current-color);
+}
+
+/* The sizes: the header's 20px (also the thread's loading sign), the entity list's and sign-in screens'
+   32px, and the large face, the call's (S7), 16% of the shorter side by default so the box (2.06em) is a
+   third of it and a landscape phone fits too. A screen sets `--face-xl-size` on an ancestor instead of
+   restating the face's type: the call's stage does (apps/web/src/call/callPanel.css, from the room it leaves). The
+   room is cube/cubeRig.ts CUBE_ROOM_Y_EM. */
+.face-md { font-size: 20px; --face-room-y: 0.38em; }
+.face-lg { font-size: 32px; --face-room-y: 0.44em; }
+.face-xl { font-size: var(--face-xl-size, clamp(4rem, 16vmin, 9rem)); --face-room-y: 0.53em; }
+
+/* The breath moves the body and its face together. */
+.cube-rig { position: absolute; inset: 0; }
+
+/* The painted face: 69.3% of the box, centred; the renderer adds MindFace's perspective and turn.
+   Its features take the body's colour, deeper (`--cube-feature`). */
+.cube-face {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 69.3%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  color: var(--cube-feature, currentColor);
+}
+.cube-face > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+/* A blink, and a mouth set as text, scale each part about its own centre. */
+.cube-eye,
+.cube-mouth { transform-box: fill-box; transform-origin: center; }
+/* The talking mouth opens into a filled shape under its stroke (cube/cubeMouth.ts): it is painted in
+   the opaque feature colour and its layer carries the feature's alpha (cube/facePlane.ts), so the fill and the
+   stroke never double it where they overlap. */
+.cube-mouth { color: var(--cube-feature-solid, currentColor); }
+
+/* An avatar's body (avatar/avatarView.ts, docs/design.md): the GPU's canvas over its silhouette,
+   both the whole box. The view says which one shows (`data-avatar-body`): the canvas once it holds a
+   frame, the silhouette before (no flash, no layout shift), while the renderer itself loads (react/Face.tsx),
+   under reduced motion, in forced colours and with no GPU. Under reduced motion a new state's colour fades
+   in 200 ms. */
+.avatar-body { position: absolute; inset: 0; }
+.avatar-silhouette,
+.avatar-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.avatar-silhouette { overflow: visible; }
+.face[data-avatar-body='gpu'] .avatar-silhouette,
+.face:not([data-avatar-body='gpu']) .avatar-canvas { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .avatar-hull { transition: fill 200ms linear; }
+}
+
+/* Only a live face moves; only it gets a compositing hint. */
+@media (prefers-reduced-motion: no-preference) {
+  .face[data-live] :is(.cube-rig, .cube-face) { will-change: transform; }
+}
+
+/* Forced colours: a plain outline with the face in the system text colour, no shading. */
+@media (forced-colors: active) {
+  .face { forced-color-adjust: none; color: CanvasText; }
+  .cube-face { color: CanvasText; }
+  .cube-mouth { color: CanvasText; opacity: 1; }
+  .avatar-canvas { display: none; }
+  .face[data-avatar-body] .avatar-silhouette { visibility: visible; }
+  .avatar-hull { fill: Canvas; stroke: CanvasText; stroke-width: 2.5; transition: none; }
+}

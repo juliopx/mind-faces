@@ -1,0 +1,54 @@
+# Weekly dependency updates, as pull requests into develop (CONTRIBUTING.md, "Branches"). Minor and patch
+# updates come grouped, one pull request per ecosystem and directory; a major update comes alone, since it
+# may need code changes. Commit titles follow Conventional Commits, so release-please reads them: `ci(deps)`
+# for the workflows' actions, `chore(deps)` and `chore(deps-dev)` for npm.
+version: 2
+updates:
+  # The actions every workflow pins to a commit: Dependabot moves the pin and the release comment together.
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
+    labels: [dependencies, "area: release"]
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # The library's development tools (it has no runtime dependencies; React is an optional peer).
+  - package-ecosystem: npm
+    directory: /ts
+    target-branch: develop
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      prefix-development: chore
+      include: scope
+    labels: [dependencies, "area: web"]
+    groups:
+      ts:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # The web examples have no lockfile and caret ranges, so this raises a range only for a new major (React,
+  # Vite, TypeScript), which the check then builds. Their mind-faces version is release-please's.
+  - package-ecosystem: npm
+    directories: [/examples/react-vite, /examples/vanilla]
+    target-branch: develop
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      prefix-development: chore
+      include: scope
+    labels: [dependencies, "area: web"]
+    ignore:
+      - dependency-name: mind-faces
+    groups:
+      examples:
+        patterns: ["*"]

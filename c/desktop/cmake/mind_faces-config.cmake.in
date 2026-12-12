@@ -1,0 +1,6 @@
+# mind_faces: Mind's face for desktop apps (find_package(mind_faces CONFIG REQUIRED), then link
+# mind_faces::mind_faces). The static library needs libm on Linux, which the target names itself.
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/mind_faces-targets.cmake")
+check_required_components(mind_faces)

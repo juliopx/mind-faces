@@ -1,0 +1,91 @@
+# Releases (CONTRIBUTING.md, "Releases"). On every push to develop, release-please (release-please-config.json)
+# keeps a release pull request into develop up to date, with the next version (from the Conventional Commits
+# since the last release), CHANGELOG.md and every file that carries the version (ts/package.json,
+# c/idf_component.yml, the CMake projects and the examples). Merging that pull request tags the release
+# (vX.Y.Z) and creates its GitHub release; this workflow then
+# 1. fast-forwards main to the tag's commit, so main is always the latest release (never a merge, never a
+#    force push: a main that is not an ancestor of the tag fails the job), with the deploy key in the
+#    MAIN_DEPLOY_KEY secret of the `release` environment, the one credential main's ruleset lets through;
+# 2. starts publish.yml for the tag, because a release created with GITHUB_TOKEN starts no workflow by itself.
+# A failed job is rerun from the run's page ("Re-run failed jobs"): both steps are safe to repeat.
+# While the repository is private every job is skipped.
+name: release
+
+on:
+  push:
+    branches: [develop]
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write        # the release branch, the tag and the GitHub release
+      pull-requests: write   # the release pull request
+      issues: write          # its labels
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      # Every action is pinned to a commit (the comment names its release).
+      - id: release
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          target-branch: develop
+
+  main:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The environment holds the deploy key and, through its deployment branch rule, hands it only to runs
+    # on develop. GITHUB_TOKEN gets no permission: the push goes over SSH with the key.
+    environment: release
+    permissions: {}
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+    steps:
+      - name: The deploy key is set up
+        env:
+          HAS_KEY: ${{ secrets.MAIN_DEPLOY_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "::error::main was not moved to $TAG: the release environment has no MAIN_DEPLOY_KEY secret. Set it up (CONTRIBUTING.md, \"One-time repository setup\") and re-run the failed jobs; publish waits for this job."
+            exit 1
+          fi
+      # Over SSH with the deploy key; persisted for the push below. fetch-depth 0 brings main and the tag.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ needs.release-please.outputs.tag_name }}
+          ssh-key: ${{ secrets.MAIN_DEPLOY_KEY }}
+          fetch-depth: 0
+      - name: Fast-forward main to the release
+        run: |
+          if ! git merge-base --is-ancestor origin/main "$TAG^{commit}"; then
+            echo "::error::main ($(git rev-parse origin/main)) is not an ancestor of $TAG ($(git rev-parse "$TAG^{commit}")): main is moved only by this workflow, so find out who pushed to it before fixing it by hand"
+            exit 1
+          fi
+          # No --force: git refuses anything but a fast-forward even if the check above were wrong.
+          git push origin "$TAG^{commit}:refs/heads/main"
+
+  publish:
+    needs: [release-please, main]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write   # starting publish.yml
+    steps:
+      - name: Start the publish workflow for the new release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" -f tag="$TAG"

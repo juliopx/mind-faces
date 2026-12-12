@@ -1,0 +1,13 @@
+#!/bin/sh
+# commit-msg: the message follows Conventional Commits (scripts/check-commit-msg.mjs). Then the clone's own
+# .git/hooks/commit-msg, if it has one. Opt-in: sh scripts/install-githooks.sh (CONTRIBUTING.md, "Git hooks").
+set -eu
+
+command -v node >/dev/null 2>&1 || {
+    echo 'commit-msg: node is not installed, so the check cannot run (CONTRIBUTING.md, "Setup")' >&2
+    exit 1
+}
+node "$(git rev-parse --show-toplevel)/scripts/check-commit-msg.mjs" "$1"
+
+own="$(git rev-parse --git-common-dir)/hooks/commit-msg"
+if [ -f "$own" ] && [ -x "$own" ]; then exec "$own" "$@"; fi

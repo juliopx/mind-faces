@@ -1,0 +1,31 @@
+# The ESP Component Registry's juliopx/mind_faces: this folder is the component (CMakeLists.txt under
+# ESP_PLATFORM). Its build name is juliopx__mind_faces; REQUIRES mind_faces also finds it. The headers keep
+# their names (mind_cubo.h, mind_cubo_anim.h, mind_cubo_lvgl.h). LVGL is not a dependency: the LVGL glue
+# (mind_cubo_lvgl.h) is compiled only when the app's build has LVGL 9 (lvgl/lvgl), and the core needs none.
+version: "0.1.0" # x-release-please-version
+description: "Mind's animated faces: a portable C99 software renderer with no heap allocation, the face's motion, 14 avatar shapes, and an optional LVGL 9 widget."
+url: "https://juliopx.github.io/mind-faces/"
+repository: "https://github.com/juliopx/mind-faces.git"
+repository_info:
+  path: "c"
+documentation: "https://github.com/juliopx/mind-faces/blob/main/c/README.md"
+issues: "https://github.com/juliopx/mind-faces/issues"
+license: "Apache-2.0"
+tags:
+  - face
+  - avatar
+  - animation
+  - lvgl
+  - display
+dependencies:
+  idf:
+    version: ">=5.4"
+# What the registry's package leaves out: the host harness and its golden images, the desktop library
+# and its tests, and the S3 bench (an ESP-IDF project of its own). The packed component is
+# CMakeLists.txt, idf_component.yml, README.md, include/, src/ and the LICENSE and NOTICE that the
+# publish workflow copies in.
+files:
+  exclude:
+    - "host/**/*"
+    - "desktop/**/*"
+    - "bench_s3/**/*"

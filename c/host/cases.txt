@@ -1,0 +1,113 @@
+# name state glyph [key=value ...]  (shared by the C harness and the web reference page)
+idle_rest idle •ᴗ•
+listening_rest listening •ᴗ•
+thinking_rest thinking •ᴗ•
+speaking_rest speaking •ᴗ•
+sleeping_rest sleeping -.-
+error_rest error x_x
+turn_right idle •ᴗ• rx=-4 ry=12
+turn_left_up thinking ⚆_⚆ rx=8 ry=-14 rz=2
+tilt_z listening °ᴗ° rz=3 ry=5
+mouth_open speaking •ᴗ• mouth=1
+mouth_half speaking •ᴗ• mouth=0.5
+mouth_press speaking •ᴗ• mouth=-1
+mouth_open_stretch speaking ᵔᗜᵔ mouth=0.8
+mouth_open_flat speaking ಠ_ಠ mouth=0.7
+mouth_open_wave speaking •﹏• mouth=1
+mouth_open_oval speaking -ᗝ- mouth=1
+mouth_open_dot speaking ⊙.⊙ mouth=1
+eyes_closed idle •ᴗ• blink=1
+eyes_half_look idle ⊙_⊙ blink=0.5 ex=0.8 ey=-0.5
+look_left idle •ᴗ• ex=-1 ey=1
+breath_up idle •ᴗ• breath=1
+breath_down_turn idle •̀ᴗ•́ breath=-1 ry=-10 rx=-6
+roll_mid idle •ᴗ• roll=listening:0.5:0.3:0.3:0.5
+roll_quarter idle •ᴗ• roll=thinking:0.25:0.7:0.5:0.5
+roll_half_turn speaking •ᴗ• roll=error:0.6:0.3:0.9:0.1
+emo_roll_early idle •ᴗ• emo=ᵔᗜᵔ:0.3:0.7:0.9:0.5
+emo_roll_late idle •ᴗ• emo=ᵔᗜᵔ:0.7:0.2:0.1:0.5
+spin_sixth idle •ᴗ• spin=833
+spin_third idle •ᴗ• spin=1667
+spin_half thinking •ᴗ• spin=2500
+spin_two_thirds idle •ᴗ• spin=3333
+spin_late listening ⚆_⚆ spin=4300
+# the 79 default MindEmotions at rest
+g_alegria idle ᵔᗜᵔ
+g_felicidad idle ^_^
+g_carcajada idle ˃ᗜ˂
+g_risa idle ˃ᴗ˂
+g_emocion idle ✧ᴗ✧
+g_extasis idle °ᗜ°
+g_entusiasmo idle >ᴗ<
+g_ilusion idle ☆ᴗ☆
+g_admiracion idle ✦o✦
+g_eureka idle ✧▽✧
+g_amor idle ♡ᴗ♡
+g_ternura idle ^₃^
+g_calidez idle ・ﻌ・
+g_gratitud idle ᵔ‿ᵔ
+g_encanto idle •⩊•
+g_timidez idle ꈍᴗꈍ
+g_carino idle ᵔ⩊ᵔ
+g_compasion idle ᵔ︵ᵔ
+g_calma idle •ᴗ•
+g_alivio idle -ᴗ-
+g_confianza idle •̀֊•́
+g_orgullo idle •̀ᴗ•́
+g_determinacion idle •̀‿•́
+g_satisfaccion idle ˘ᴗ˘
+g_serenidad idle ◡‿◡
+g_picardia idle òᴗó
+g_suficiencia idle ¬ᴗ¬
+g_complicidad idle •̀ᴗ-
+g_coqueteo idle ^ᴗ<
+g_curiosidad idle °ᴗ°
+g_sorpresa idle ○.○
+g_asombro idle ⊙.⊙
+g_confusion idle o_O
+g_inspiracion idle *_*
+g_alerta idle ⊙_⊙
+g_sospecha idle ㆆ_ㆆ
+g_atencion idle •o•
+g_reflexion idle ⚆_⚆
+g_duda idle ◔_◔
+g_estupefaccion idle ʘ_ʘ
+g_concentracion idle ◉_◉
+g_tristeza idle ᴗ_ᴗ
+g_llanto idle T_T
+g_melancolia idle ᵕ_ᵕ
+g_nostalgia idle ᵕᴗᵕ
+g_sufrimiento idle ~_~
+g_decepcion idle •︵•
+g_resignacion idle -︵-
+g_desconsuelo idle ಥ_ಥ
+g_disculpa idle ˘︹˘
+g_pena idle ㅠ_ㅠ
+g_enfado idle >_<
+g_furia idle òᯅó
+g_irritacion idle ಠ_ಠ
+g_frustracion idle ⩌︿⩌
+g_odio idle ◣_◢
+g_impaciencia idle ò︿ó
+g_indignacion idle ಠ︵ಠ
+g_miedo idle •́~•̀
+g_preocupacion idle •́-•̀
+g_ansiedad idle °ᯅ°
+g_verguenza idle ꈍ-ꈍ
+g_nervios idle •﹏•
+g_agobio idle ᗒ_ᗕ
+g_incomodidad idle °﹏°
+g_asco idle •ᯅ•
+g_desprecio idle ¬_¬
+g_escepticismo idle ¬､¬
+g_avaricia idle $_$
+g_aburrimiento idle -_-
+g_agotamiento idle ._.
+g_somnolencia idle u_u
+g_bostezo idle -ᗝ-
+g_sueno idle -.-
+g_mareo idle ꩜ᯅ꩜
+g_nausea idle +_+
+g_noqueado idle x_x
+g_automatismo idle ▣_▣
+g_esfuerzo idle >﹏<

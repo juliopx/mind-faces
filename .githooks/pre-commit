@@ -1,0 +1,14 @@
+#!/bin/sh
+# pre-commit: no secret in the staged content (scripts/scan-staged.mjs; exceptions in
+# scripts/secret-allowlist.txt). Then the clone's own .git/hooks/pre-commit, if it has one.
+# Opt-in: sh scripts/install-githooks.sh (CONTRIBUTING.md, "Git hooks").
+set -eu
+
+command -v node >/dev/null 2>&1 || {
+    echo 'pre-commit: node is not installed, so the secret scan cannot run (CONTRIBUTING.md, "Setup")' >&2
+    exit 1
+}
+node "$(git rev-parse --show-toplevel)/scripts/scan-staged.mjs"
+
+own="$(git rev-parse --git-common-dir)/hooks/pre-commit"
+if [ -f "$own" ] && [ -x "$own" ]; then exec "$own" "$@"; fi

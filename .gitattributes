@@ -1,0 +1,19 @@
+# The generated C header and its copy stay LF on every platform, so the staleness checks compare bytes.
+ts/c/mind_faces.h text eol=lf
+c/src/mind_faces.h text eol=lf
+*.sh text eol=lf
+# The git hooks (shell scripts with no extension).
+.githooks/* text eol=lf
+
+# The avatar bake (ts/tools/avatar-bake.ts) hashes its inputs and compares its outputs byte for byte, so
+# both stay LF on every platform (a Windows checkout). The inputs are BAKE_INPUTS in
+# ts/tools/avatarBakeOutputs.ts; a test checks this list covers them.
+ts/src/avatar/** text eol=lf
+ts/src/core/avatarShapes.ts text eol=lf
+ts/src/cube/cubeMatrix.ts text eol=lf
+ts/tools/avatarBake.ts text eol=lf
+ts/tools/avatarBakeOutputs.ts text eol=lf
+# The generated outputs: collapsed in diffs and in GitHub's review.
+c/src/mc_mesh_shapes* text eol=lf linguist-generated=true -diff
+ts/src/avatar/meshes/** linguist-generated=true -diff
+ts/src/avatar/silhouettes.ts linguist-generated=true -diff

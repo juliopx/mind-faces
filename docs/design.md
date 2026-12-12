@@ -1,0 +1,77 @@
+# Design notes
+
+How the avatar bodies and the face's motion work. For usage, see the [README](../README.md) and
+[`ts/README.md`](../ts/README.md).
+
+## One engine, two implementations
+
+The TypeScript library (`ts/`) and the C library (`c/`) implement the same face. The numbers both need
+(timings, amplitudes, tables of shapes and colours) live once, in `ts/src/core`, and are generated into
+`c/src/mind_faces.h`. Both sides draw their random numbers from a seeded source in the same order, so parity
+tests can compare their frames. `pnpm check` fails when a generated file is stale.
+
+## Avatar bodies
+
+An avatar has one body shape and one set of state colours. There are 14 shapes (`AVATAR_SHAPES`). Their ids
+are Spanish on purpose (`cubo`, `bola`, `cojin`, `konpeito`, ...): they are stored in the settings of the
+apps that use the library.
+
+### Geometry: signed distance functions, baked to meshes
+
+Each shape is a signed distance function (`ts/src/avatar/shapes.ts`). A bake tool
+(`ts/tools/avatar-bake.ts`, `pnpm bake:avatar`) turns them into meshes ahead of time, so nothing raymarches
+at run time. Meshes are the one representation that the web (WebGPU or WebGL2), the desktop C library and a
+small microcontroller's software renderer can all draw.
+
+- Every shape is baked onto the same icosphere: each vertex of a ball moves along its own direction until
+  it meets the surface, then is relaxed along the surface (weighted by curvature) so that tight rounded
+  edges get enough vertices. All shapes of one level share triangle and adjacency tables.
+- Normals come from the distance function's gradient, so shading is exact.
+- Outputs: one lazily loaded module per shape for the web (level 4: int16 positions, octahedral normals),
+  float tables in C (level 4 for the desktop library, level 3 for the watch), and each shape's rest outline
+  as an SVG path used for the first paint and when there is no GPU.
+- The tool checks every output: vertices on the surface, no flipped triangles, closed surface, and the
+  outline error against the exact outline at seeded random orientations. The limits are 1 px on the web and
+  desktop and 2 px on the watch; a shape over its limit fails the bake. Raising a level is a manual decision.
+- A hash of the bake's inputs (`BAKE_INPUTS`) is stored with the outputs; `pnpm bake:avatar --check` and a
+  test fail while any output is stale. Inputs and outputs stay LF on every platform (`.gitattributes`).
+- Four shapes hide parts of themselves when they turn (`cojin`, `nube`, `konpeito`, `tetrakonpeito`). The
+  web has a depth buffer; the C renderer has none, so it keeps a per-cell depth only for meshes the tool
+  marks `self_hiding`.
+
+### Shading and blur
+
+At rest the body is flat: one colour, no light. In motion a fresnel sheen is mixed in, scaled by how fast
+the body turns. On the web the body is drawn several times per frame at slightly different moments and
+offsets into one float target, which gives the motion blur and the antialiased edge. The target is shared
+by the page, sized to the largest live face. The C renderer draws a flat colour with a per-vertex fresnel and
+an antialiased outline, and no blur.
+
+### The face layer
+
+The face (eyes, mouth, 79 expressions) is not part of the body's mesh. On the web it is an SVG plane placed
+with a CSS 3D transform over the GPU canvas, so it is crisp at any size and works with forced colours. Each
+shape has a face layout (scale, drop, depth) that places the plane. The C renderer draws the face itself with
+the same layout.
+
+## Motion
+
+Every turn of the body is a little different, so it never looks mechanical:
+
+- **Irregular turns.** A full spin goes about an axis jittered around the chosen one. Quarter-turn rolls of
+  the cube keep their exact axes so they land corner-on. Every turn carries a wobble about a random axis,
+  zero at both ends: `angle(q) = wAmp * (sin(pi q) + w3 * sin(3 pi q))`. Duration varies by a random factor,
+  and a spin lasts at least 1.5 s.
+- **Elastic jiggle.** The body's height scale is multiplied by
+  `1 + eAmp * sin(eN * pi * q) * (1 - q)^1.1`, and the width answers (`sx = 1 / sqrt(sy)`) so that the
+  volume holds.
+- **The face rides the wobble:** the face plane turns by 60 % of the body's wobble about the same axis.
+- **The thinking spin** (`setSpin` / `mind_cubo_anim_set_spin`) turns once every 5 s. Its axis drifts
+  slowly, the body stretches 3.5 % twice a turn, and on leaving it finishes the turn it is in.
+- **Per-shape tables.** Each shape adds only data: a rest pose, a turn set (the cube and `cojin` roll a
+  quarter turn about their own axes; the others go once round about one of their spin axes when the state
+  changes, and hop when only the face changes), a face layout and a size factor. The table is generated
+  into the C header as the X-macro `MF_AVATAR_SHAPES`.
+- **Reduced motion** (`prefers-reduced-motion`): no wobble, no jiggle and no spin drift.
+
+Breath, blinks, saccades, head movement, speech gestures, sleeping and waking do not depend on the shape.

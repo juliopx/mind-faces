@@ -1,0 +1,31 @@
+{
+  // The whole package, type-checked as one program (`pnpm typecheck`): the library, its tests, the
+  // demo, the C header's generator and the avatar bake. The options are the Mind app's base tsconfig, inlined.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noImplicitOverride": true,
+    "noUncheckedIndexedAccess": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noEmitOnError": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "resolveJsonModule": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "noEmit": true
+  },
+  "include": ["src/**/*", "test/**/*", "demo/**/*.ts", "demo/**/*.tsx", "c/**/*.ts", "tools/**/*.ts", "vitest.config.ts"],
+  "exclude": ["dist", "demo/dist", "node_modules"]
+}

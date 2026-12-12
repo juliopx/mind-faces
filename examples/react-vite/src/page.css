@@ -1,0 +1,7 @@
+:root { --font-mono: ui-monospace, monospace; --current-color: #b19cd9; color-scheme: dark; }
+html[data-state='thinking'] { --current-color: #00bbff; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #18181f; color: #eee; font-family: system-ui, sans-serif; }
+main { display: grid; gap: 2rem; justify-items: center; }
+nav { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; }
+button { font: inherit; padding: 0.4rem 0.8rem; border-radius: 0.5rem; border: 1px solid #555; background: #26262f; color: inherit; }
+button[aria-pressed='true'] { border-color: var(--current-color); }

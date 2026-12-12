@@ -1,0 +1,132 @@
+{
+  "name": "mind-faces",
+  "version": "0.1.0",
+  "description": "Mind's animated faces: the expression catalogue, the face's motion, a WebGPU/WebGL2 avatar renderer and a React component.",
+  "keywords": [
+    "face",
+    "avatar",
+    "animation",
+    "emoji",
+    "expressions",
+    "webgpu",
+    "webgl2",
+    "react"
+  ],
+  "homepage": "https://juliopx.github.io/mind-faces/",
+  "bugs": {
+    "url": "https://github.com/juliopx/mind-faces/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/juliopx/mind-faces.git",
+    "directory": "ts"
+  },
+  "license": "Apache-2.0",
+  "author": "Julio Manuel López Tercero",
+  "type": "module",
+  "exports": {
+    "./avatar": "./src/avatar/index.ts",
+    "./avatar/lean": "./src/avatar/lean.ts",
+    "./avatar/meshes/*": "./src/avatar/meshes/*.ts",
+    "./catalogue": "./src/catalogue/index.ts",
+    "./core": "./src/core/index.ts",
+    "./cube": "./src/cube/index.ts",
+    "./react": "./src/react/index.ts",
+    "./face.css": "./src/react/face.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./avatar": {
+        "types": "./dist/avatar/index.d.ts",
+        "import": "./dist/avatar/index.js"
+      },
+      "./avatar/lean": {
+        "types": "./dist/avatar/lean.d.ts",
+        "import": "./dist/avatar/lean.js"
+      },
+      "./avatar/meshes/*": {
+        "types": "./dist/avatar/meshes/*.d.ts",
+        "import": "./dist/avatar/meshes/*.js"
+      },
+      "./catalogue": {
+        "types": "./dist/catalogue/index.d.ts",
+        "import": "./dist/catalogue/index.js"
+      },
+      "./core": {
+        "types": "./dist/core/index.d.ts",
+        "import": "./dist/core/index.js"
+      },
+      "./cube": {
+        "types": "./dist/cube/index.d.ts",
+        "import": "./dist/cube/index.js"
+      },
+      "./react": {
+        "types": "./dist/react/index.d.ts",
+        "import": "./dist/react/index.js"
+      },
+      "./face.css": "./dist/react/face.css",
+      "./package.json": "./package.json"
+    }
+  },
+  "scripts": {
+    "check": "sh ../scripts/check.sh",
+    "build": "tsx tools/build.ts",
+    "check:package": "sh ../scripts/check-package.sh",
+    "prepack": "tsx tools/build.ts --pack",
+    "prepublishOnly": "pnpm check:package",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "demo": "vite demo",
+    "demo:build": "vite build demo",
+    "generate:c": "tsx c/cli.ts",
+    "generate:parity": "tsx c/parity-cli.ts",
+    "bake:avatar": "tsx tools/avatar-bake.ts",
+    "goldens": "tsx tools/goldens.ts",
+    "goldens:update": "tsx tools/goldens.ts --update"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.5",
+    "@testing-library/dom": "10.4.1",
+    "@testing-library/jest-dom": "7.0.1",
+    "@testing-library/react": "16.3.2",
+    "@types/node": "22.20.1",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "@vitejs/plugin-react": "4.7.0",
+    "jsdom": "30.0.1",
+    "publint": "0.3.25",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "tsx": "4.23.12",
+    "typescript": "5.9.3",
+    "vite": "7.3.6",
+    "vitest": "2.1.9"
+  },
+  "packageManager": "pnpm@10.28.2",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

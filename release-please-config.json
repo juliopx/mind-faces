@@ -1,0 +1,35 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "include-component-in-tag": false,
+  "bump-minor-pre-major": true,
+  "changelog-sections": [
+    { "type": "feat", "section": "Features" },
+    { "type": "fix", "section": "Bug fixes" },
+    { "type": "perf", "section": "Performance" },
+    { "type": "revert", "section": "Reverts" },
+    { "type": "docs", "section": "Documentation", "hidden": true },
+    { "type": "refactor", "section": "Refactoring", "hidden": true },
+    { "type": "test", "section": "Tests", "hidden": true },
+    { "type": "build", "section": "Build", "hidden": true },
+    { "type": "ci", "section": "CI", "hidden": true },
+    { "type": "chore", "section": "Chores", "hidden": true }
+  ],
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "package-name": "mind-faces",
+      "changelog-path": "CHANGELOG.md",
+      "extra-files": [
+        { "type": "json", "path": "ts/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "examples/react-vite/package.json", "jsonpath": "$.dependencies['mind-faces']" },
+        { "type": "json", "path": "examples/vanilla/package.json", "jsonpath": "$.dependencies['mind-faces']" },
+        { "type": "generic", "path": "c/README.md" },
+        { "type": "generic", "path": "c/idf_component.yml" },
+        { "type": "generic", "path": "c/CMakeLists.txt" },
+        { "type": "generic", "path": "c/desktop/CMakeLists.txt" },
+        { "type": "generic", "path": "examples/desktop-c/CMakeLists.txt" },
+        { "type": "generic", "path": "examples/esp32-lvgl/main/idf_component.yml" }
+      ]
+    }
+  }
+}
