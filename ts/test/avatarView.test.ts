@@ -257,6 +257,61 @@ describe('with no GPU', () => {
   });
 });
 
+describe('a page that was hidden', () => {
+  // A frame drawn while the page is hidden may never reach the screen, and a browser may drop a canvas's
+  // frame while the page is away (the app in the background): the silhouette shows from the moment the page
+  // hides until a frame drawn after its return, so the face never comes back over an empty canvas.
+
+  it('draws no frame while hidden: the loop\'s rest at hiding leaves the silhouette, not a body', async () => {
+    const { view, root, frames, page } = setup();
+    await settle();
+    for (let i = 0; i < 5; i++) view.draw(frame());
+    view.setTarget('thinking', '•ᴗ•');
+    for (let i = 0; i < 10; i++) view.draw(frame());
+    const n = frames.length;
+    page.set(true);
+    // The loop stops with the page and asks for the rest pose (faceLoop.ts writeNeutral).
+    view.rest();
+    expect(frames).toHaveLength(n);
+    expect(root.dataset.avatarBody).toBe('silhouette');
+  });
+
+  it('draws the resting body again as the page comes back, though it was the last one drawn', async () => {
+    const { view, root, frames, page } = setup();
+    await settle();
+    expect(frames).toHaveLength(1);
+    page.set(true);
+    view.rest();
+    page.set(false);
+    expect(frames).toHaveLength(2);
+    expect(frames[1]).toEqual(frames[0]);
+    expect(root.dataset.avatarBody).toBe('gpu');
+  });
+
+  it('redraws a face the loop keeps driving once the page is back, its body unchanged', async () => {
+    const { view, root, frames, page } = setup();
+    await settle();
+    for (let i = 0; i < 5; i++) view.draw(frame());
+    const n = frames.length;
+    page.set(true);
+    expect(root.dataset.avatarBody).toBe('silhouette');
+    page.set(false);
+    for (let i = 0; i < 3; i++) view.draw(frame());
+    expect(frames.length).toBeGreaterThan(n);
+    expect(root.dataset.avatarBody).toBe('gpu');
+  });
+
+  it('stops listening once disposed', async () => {
+    const { view, frames, page } = setup();
+    await settle();
+    view.dispose();
+    const n = frames.length;
+    page.set(true);
+    page.set(false);
+    expect(frames).toHaveLength(n);
+  });
+});
+
 describe('a lost GPU', () => {
   it('moves the face to the next backend with a new canvas, the silhouette in between', async () => {
     const first = countingBackend('webgl2');

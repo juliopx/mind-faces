@@ -29,7 +29,8 @@ small microcontroller's software renderer can all draw.
 - Normals come from the distance function's gradient, so shading is exact.
 - Outputs: one lazily loaded module per shape for the web (level 4: int16 positions, octahedral normals),
   float tables in C (level 4 for the desktop library, level 3 for the watch), and each shape's rest outline
-  as an SVG path used for the first paint and when there is no GPU.
+  as an SVG path used for the first paint, from the moment the page hides until a frame drawn after it is
+  back (a canvas's frame may not survive the page being away), and when there is no GPU.
 - The tool checks every output: vertices on the surface, no flipped triangles, closed surface, and the
   outline error against the exact outline at seeded random orientations. The limits are 1 px on the web and
   desktop and 2 px on the watch; a shape over its limit fails the bake. Raising a level is a manual decision.
