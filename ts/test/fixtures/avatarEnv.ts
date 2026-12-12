@@ -53,6 +53,23 @@ export function meshLoader() {
   return { loader: createAvatarMeshLoader(importers, async () => ({ TOPOLOGY })), fetched };
 }
 
+/** The page's visibility, as a test turns it: `set(true)` hides the page and tells the listeners. */
+export function pageVisibility() {
+  let hidden = false;
+  const listeners = new Set<() => void>();
+  return {
+    hidden: () => hidden,
+    observeVisibility(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    set(next: boolean) {
+      hidden = next;
+      for (const listener of [...listeners]) listener();
+    },
+  };
+}
+
 /** Let the GPU choice and a mesh fetch land. */
 export const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); };
 
@@ -79,8 +96,9 @@ export function setup(options: SetupOptions = {}) {
     webgpu: async () => null, webgl2: async () => counting?.backend ?? null, now: () => 0,
   }, counting ? 'webgl2' : 'none');
   const meshes = meshLoader();
+  const page = pageVisibility();
   const env: Partial<AvatarViewEnv> = {
-    gpu, meshes: meshes.loader,
+    gpu, meshes: meshes.loader, hidden: page.hidden, observeVisibility: page.observeVisibility,
     reducedMotion: () => options.reduced ?? false,
     forcedColors: () => options.forced ?? false,
     pixelRatio: () => 2,
@@ -96,5 +114,5 @@ export function setup(options: SetupOptions = {}) {
     palette: options.palette ?? DEFAULT_PALETTE, random: seededRandom(options.seed ?? 4), env,
     shutterMs: options.shutterMs,
   });
-  return { view, root, frames: counting?.frames ?? [], counting, meshes, gpu };
+  return { view, root, frames: counting?.frames ?? [], counting, meshes, gpu, page };
 }

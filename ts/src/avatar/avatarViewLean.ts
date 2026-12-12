@@ -40,6 +40,10 @@ import { avatarShape, type AvatarShape } from './shapes.js';
  *   no layout shift), under reduced motion (no GPU frame at all), in forced colours (a canvas ignores
  *   them) and with no GPU, for every shape, the cube included: there the face lives (blinks, saccades,
  *   mouth, breath) but the body never turns.
+ *   Also from the moment the page hides until a frame drawn after it is back: a frame drawn while the page
+ *   is hidden may never reach the screen, and a browser may drop a canvas's frame while the page is away
+ *   (iOS with the app in the background), so a face that drew once and kept it would come back as a bare
+ *   face over an empty canvas until its head moved. No frame is drawn while hidden; the return draws one.
  */
 
 /** What the view reads from its page; the tests replace any of it. */
@@ -55,6 +59,10 @@ export interface AvatarViewEnv {
   /** The box's laid-out size, CSS px (transforms do not count). */
   measure(root: HTMLElement): { width: number; height: number };
   observeResize(element: HTMLElement, listener: () => void): () => void;
+  /** Whether the page is hidden now (`document.hidden`). */
+  hidden(): boolean;
+  /** Subscribe to the page hiding and coming back (`visibilitychange`). */
+  observeVisibility(listener: () => void): () => void;
 }
 
 export interface AvatarViewOptions {
@@ -99,6 +107,12 @@ function browserEnv(given: LeanAvatarViewOptions['env']): AvatarViewEnv {
       const observer = new ResizeObserver(listener);
       observer.observe(element);
       return () => observer.disconnect();
+    },
+    hidden: () => typeof document !== 'undefined' && document.hidden,
+    observeVisibility(listener) {
+      if (typeof document === 'undefined') return () => {};
+      document.addEventListener('visibilitychange', listener);
+      return () => document.removeEventListener('visibilitychange', listener);
     },
   };
 }
@@ -175,6 +189,7 @@ export class AvatarView implements RigRenderer {
     this.paintRest();
     this.cleanups.push(this.env.gpu.subscribe(() => this.takeBackend(this.env.gpu.backend)));
     this.cleanups.push(this.env.observeResize(root, () => { this.measure(); if (!this.isLive) this.paintRest(); }));
+    this.cleanups.push(this.env.observeVisibility(() => this.pageVisibility()));
     if (this.env.gpu.backend !== undefined) this.takeBackend(this.env.gpu.backend);
     else void this.env.gpu.ready().then((backend) => this.takeBackend(backend));
   }
@@ -272,6 +287,15 @@ export class AvatarView implements RigRenderer {
     if (!this.isLive) this.paintRest();
   }
 
+  /** The page hid (its canvas's frame may be gone when it is back: the silhouette, and the next frame is
+   *  drawn whatever its key) or came back (a still face draws its rest now; a live one, the loop's next frame). */
+  private pageVisibility(): void {
+    if (this.disposed) return;
+    this.drawnKey = null;
+    if (this.env.hidden()) this.showBody('silhouette');
+    else if (!this.isLive) this.paintRest();
+  }
+
   private showBody(kind: 'gpu' | 'silhouette'): void {
     this.root.dataset.avatarBody = kind;
   }
@@ -309,6 +333,12 @@ export class AvatarView implements RigRenderer {
   /** Hand the GPU a body. `force` skips the drift throttle (a rest frame, a new colour or size). */
   private paintBody(exposures: BodyExposure[], motion: number, colour: readonly [number, number, number], force: boolean): void {
     if (!this.surface) return;
+    if (this.env.hidden()) {
+      // Not drawn while hidden (it may never be shown): the silhouette until the page is back.
+      this.showBody('silhouette');
+      this.drawnKey = null;
+      return;
+    }
     if (this.pixels.width === 0) this.measure();
     const { width, height } = this.pixels;
     if (width === 0 || height === 0) return;
