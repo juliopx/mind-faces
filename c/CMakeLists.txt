@@ -32,7 +32,7 @@ if(ESP_PLATFORM)
     endif()
 else()
     cmake_minimum_required(VERSION 3.16)
-    project(mind_faces VERSION 0.1.0 LANGUAGES C) # x-release-please-version
+    project(mind_faces VERSION 0.1.1 LANGUAGES C) # x-release-please-version
 
     # Tests, examples and the install rules by default only when this folder is the top-level project
     # (FetchContent and add_subdirectory leave them out).
