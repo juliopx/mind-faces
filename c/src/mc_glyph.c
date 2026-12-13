@@ -72,7 +72,9 @@ static void star_path(char *d, size_t cap, int n, float ro, float ri)
     for (int i = 0; i < n * 2; i++) {
         double a = (-90.0 + (i * 180.0) / n) * M_PI / 180.0;
         double r = i % 2 ? ri : ro;
-        len += (size_t)snprintf(d + len, cap - len, "%s%.2f,%.2f", i ? "L" : "M", r * cos(a), r * sin(a));
+        int k = snprintf(d + len, cap - len, "%s%.2f,%.2f", i ? "L" : "M", r * cos(a), r * sin(a));
+        if (k < 0 || (size_t)k >= cap - len) { d[cap - 1] = '\0'; return; } /* cut short: never past cap */
+        len += (size_t)k;
     }
     snprintf(d + len, cap - len, "Z");
 }

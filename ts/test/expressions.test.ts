@@ -110,6 +110,12 @@ describe('parseExpressions: the line grammar', () => {
     expect(parsed.entries).toHaveLength(2);
     expect(glyphToName(parsed.entries).get('¬_¬')).toBe('desprecio');
   });
+
+  it('reads a line ending in a long run of spaces in linear time (CodeQL polynomial-redos)', () => {
+    expect(parse(`-=""${' '.repeat(100_000)}x`).entries).toEqual([]);
+    expect(parse(`calma = "•ᴗ•"${' '.repeat(100_000)},${' '.repeat(100_000)}`).entries.map(entry => entry.name))
+      .toEqual(['calma']);
+  });
 });
 
 describe('parseExpressions: glyph validation', () => {
