@@ -26,6 +26,11 @@ imports it. Its tooling needs Node 22 or newer. Small apps that use it are in
 
 ## Quick start
 
+The 14 shape ids and the emotion names are Spanish words (`alegria`, `nube`, `gota`): they are stored by the
+apps that use the library, so they never change (`docs/design.md`, "Avatar bodies"). The shapes are
+`AVATAR_SHAPES`, from `mind-faces/core`; the 79 emotions are `DEFAULT_EXPRESSIONS` (name, glyph, family),
+from `mind-faces/catalogue`.
+
 ### React
 
 ```tsx
@@ -275,7 +280,8 @@ The guard (`test/isolation.test.ts`, its checker `test/importGuard.ts`) holds th
 ## The npm package
 
 The tracked `package.json` exports the TypeScript sources: the apps that pin this repository as a git
-submodule (Mind's web app, the landing page) link this folder and import the sources through their
+submodule (Mind's own web app and landing page, shown as examples of consumers; you install from npm
+instead) link this folder and import the sources through their
 bundler, with nothing to build. The published package is the build: `pnpm pack` and `pnpm publish` run
 `prepack` (`tools/build.ts`: `dist/` from scratch with `tsc -p tsconfig.build.json`, the stylesheet, and
 the repository's LICENSE and NOTICE copied here) and write `publishConfig.exports` (the build's `.js` and
@@ -295,7 +301,8 @@ pnpm check:package   # packs, lints (publint, attw), installs into an empty proj
 shapes prototype, not in this repository) onto the shared icosphere, relaxed towards the tight curves: level 4 for the web and the
 desktop library, level 3 for the watch. It writes the web meshes (`src/avatar/meshes/`, int16 + octahedral
 normals, 20,496 bytes a shape), the C tables (one source per level, `../c/src/mc_mesh_shapes_l3.c` for the
-watch and `_l4.c` for the desktop library, and `../c/src/mc_mesh_shapes.h`; not compiled yet) and the
+watch and `_l4.c` for the desktop library, and `../c/src/mc_mesh_shapes.h`; the ESP-IDF component compiles
+the level-3 tables and the desktop library the level-4 ones) and the
 silhouettes (`src/avatar/silhouettes.ts`), and checks every mesh: on the surface, no flipped triangle,
 closed, and its outline error at 64 orientations and its rest poses (limit 1 px on the web and the desktop,
 2 px on the watch). Any failure exits 1; raising a level is a design decision, not the tool's.
@@ -338,6 +345,6 @@ later step).
 
 - The eye and mouth drawings as data for the C engine (`../c`): it is a hand port of the cube, and
   only its numbers come from `c/mind_faces.h`.
-- The bridges that stay in Mind's web app (the app's own face code, private): the entity's own expression map, the
+- The bridges that stay in Mind's own web app (the app's own face code, private; you do not need them): the entity's own expression map, the
   speech-timed emotions and mouth of a spoken reply, the text driver's React hook and the knocked
   latch.

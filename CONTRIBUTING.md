@@ -271,6 +271,8 @@ The workflows run only while the repository is public; private, every job is ski
 
 ## One-time repository setup (maintainers)
 
+This setup has been done for `juliopx/mind-faces`. It stays here as the record and for forks.
+
 The lead maintainer applies these once, in this order. Everything up to step 11 comes before the
 repository is made public: the workflows run only while it is public, so by then `develop`, the rulesets,
 the deploy key, the first npm version and the `v0.1.0` release all exist, release-please counts from that

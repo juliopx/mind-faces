@@ -74,7 +74,7 @@ The desktop library (build with make or CMake, the API, the Metal and PNG exampl
 published on the ESP Component Registry as `juliopx/mind_faces` (consumers write `REQUIRES mind_faces`);
 outside ESP-IDF the same folder is a CMake project with the target `mind_faces::mind_faces`
 (`FetchContent`, `add_subdirectory` or `find_package`). Both: [`c/README.md`](c/README.md). The benchmark in
-`c/bench_s3` pulls the component and LVGL through `main/idf_component.yml`.
+`c/bench_s3` pulls the component and LVGL through `c/bench_s3/main/idf_component.yml`.
 
 ## Examples
 
