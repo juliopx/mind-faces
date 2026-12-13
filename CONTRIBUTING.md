@@ -337,6 +337,12 @@ release, and the first publish run finds nothing to do on npm. The rest needs a 
 15. **Check the rulesets.** Settings, Rules, Rulesets: both show as enforced. Then run `publish.yml` by hand
     for the latest tag (Actions, "Run workflow", the tag in "Use workflow from" and in the input), or wait
     for the next release.
+16. **Dependabot alerts and security updates.** Settings, Advanced Security: enable Dependabot alerts
+    and Dependabot security updates. `.github/dependabot.yml` already asks for the version updates; this
+    adds the alerts, and pull requests for a vulnerable dependency as soon as a fix exists.
+17. **Pull requests opened while the repository was private.** Their workflows were skipped and stay
+    skipped: a new push or `@dependabot rebase` does not start them. Close each one and reopen it, and the
+    check runs.
 
 ## Reporting bugs and security issues
 
