@@ -3,8 +3,8 @@
 What a review of a mind-faces pull request looks at, and how findings are labelled. It is for anyone who
 reviews, person or tool. The rules the review enforces are in [`CONTRIBUTING.md`](../CONTRIBUTING.md);
 what a pull request must tick is in [`.github/pull_request_template.md`](../.github/pull_request_template.md).
-A pull request merges once the check is green and the lead maintainer, the only code owner, has approved
-it ([`GOVERNANCE.md`](../GOVERNANCE.md)).
+A pull request merges once the check is green, when the lead maintainer merges it
+([`GOVERNANCE.md`](../GOVERNANCE.md)).
 
 ## How deep to go
 

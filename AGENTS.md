@@ -48,6 +48,11 @@ tests and docs, `pnpm check` green first. No secrets, emails or IP addresses in 
 that check the commit message and staged secrets: `sh scripts/install-githooks.sh`. The rest:
 `CONTRIBUTING.md`.
 
+**Merging.** Agents work with the lead maintainer's account, and `develop` asks for no approval, so GitHub
+cannot stop an agent from merging. Never merge a pull request someone else opened (a fork, a
+contributor, Dependabot) without his explicit yes in the conversation; merge your own only when he asked
+for the change and the check is green (`GOVERNANCE.md`).
+
 Commits an AI agent writes end with `Co-authored-by: <model name> (<tool>) <email>`, for example
 `Co-authored-by: Claude (Claude Code) <noreply@anthropic.com>`.
 

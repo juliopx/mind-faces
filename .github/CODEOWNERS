@@ -1,3 +1,4 @@
-# Every change needs the lead maintainer's approval (GOVERNANCE.md): develop's ruleset requires a code
-# owner's approval, and he is the only code owner. Maintainers are not added here.
+# The lead maintainer is the only code owner (GOVERNANCE.md); maintainers are not added here. develop asks
+# for no approval while he is the only one with write access, and a code owner's approval before anyone
+# else gets it.
 * @juliopx
