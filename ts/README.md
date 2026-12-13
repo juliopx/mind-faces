@@ -10,8 +10,8 @@ this folder, after `pnpm install`.
 
 ## Install
 
-The package will be published on npm as `mind-faces` with its first release; until then, build it from
-this folder (`pnpm pack` writes the tarball that `npm install ./mind-faces-<version>.tgz` installs).
+The package is published on npm as `mind-faces`. To try an unreleased change, build it from this folder
+(`pnpm pack` writes the tarball that `npm install ./mind-faces-<version>.tgz` installs).
 
 ```sh
 npm install mind-faces        # or: pnpm add mind-faces, yarn add mind-faces
