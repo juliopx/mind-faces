@@ -63,7 +63,18 @@ export interface TextFacePort {
 
 interface QueuedWord { word: string; fullText: string }
 
-const EDGE_SYMBOLS = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
+const LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
+
+/** The word without the symbols at its ends (punctuation, quotes, emoji). A scan from each end, not a
+ *  `[^\p{L}\p{N}]+$` regex: that one is quadratic on a long run of symbols (CodeQL js/polynomial-redos). */
+function trimEdgeSymbols(word: string): string {
+  const chars = [...word];
+  let start = 0;
+  let end = chars.length;
+  while (start < end && !LETTER_OR_NUMBER.test(chars[start]!)) start++;
+  while (end > start && !LETTER_OR_NUMBER.test(chars[end - 1]!)) end--;
+  return chars.slice(start, end).join('');
+}
 
 export class TextEmotionDriver {
   private readonly store: EmotionStore;
@@ -218,11 +229,14 @@ export class TextEmotionDriver {
 
   private collectWords(): void {
     const text = this.latestText;
-    const complete = /(\S+)\s/gu;
+    // A word followed by a space, or the unfinished word at the end, which stops the scan. That second
+    // branch keeps it linear: alone, `(\S+)\s` retries from every character of a long unfinished word.
+    const complete = /(\S+)\s|\S+$/gu;
     complete.lastIndex = this.wordCursor;
     for (let found = complete.exec(text); found !== null; found = complete.exec(text)) {
+      if (found[1] === undefined) break;
       this.wordCursor = complete.lastIndex;
-      const word = found[1]!.replace(EDGE_SYMBOLS, '');
+      const word = trimEdgeSymbols(found[1]);
       if (word === '') continue;
       const end = found.index + found[1]!.length;
       this.words.push({ word, fullText: text.slice(Math.max(0, end - WORD_CONTEXT_CHARS), end) });

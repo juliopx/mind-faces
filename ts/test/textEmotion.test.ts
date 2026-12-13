@@ -414,4 +414,22 @@ describe('TextEmotionDriver words (gestures)', () => {
     vi.advanceTimersByTime(1000);
     expect(words()).toEqual(['uno']);
   });
+
+  it('trims the symbols at the ends of a word and skips a word of symbols only', () => {
+    idle();
+    running('¡Hola! … «vale» ');
+    vi.advanceTimersByTime(WORD_GAP_MS);
+    expect(words()).toEqual(['Hola', 'vale']);
+  });
+
+  it('stays linear on a long unfinished word and a long run of symbols (CodeQL polynomial-redos)', () => {
+    // Quadratic, either would take minutes and trip the test's timeout.
+    idle();
+    running(`uno ${'!'.repeat(100_000)}a `);
+    vi.advanceTimersByTime(WORD_GAP_MS);
+    expect(words()).toEqual(['uno', 'a']);
+    running(`uno ${'!'.repeat(100_000)}a ${'x'.repeat(200_000)}`);
+    vi.advanceTimersByTime(WORD_GAP_MS);
+    expect(words()).toEqual(['uno', 'a']);
+  });
 });

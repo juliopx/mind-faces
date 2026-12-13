@@ -65,7 +65,8 @@ export interface ResolvedExpressions {
  */
 const INVISIBLE = new Set([0x2060, 0x200b, 0x200c, 0xfeff, 0x00ad]);
 const ZWJ = '\u200D';
-const ENTRY_LINE = /^\s*([\p{L}\p{M}\p{N}_-]+)\s*=\s*"(.*)"\s*,?\s*$/u;
+// `\s*(?:,\s*)?$`, not `\s*,?\s*$`: two runs of spaces side by side are quadratic on a long one.
+const ENTRY_LINE = /^\s*([\p{L}\p{M}\p{N}_-]+)\s*=\s*"(.*)"\s*(?:,\s*)?$/u;
 const FAMILY_LINE = /^\s*\/\/(.*)$/;
 const isAscii = (text: string): boolean =>
   Array.from(text).every(char => char.charCodeAt(0) < 0x80);
