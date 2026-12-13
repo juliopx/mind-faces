@@ -46,7 +46,8 @@ mind_cubo_anim_set_state(&anim, MIND_CUBO_THINKING);
 
 A complete app with no particular board: [`examples/esp32-lvgl`](../examples/esp32-lvgl).
 
-**From a git checkout** (a submodule, as Mind's watch uses it): ESP-IDF names a component after its
+**From a git checkout** (a submodule, as Mind's own ESP32-S3 watch firmware uses it; you do not need that
+setup): ESP-IDF names a component after its
 folder, and this folder is `c`, so give it a name with a link, `components/mind_faces -> <checkout>/c`
 (the watch's is `components/mind_cubo`, and it requires `mind_cubo`), or add the link's folder to
 `EXTRA_COMPONENT_DIRS`. For the same reason `override_path` cannot point at this folder: the component
@@ -71,6 +72,18 @@ target_link_libraries(your_app PRIVATE mind_faces::mind_faces)
 (`cmake -S c -B build && cmake --build build && cmake --install build --prefix <prefix>`), it is a CMake
 package: `find_package(mind_faces CONFIG REQUIRED)`. A complete app:
 [`examples/desktop-c`](../examples/desktop-c).
+
+## Names
+
+One project has several names, each for a different tool:
+
+| Name | What it is |
+|---|---|
+| `juliopx/mind_faces` | The ESP-IDF component on the ESP Component Registry (build name `juliopx__mind_faces`; `REQUIRES mind_faces`) |
+| `mind_faces`, `mind_faces::mind_faces` | The CMake package (`find_package(mind_faces CONFIG REQUIRED)`) and its target; the former `mind_face::mind_face` still works with `add_subdirectory` |
+| `mind_face` | The desktop library (`libmind_face.a`): header `mind_face.h`, functions `mind_face_*` |
+| `mind_cubo` | The engine under both: headers `mind_cubo.h`, `mind_cubo_anim.h`, `mind_cubo_lvgl.h`; prefixes `mind_cubo_` and `mc_` |
+| `mind_faces.h` | The generated header of shared numbers (`src/mind_faces.h`); every name starts `MF_` |
 
 ## Licence
 

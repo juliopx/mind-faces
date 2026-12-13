@@ -271,6 +271,8 @@ The workflows run only while the repository is public; private, every job is ski
 
 ## One-time repository setup (maintainers)
 
+This setup has been done for `juliopx/mind-faces`. It stays here as the record and for forks.
+
 The lead maintainer applies these once, in this order. Everything up to step 11 comes before the
 repository is made public: the workflows run only while it is public, so by then `develop`, the rulesets,
 the deploy key, the first npm version and the `v0.1.0` release all exist, release-please counts from that
@@ -337,6 +339,12 @@ release, and the first publish run finds nothing to do on npm. The rest needs a 
 15. **Check the rulesets.** Settings, Rules, Rulesets: both show as enforced. Then run `publish.yml` by hand
     for the latest tag (Actions, "Run workflow", the tag in "Use workflow from" and in the input), or wait
     for the next release.
+16. **Dependabot alerts and security updates.** Settings, Advanced Security: enable Dependabot alerts
+    and Dependabot security updates. `.github/dependabot.yml` already asks for the version updates; this
+    adds the alerts, and pull requests for a vulnerable dependency as soon as a fix exists.
+17. **Pull requests opened while the repository was private.** Their workflows were skipped and stay
+    skipped: a new push or `@dependabot rebase` does not start them. Close each one and reopen it, and the
+    check runs.
 
 ## Reporting bugs and security issues
 

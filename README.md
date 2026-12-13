@@ -56,8 +56,7 @@ pnpm build              # dist/: the npm package's ES modules and declarations
 pnpm check              # the whole check, TypeScript and C: what a pull request must pass
 ```
 
-It will be published on npm as `mind-faces` with its first release (`npm install mind-faces`; React only
-for `mind-faces/react`).
+It is published on npm as `mind-faces` (`npm install mind-faces`; React only for `mind-faces/react`).
 How to install it and use it on a page, the entries and the isolation rules: [`ts/README.md`](ts/README.md).
 
 ## The C half
@@ -70,11 +69,11 @@ cd c/desktop && make test                 # the desktop library's tests
 ```
 
 The desktop library (build with make or CMake, the API, the Metal and PNG examples):
-[`c/desktop/README.md`](c/desktop/README.md). The ESP-IDF component is `c/` itself, which will be
+[`c/desktop/README.md`](c/desktop/README.md). The ESP-IDF component is `c/` itself, which is
 published on the ESP Component Registry as `juliopx/mind_faces` (consumers write `REQUIRES mind_faces`);
 outside ESP-IDF the same folder is a CMake project with the target `mind_faces::mind_faces`
 (`FetchContent`, `add_subdirectory` or `find_package`). Both: [`c/README.md`](c/README.md). The benchmark in
-`c/bench_s3` pulls the component and LVGL through `main/idf_component.yml`.
+`c/bench_s3` pulls the component and LVGL through `c/bench_s3/main/idf_component.yml`.
 
 ## Examples
 

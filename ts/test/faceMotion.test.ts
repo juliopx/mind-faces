@@ -247,7 +247,7 @@ describe('FaceMotion: the head', () => {
         expect(Math.abs(pose.breathEm)).toBeLessThanOrEqual(BREATH_MAX_EM + 1e-12);
       });
     }
-  });
+  }, 30_000); // three seeded days: about 4 s on a CI runner
 
   it('looks at the camera: lands on ±0.5° × ±0.8° within 0.7·1.15 s and holds 2 s', () => {
     // A constant draw of 0.9 never starts a micro-correction (0.9 ≥ 0.3%), so the hold is exact.

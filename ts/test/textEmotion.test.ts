@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from 'vitest';
 import type { ExpressionEntry } from '../src/catalogue/index.js';
 import { createEmotionStore, systemClock, type EmotionStore } from '../src/core/emotionStore.js';
 import {
   TEXT_MOUTH_IDLE_MS, TEXT_PUSH_INTERVAL_MS, WORD_BACKLOG_MAX, WORD_GAP_MS, TextEmotionDriver,
-  type TextObservation,
+  type TextFacePort, type TextObservation,
 } from '../src/core/textEmotion.js';
 
 /*
@@ -21,10 +21,10 @@ const ENTRIES: ExpressionEntry[] = [
 ];
 
 let store: EmotionStore;
-let face: { babble: ReturnType<typeof vi.fn>; speechBoundary: ReturnType<typeof vi.fn> };
+let face: { babble: Mock<TextFacePort['babble']>; speechBoundary: Mock<TextFacePort['speechBoundary']> };
 let driver: TextEmotionDriver;
-let show: ReturnType<typeof vi.spyOn>;
-let hold: ReturnType<typeof vi.spyOn>;
+let show: MockInstance<EmotionStore['show']>;
+let hold: MockInstance<EmotionStore['holdThenState']>;
 
 const base: Omit<TextObservation, 'turn'> = { entries: ENTRIES, enabled: true, suppressed: false };
 const idle = (extra: Partial<TextObservation> = {}) => driver.observe({ ...base, turn: null, ...extra });
