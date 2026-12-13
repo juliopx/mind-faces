@@ -706,7 +706,7 @@ describe('containment: motion v2 (the jiggle, the spin\'s stretch, the face ridi
       }
       expect(worst, `${px}px`).toBeLessThan(50);
     }
-  });
+  }, 30_000); // a full sweep: about 5 s on a CI runner, past the default 5 s budget
 });
 
 /** The depth (z, towards the viewer) a plane point (x, y from the plane's centre, y down) takes under the
