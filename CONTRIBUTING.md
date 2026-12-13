@@ -172,10 +172,9 @@ your branch ──PR, squash──▶ develop ──▶ release PR "chore(develo
   against `develop`, fill in the template, and make sure `pnpm check` passes.
 - **Review.** [`docs/review.md`](docs/review.md) lists what a review looks at and how findings are
   labelled. A pull request merges once the check is green (the jobs `check`, `esp32-lvgl (v5.4.2)` and
-  `esp32-lvgl (v5.5.5)`), a code owner ([`.github/CODEOWNERS`](.github/CODEOWNERS)) has approved it and
-  every conversation is resolved. A first-time contributor's workflows run after a maintainer approves
-  them. The lead maintainer may merge his own pull requests without an approval
-  ([`GOVERNANCE.md`](GOVERNANCE.md)).
+  `esp32-lvgl (v5.5.5)`) and every conversation is resolved, when the lead maintainer merges it: he is
+  the only person with write access ([`GOVERNANCE.md`](GOVERNANCE.md)). A first-time contributor's
+  workflows run after he approves them.
 - Pull requests are squash-merged, so the pull request's title becomes the commit on `develop`: give it
   the same Conventional Commits form.
 - Code, comments, docs and commit messages are in English.
@@ -219,8 +218,8 @@ traps and where each fact lives. An agent follows the rules on this page like a 
   and tool wrote the change. A commit you wrote yourself needs no trailer. The hooks cannot tell who wrote
   a commit, so the trailer is on trust.
 - **Review stays human.** An agent may review ([`docs/review.md`](docs/review.md)), but a pull request
-  still needs a code owner's approval ([`GOVERNANCE.md`](GOVERNANCE.md)), and agents never push to
-  `main` or merge.
+  merges only with the lead maintainer's say-so ([`GOVERNANCE.md`](GOVERNANCE.md)). Agents never push to
+  `main`, and never merge a pull request someone else opened without his explicit yes.
 
 ## Releases (maintainers)
 
@@ -296,11 +295,13 @@ release, and the first publish run finds nothing to do on npm. The rest needs a 
    key with write access: step 6 lets every such key past `main`'s ruleset.
 5. **A ruleset for `develop`.** Settings, Rules, Rulesets, "New branch ruleset": name `develop`,
    enforcement Active, target the branch `develop`. Bypass list: the Repository admin role, in "For pull
-   requests only" mode (the lead maintainer merges his own and his agents' pull requests, and the release
-   pull request, without an approval, but never pushes directly). Rules:
+   requests only" mode (the lead maintainer merges the release pull request, which has no check, but never
+   pushes directly). Rules:
    - Restrict deletions; Block force pushes; Require linear history;
-   - Require a pull request before merging: 1 required approval, Require review from Code Owners,
-     Require conversation resolution before merging, allowed merge methods: Squash only;
+   - Require a pull request before merging: 0 required approvals while the lead maintainer is the only
+     person with write access (before giving anyone else write access: 1 required approval and Require
+     review from Code Owners), Require conversation resolution before merging, allowed merge methods:
+     Squash only;
    - Require status checks to pass, with the checks `check`, `esp32-lvgl (v5.4.2)` and
      `esp32-lvgl (v5.5.5)` (source: GitHub Actions); leave "Require branches to be up to date" off, so
      a merge needs no rebase. A renamed job or a changed ESP-IDF matrix in `check.yml` changes these names.

@@ -1,3 +1,4 @@
-# Every change needs the lead maintainer's review (GOVERNANCE.md). develop's ruleset requires a code
-# owner's approval; add maintainers here, per path or for everything, as they join.
+# The lead maintainer is the only code owner (GOVERNANCE.md); maintainers are not added here. develop asks
+# for no approval while he is the only one with write access, and a code owner's approval before anyone
+# else gets it.
 * @juliopx
