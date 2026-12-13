@@ -8,7 +8,11 @@ allows larger faces. One header: [`include/mind_face.h`](include/mind_face.h), u
 
 ## Build
 
-No dependencies beyond libm and clang or GCC (clang-cl on Windows). The sources use a VLA and the `__atomic` builtins, so MSVC's own compiler cannot build them. The library exports the symbol prefixes `mind_face_`, `mind_cubo_` and `mc_`: keep your own names off them.
+No dependencies beyond libm and clang or GCC. On macOS and Linux, `make` with clang or GCC works as it
+is. On Windows use clang-cl with CMake, or WSL and the `make` below.
+
+The sources use a VLA and the `__atomic` builtins, so MSVC's own compiler cannot build them. The library
+exports the symbol prefixes `mind_face_`, `mind_cubo_` and `mc_`: keep your own names off them.
 
 ```sh
 make                 # build/libmind_face.a
@@ -34,6 +38,80 @@ show each way.
 Either way the engine's sources are compiled with the desktop configuration (`MC_ALPHA` and four pool
 sizes). The two build files list it once each. If you compile the sources yourself, copy those
 definitions: `mind_face.c` refuses to compile without `MC_ALPHA`.
+
+### Without make or CMake (Xcode, other build systems)
+
+Compile these eleven files as C99 (`-std=c99`) and link them with `-lm`. The first ten are in `../src`
+and the last is in `src`:
+
+```
+mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_mesh_shapes_l4
+```
+
+plus `src/mind_face.c`. Give every file these definitions and include paths:
+
+```sh
+-DMC_ALPHA=1 -DMC_DIRTY_ROWS=2048 -DMC_TILE_POOL=8192 -DMC_TILE_INDEX_POOL=65535 -DMC_SPAN_WORDS=16 \
+-DMC_AVATAR_LEVEL=4 -Ic/desktop/include -Ic/include -Ic/src -Ic/desktop/src
+```
+
+(The paths are from the repository root. `make` and `CMakeLists.txt` hold the same list; keep yours in
+step with them.) By hand, with the library in `build/`:
+
+```sh
+cd c/desktop && mkdir -p build
+for f in mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_mesh_shapes_l4; do
+  cc -std=c99 -O2 $DEFS -Iinclude -I../include -I../src -c ../src/$f.c -o build/$f.o
+done
+cc -std=c99 -O2 $DEFS -Iinclude -I../include -I../src -c src/mind_face.c -o build/mind_face.o
+ar rcs build/libmind_face.a build/*.o
+```
+
+with `DEFS` set to the `-D` list above. Your own code needs only `-Ic/desktop/include` and `-lm`.
+
+In Xcode:
+
+- Add the eleven `.c` files to your app target (a reference to the folder is enough; do not copy them).
+- Build Settings, Preprocessor Macros: add the six definitions above to Debug and Release.
+- Build Settings, Header Search Paths: `c/desktop/include`, `c/include`, `c/src` and `c/desktop/src`.
+- C Language Dialect: C99 or newer.
+
+### Swift
+
+Put `#include "mind_face.h"` in the target's bridging header (or in a module map). The C names are then
+visible in Swift as they are; a `mind_face *` is an `OpaquePointer`.
+
+```swift
+var config = mind_face_default_config()
+config.size = 512
+guard let face = mind_face_create(&config) else { fatalError("a face exists, or the size is out of range") }
+if mind_face_advance(face, 16.0) != 0 {                      // 1: the pixels changed
+    let rgba: UnsafePointer<UInt8> = mind_face_pixels(face)  // premultiplied RGBA, mind_face_row_bytes apart
+    _ = rgba
+}
+mind_face_destroy(face)
+```
+
+### Plain C, no GPU
+
+```c
+#include "mind_face.h"
+
+mind_face_config cfg = mind_face_default_config();
+cfg.size = 256;
+mind_face *face = mind_face_create(&cfg);              /* NULL on failure */
+for (int i = 0; i < 60; i++) {
+    if (mind_face_advance(face, 16.0f)) {              /* 1 when the pixels changed */
+        const uint8_t *px = mind_face_pixels(face);    /* RGBA8, premultiplied */
+        size_t row = mind_face_row_bytes(face);        /* bytes from one row to the next */
+        /* row y, column x starts at px + y * row + x * 4 */
+    }
+}
+mind_face_destroy(face);
+```
+
+On macOS without Metal, wrap the buffer in a `CGImage`: `CGBitmapContextCreate` over a copy of the pixels
+with `kCGImageAlphaPremultipliedLast`, `CGBitmapContextCreateImage`, and draw that image in an `NSView`.
 
 ## Integrate it
 
