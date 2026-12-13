@@ -172,10 +172,10 @@ your branch ──PR, squash──▶ develop ──▶ release PR "chore(develo
   against `develop`, fill in the template, and make sure `pnpm check` passes.
 - **Review.** [`docs/review.md`](docs/review.md) lists what a review looks at and how findings are
   labelled. A pull request merges once the check is green (the jobs `check`, `esp32-lvgl (v5.4.2)` and
-  `esp32-lvgl (v5.5.5)`), a code owner ([`.github/CODEOWNERS`](.github/CODEOWNERS)) has approved it and
-  every conversation is resolved. A first-time contributor's workflows run after a maintainer approves
-  them. The lead maintainer may merge his own pull requests without an approval
-  ([`GOVERNANCE.md`](GOVERNANCE.md)).
+  `esp32-lvgl (v5.5.5)`), the lead maintainer, the only code owner
+  ([`.github/CODEOWNERS`](.github/CODEOWNERS)), has approved it and every conversation is resolved. A
+  first-time contributor's workflows run after a maintainer approves them. The lead maintainer may merge
+  his own pull requests, and his agents', without an approval ([`GOVERNANCE.md`](GOVERNANCE.md)).
 - Pull requests are squash-merged, so the pull request's title becomes the commit on `develop`: give it
   the same Conventional Commits form.
 - Code, comments, docs and commit messages are in English.
@@ -219,7 +219,7 @@ traps and where each fact lives. An agent follows the rules on this page like a 
   and tool wrote the change. A commit you wrote yourself needs no trailer. The hooks cannot tell who wrote
   a commit, so the trailer is on trust.
 - **Review stays human.** An agent may review ([`docs/review.md`](docs/review.md)), but a pull request
-  still needs a code owner's approval ([`GOVERNANCE.md`](GOVERNANCE.md)), and agents never push to
+  still needs the lead maintainer's approval ([`GOVERNANCE.md`](GOVERNANCE.md)), and agents never push to
   `main` or merge.
 
 ## Releases (maintainers)
