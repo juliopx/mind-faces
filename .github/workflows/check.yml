@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 20
     steps:
       # Every action is pinned to a commit (the comment names its release).
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # pnpm's version is ts/package.json's packageManager, Node's is .nvmrc.
@@ -69,7 +69,7 @@ jobs:
         # The oldest ESP-IDF the component declares and the newest it was tried with.
         idf: [v5.4.2, v5.5.5]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # The example builds against this checkout's c/ (its CMakeLists.txt links it in as mind_faces), with
