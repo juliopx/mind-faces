@@ -1896,6 +1896,153 @@ static void parity_run_done(const parity_run_t *r)
           r->bad_rows, r->rows, r->first_bad, r->bad_glyph);
 }
 
+/* The face accessories' rows of the parity table (after `accessories`): faceTraits of the defaults and a
+ * few made-up glyphs, the springs through a scripted face (its inputs on each row, free of random
+ * numbers), each accessory's part matrices at a fixed pose and look, and the monocle cord's dots. */
+static void parity_accessories(FILE *f, char *line, size_t cap)
+{
+    int ntraits = 0, nacc = 0, nparts = 0, ncord = 0, bad_traits = 0, bad_acc = 0, bad_parts = 0, bad_cord = 0, first_acc = -1;
+    double worst[4] = {0, 0, 0, 0}; /* traits, springs, parts, cord */
+    static const double TOL[4] = {1e-5, 2e-4, 1e-5, 1e-4};
+    float spring[MC_ACCESSORY_SPRINGS][2], last_y = 0;
+    uint8_t seen = 0;
+    mc_accessory_springs_reset(spring, &seen);
+    float pose[11] = {0}, look_l[2] = {0, 0}, look_r[2] = {0, 0};
+    static mc_acc_part_t parts[MC_ACC_PARTS];
+    const mind_cubo_seg_t *cord = NULL;
+    float bead[2] = {0, 0};
+    int ncord_pts = 0;
+#define DIFF(i, g, w) do { const double d_ = fabs((double)(g) - (double)(w)); if (d_ > worst[i]) worst[i] = d_; if (!(d_ <= TOL[i])) ok = false; } while (0)
+    while (fgets(line, (int)cap, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char *save = NULL, *tok = strtok_r(line, " ", &save);
+        if (!tok) continue;
+        float v[24];
+        int nv = 0;
+        if (!strcmp(tok, "traits")) {
+            const char *gl = strtok_r(NULL, " ", &save);
+            for (char *x; nv < 24 && (x = strtok_r(NULL, " ", &save)); ) v[nv++] = strtof(x, NULL);
+            float tr[MC_FACE_TRAITS];
+            mc_face_traits(gl, tr);
+            bool ok = nv == MC_FACE_TRAITS;
+            for (int i = 0; ok && i < MC_FACE_TRAITS; i++) DIFF(0, tr[i], v[i]);
+            if (!ok) { bad_traits++; printf("   traits differ: %s\n", gl ? gl : "?"); }
+            ntraits++;
+        } else if (!strcmp(tok, "acc")) {
+            const int frame = atoi(strtok_r(NULL, " ", &save));
+            const float dt = strtof(strtok_r(NULL, " ", &save), NULL);
+            const char *gl = strtok_r(NULL, " ", &save);
+            for (char *x; nv < 24 && (x = strtok_r(NULL, " ", &save)); ) v[nv++] = strtof(x, NULL);
+            bool ok = nv == 13;
+            if (ok) {
+                float tr[MC_FACE_TRAITS];
+                mc_face_traits(gl, tr);
+                mind_cubo_dress_t d;
+                memset(&d, 0, sizeof d);
+                mc_accessory_springs_step(spring, &last_y, &seen, tr, dt, v[0], v[1], &d);
+                const float got[11] = {d.glasses[0], d.glasses[1], d.glasses[2], d.glasses[3], d.glasses[4], d.glasses[5],
+                                       d.glasses[6], d.moustache[0], d.moustache[1], d.moustache[2], d.sway};
+                for (int i = 0; i < 11; i++) DIFF(1, got[i], v[2 + i]);
+            }
+            if (!ok) { bad_acc++; if (first_acc < 0) first_acc = frame; }
+            nacc++;
+        } else if (!strcmp(tok, "pose")) {
+            for (char *x; nv < 24 && (x = strtok_r(NULL, " ", &save)); ) v[nv++] = strtof(x, NULL);
+            CHECK(nv == 14, "the parts' pose row has the pose and the look (%d)", nv);
+            memcpy(pose, v, sizeof pose);
+            look_l[0] = v[11]; look_r[0] = v[12]; look_l[1] = look_r[1] = v[13];
+        } else if (!strcmp(tok, "part")) {
+            const char *id = strtok_r(NULL, " ", &save);
+            const int at = atoi(strtok_r(NULL, " ", &save));
+            for (char *x; nv < 24 && (x = strtok_r(NULL, " ", &save)); ) v[nv++] = strtof(x, NULL);
+            const int index = id ? mind_cubo_accessory_index(id) : -1;
+            mind_cubo_dress_t d;
+            memset(&d, 0, sizeof d);
+            const bool eyes = index >= 0 && mind_cubo_accessory_slot(index) == MIND_CUBO_SLOT_EYES;
+            if (eyes) d.eyes = (uint8_t)(index + 1); else d.face = (uint8_t)(index + 1);
+            memcpy(d.glasses, pose, sizeof d.glasses);
+            memcpy(d.moustache, pose + 7, sizeof d.moustache);
+            d.sway = pose[10];
+            const int n = mc_accface_parts(&d, look_l, look_r, parts);
+            bool ok = index >= 0 && nv == 6 && at < n;
+            for (int i = 0; ok && i < 6; i++) DIFF(2, parts[at].m[i], v[i]);
+            if (!ok) { bad_parts++; printf("   part differs: %s %d\n", id ? id : "?", at); }
+            if (ok && index >= 0 && !strcmp(id, "monoculo") && at == 1) {
+                cord = parts[1].shapes[0].segs;
+                ncord_pts = parts[1].shapes[0].shape.nseg;
+                bead[0] = parts[1].shapes[1].shape.cx; bead[1] = parts[1].shapes[1].shape.cy;
+            }
+            nparts++;
+        } else if (!strcmp(tok, "cord")) {
+            for (char *x; nv < 24 && (x = strtok_r(NULL, " ", &save)); ) v[nv++] = strtof(x, NULL);
+            bool ok = cord && nv == 2 * (ncord_pts + 1);
+            for (int i = 0; ok && i < ncord_pts; i++) { DIFF(3, cord[i].p[0], v[2 * i]); DIFF(3, cord[i].p[1], v[2 * i + 1]); }
+            if (ok) { DIFF(3, bead[0], v[nv - 2]); DIFF(3, bead[1], v[nv - 1]); }
+            if (!ok) bad_cord++;
+            ncord++;
+        } else {
+            CHECK(0, "an unknown row among the accessories: %s", tok);
+        }
+    }
+#undef DIFF
+    CHECK(ntraits >= 40 && bad_traits == 0, "faceTraits agree: %d of %d glyphs differ", bad_traits, ntraits);
+    CHECK(nacc >= 400 && bad_acc == 0, "the accessory springs agree frame by frame: %d of %d differ (first %d)", bad_acc, nacc, first_acc);
+    CHECK(nparts >= 14 && bad_parts == 0, "the accessories' parts agree: %d of %d differ", bad_parts, nparts);
+    CHECK(ncord == 1 && bad_cord == 0, "the monocle cord agrees");
+    printf("   parity (accessories): %d traits, %d frames, %d parts; worst |C - TS|: traits %.2g, springs %.2g, parts %.2g, cord %.2g\n",
+           ntraits, nacc, nparts, worst[0], worst[1], worst[2], worst[3]);
+}
+
+/* The face accessories beyond the parity table: an accented eye's brow is tagged (the one shape
+ * sunglasses leave), only sunglasses hide the eyes, each accessory's parts come in drawing order, and
+ * the anim fills the scene's dress from what it wears, its springs at rest when it is put on. */
+static void test_face_accessories(void)
+{
+    static mind_cubo_glyph_t g;
+    CHECK(mind_cubo_glyph_set(&g, "\xE2\x80\xA2\xCC\x80\xE1\xB4\x97\xE2\x80\xA2\xCC\x81"), "•̀ᴗ•́ has parts");
+    int brows = 0;
+    for (int i = 0; i < g.left.nshapes; i++) brows += g.left.shapes[i].brow;
+    for (int i = 0; i < g.right.nshapes; i++) brows += g.right.shapes[i].brow;
+    CHECK(brows == 2 && g.left.shapes[g.left.nshapes - 1].brow, "each accented eye's brow, and only it, is tagged (%d)", brows);
+    mind_cubo_glyph_set(&g, "\xE2\x80\xA2\xE1\xB4\x97\xE2\x80\xA2"); /* •ᴗ• */
+    CHECK(!g.left.shapes[0].brow, "a plain eye has no brow");
+    mind_cubo_dress_t d;
+    memset(&d, 0, sizeof d);
+    int counts[6];
+    static const char *const IDS[6] = {"gafas", "gafasdesol", "monoculo", "manillar", "morsa", "bigotito"};
+    bool hides[6];
+    static mc_acc_part_t parts[MC_ACC_PARTS];
+    const float look[2] = {0, 0};
+    for (int k = 0; k < 6; k++) {
+        memset(&d, 0, sizeof d);
+        d.glasses[1] = 1; d.moustache[2] = 1;
+        const int ix = mind_cubo_accessory_index(IDS[k]);
+        if (k < 3) d.eyes = (uint8_t)(ix + 1); else d.face = (uint8_t)(ix + 1);
+        counts[k] = mc_accface_parts(&d, look, look, parts);
+        hides[k] = mc_dress_hides_eyes(&d);
+    }
+    CHECK(counts[0] == 3 && counts[1] == 3 && counts[2] == 2 && counts[3] == 2 && counts[4] == 2 && counts[5] == 2,
+          "the parts: a pair's lenses and frame, the monocle and its cord, a moustache's halves");
+    CHECK(!hides[0] && hides[1] && !hides[2] && !hides[3], "only sunglasses hide the eyes");
+    static mind_cubo_anim_t a;
+    mind_cubo_anim_init(&a, MIND_CUBO_IDLE, 3);
+    for (int i = 0; i < 10; i++) mind_cubo_anim_tick(&a, 16);
+    CHECK(!a.scene.dress.eyes && !a.scene.dress.face, "a bare anim wears nothing");
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_EYES, mind_cubo_accessory_index("gafas"), 0x102030u);
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_FACE, mind_cubo_accessory_index("morsa"), MIND_CUBO_DEFAULT_COLOUR);
+    mind_cubo_anim_tick(&a, 16);
+    const mind_cubo_dress_t *s = &a.scene.dress;
+    CHECK(s->eyes == mind_cubo_accessory_index("gafas") + 1 && s->face == mind_cubo_accessory_index("morsa") + 1
+              && fabsf(s->eyes_rgb[0] - 0x10) < 0.5f && fabsf(s->eyes_rgb[2] - 0x30) < 0.5f,
+          "the scene wears them, in their colours");
+    CHECK(fabsf(s->glasses[1] - 1) < 0.01f && fabsf(s->moustache[2] - 1) < 0.01f && s->sway == 0,
+          "put on, their springs start at rest");
+    for (int i = 0; i < 100; i++) mind_cubo_anim_tick(&a, 16);
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_FACE, -1, 0);
+    mind_cubo_anim_tick(&a, 16);
+    CHECK(a.scene.dress.face == 0 && a.scene.dress.eyes, "taken off, the slot is bare again");
+}
+
 static void test_parity(void)
 {
     const char *path = getenv("MC_PARITY_TABLE") ? getenv("MC_PARITY_TABLE") : MC_PARITY_TABLE;
@@ -1907,6 +2054,7 @@ static void test_parity(void)
     snprintf(r.name, sizeof r.name, "cubo");
     r.frames = -1; r.first_bad = -1;
     int runs = 0, rows = 0, shapes_seen = 0;
+    bool accessories = false;
     double worst[6] = {0, 0, 0, 0, 0, 0}; /* orientation, stretch, face turn, drop, face rotY/rotZ, motion/opacity */
     static const double TOL[6] = {2e-5, 2e-5, 2e-5, 1e-4, 1e-3, 2e-5};
     static mind_cubo_anim_t a;
@@ -1928,6 +2076,7 @@ static void test_parity(void)
             shapes_seen++;
             continue;
         }
+        if (!strcmp(tok, "accessories")) { accessories = true; parity_accessories(f, line, sizeof line); break; }
         if (!strcmp(tok, "seed")) { r.seed = strtoul(strtok_r(NULL, " ", &save), NULL, 10); continue; }
         if (!strcmp(tok, "dt")) { r.dt = strtof(strtok_r(NULL, " ", &save), NULL); continue; }
         if (!strcmp(tok, "frames")) { r.frames = atoi(strtok_r(NULL, " ", &save)); continue; }
@@ -1996,6 +2145,7 @@ static void test_parity(void)
     parity_run_done(&r);
     runs++; rows += r.rows;
     CHECK(shapes_seen >= 4, "the table has the shapes' runs too (%d)", shapes_seen);
+    CHECK(accessories, "the table has the face accessories' rows");
     printf("   parity: %d runs, %d frames, worst |C - TS|: orientation %.2g, stretch %.2g, face turn %.2g rad, drop %.2g, face deg %.2g, motion/opacity %.2g\n",
            runs, rows, worst[0], worst[1], worst[2], worst[3], worst[4], worst[5]);
 }
@@ -2503,7 +2653,9 @@ static void test_avatar_anim(void)
         }
     }
     CHECK(bad == 0 && spins >= 12 * 5 && hops >= 24, "every shape lands at rest (or on a rest pose of its own): %d wrong, %d spins, %d hops", bad, spins, hops);
-    CHECK(sizeof(mind_cubo_anim_t) <= 11316, "the motion's state is no bigger than before the avatars (%zu bytes)", sizeof(mind_cubo_anim_t));
+    /* 11316 with the avatars; the face accessories add 228: their springs, the scene's dress and the
+     * shapes' brow flag */
+    CHECK(sizeof(mind_cubo_anim_t) <= 11544, "the motion's state is no bigger than with the face accessories (%zu bytes)", sizeof(mind_cubo_anim_t));
 }
 
 /* A feature pixel on idle's pastel: some blue (not the black around) and darker than the body (sum
@@ -2595,6 +2747,7 @@ static void test_avatar_face(void)
 int cubo_tests(void)
 {
     test_parity();
+    test_face_accessories();
     test_motion_v2();
     test_spans();
     test_face_spin();

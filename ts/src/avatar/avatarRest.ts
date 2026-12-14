@@ -1,7 +1,9 @@
+import type { AvatarAccessories } from '../core/avatarAccessories.js';
 import type { AvatarShapeId } from '../core/avatarShapes.js';
 import type { FaceSize } from '../core/motionConstants.js';
 import {
-  FACE_AT_REST, NO_FACE_TURN, FacePlane, facePlaneTransform, rgbCss, svgNode, type CubeState, type DomWriter,
+  FACE_AT_REST, NO_FACE_TURN, FacePlane, faceTraits, facePlaneTransform, restAccessoryPose, rgbCss, svgNode,
+  type CubeState, type DomWriter,
   type FacePlacement, type Rgb,
 } from '../cube/index.js';
 import { AVATAR_SILHOUETTES } from './silhouettes.js';
@@ -57,18 +59,23 @@ export interface AvatarRestPaint {
   colour: Rgb;
   /** The shape's face layout; none is the plane's own (the cube's: scale 1, no drop). */
   placement?: FacePlacement;
+  /** What the avatar wears; the face layer draws its eyes and face slots (cube/accessoryFace.ts). */
+  accessories?: AvatarAccessories;
 }
 
 /** The rest pose, painted: the glyph, the state's colour on the body and the face, no breath, the
- *  face centred where its layout puts it, eyes open and the mouth as drawn. */
+ *  face centred where its layout puts it, eyes open and the mouth as drawn, the face accessories settled
+ *  on the glyph's reactions. */
 export function paintAvatarRest(
-  root: HTMLElement, nodes: AvatarRestNodes, writer: DomWriter, { state, glyph, colour, placement }: AvatarRestPaint,
+  root: HTMLElement, nodes: AvatarRestNodes, writer: DomWriter, { state, glyph, colour, placement, accessories }: AvatarRestPaint,
 ): void {
+  nodes.plane.setAccessories(accessories ?? {});
   nodes.plane.mount(glyph);
   root.dataset.cubeState = state;
   writer.put(nodes.hull, 'fill', rgbCss(colour));
   nodes.plane.paintColour(colour);
   writer.put(nodes.rig, 'style:transform', null);
   nodes.plane.rest();
+  if (nodes.plane.dressed) nodes.plane.paintAccessories(restAccessoryPose(faceTraits(glyph)));
   nodes.plane.place(facePlaneTransform({ rotX: 0, rotY: 0, rotZ: 0 }, FACE_AT_REST, NO_FACE_TURN, placement));
 }

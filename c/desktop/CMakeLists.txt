@@ -20,14 +20,14 @@ option(MIND_FACE_TESTS "Build the tests" ${MIND_FACE_TOP})
 option(MIND_FACE_INSTALL "Install the library and its CMake package (find_package(mind_faces))" ${MIND_FACE_TOP})
 
 set(MIND_CUBO_DIR ${CMAKE_CURRENT_LIST_DIR}/..)
-set(MIND_CUBO_CORE mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_accessory mc_mesh_shapes_l4)
+set(MIND_CUBO_CORE mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_accessory mc_accface mc_mesh_shapes_l4)
 list(TRANSFORM MIND_CUBO_CORE PREPEND ${MIND_CUBO_DIR}/src/)
 list(TRANSFORM MIND_CUBO_CORE APPEND .c)
 
 # The desktop configuration of the engine (keep it in step with the Makefile): the alpha channel,
 # the incremental clear up to the largest face, the tile pools and span masks for it, and the avatar
 # meshes at level 4.
-set(MIND_FACE_ENGINE_DEFS MC_ALPHA=1 MC_DIRTY_ROWS=2048 MC_TILE_POOL=8192 MC_TILE_INDEX_POOL=65535 MC_SPAN_WORDS=16
+set(MIND_FACE_ENGINE_DEFS MC_ALPHA=1 MC_DIRTY_ROWS=2048 MC_EDGE_POOL=1024 MC_TILE_POOL=18432 MC_TILE_INDEX_POOL=65535 MC_SPAN_WORDS=16
     MC_AVATAR_LEVEL=4)
 
 add_library(mind_face STATIC ${MIND_CUBO_CORE} src/mind_face.c)

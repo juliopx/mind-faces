@@ -35,23 +35,23 @@ REQUIRED)` and the same target. `mind_face::mind_face`, the former name, still w
 `add_subdirectory`. [`../README.md`](../README.md) and [`../../examples/desktop-c`](../../examples/desktop-c)
 show each way.
 
-Either way the engine's sources are compiled with the desktop configuration (`MC_ALPHA` and four pool
+Either way the engine's sources are compiled with the desktop configuration (`MC_ALPHA` and five pool
 sizes). The two build files list it once each. If you compile the sources yourself, copy those
 definitions: `mind_face.c` refuses to compile without `MC_ALPHA`.
 
 ### Without make or CMake (Xcode, other build systems)
 
-Compile these twelve files as C99 (`-std=c99`) and link them with `-lm`. The first eleven are in `../src`
+Compile these thirteen files as C99 (`-std=c99`) and link them with `-lm`. The first twelve are in `../src`
 and the last is in `src`:
 
 ```
-mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_accessory mc_mesh_shapes_l4
+mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_accessory mc_accface mc_mesh_shapes_l4
 ```
 
 plus `src/mind_face.c`. Give every file these definitions and include paths:
 
 ```sh
--DMC_ALPHA=1 -DMC_DIRTY_ROWS=2048 -DMC_TILE_POOL=8192 -DMC_TILE_INDEX_POOL=65535 -DMC_SPAN_WORDS=16 \
+-DMC_ALPHA=1 -DMC_DIRTY_ROWS=2048 -DMC_EDGE_POOL=1024 -DMC_TILE_POOL=18432 -DMC_TILE_INDEX_POOL=65535 -DMC_SPAN_WORDS=16 \
 -DMC_AVATAR_LEVEL=4 -Ic/desktop/include -Ic/include -Ic/src -Ic/desktop/src
 ```
 
@@ -60,7 +60,7 @@ step with them.) By hand, with the library in `build/`:
 
 ```sh
 cd c/desktop && mkdir -p build
-for f in mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_accessory mc_mesh_shapes_l4; do
+for f in mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_accessory mc_accface mc_mesh_shapes_l4; do
   cc -std=c99 -O2 $DEFS -Iinclude -I../include -I../src -c ../src/$f.c -o build/$f.o
 done
 cc -std=c99 -O2 $DEFS -Iinclude -I../include -I../src -c src/mind_face.c -o build/mind_face.o
@@ -71,8 +71,8 @@ with `DEFS` set to the `-D` list above. Your own code needs only `-Ic/desktop/in
 
 In Xcode:
 
-- Add the eleven `.c` files to your app target (a reference to the folder is enough; do not copy them).
-- Build Settings, Preprocessor Macros: add the six definitions above to Debug and Release.
+- Add the thirteen `.c` files to your app target (a reference to the folder is enough; do not copy them).
+- Build Settings, Preprocessor Macros: add the seven definitions above to Debug and Release.
 - Build Settings, Header Search Paths: `c/desktop/include`, `c/include`, `c/src` and `c/desktop/src`.
 - C Language Dialect: C99 or newer.
 
@@ -184,6 +184,7 @@ off-screen over the background and compares the result with the same blend done 
 | `mind_face_set_motion_blur` | N sub-frames per advance, averaged |
 | `mind_face_set_avatar` | The body's shape (`MIND_FACE_AVATAR_COUNT`, 0 the cube): its own turns and face layout, at once; every shape but the cube is a level-4 mesh, up to 640 px |
 | `mind_face_set_palette` | The six state colours and their dark-mode accents, 0xRRGGBB (NULL: the cube's pastels) |
+| `mind_face_set_accessory`, `mind_face_set_accessory_tint` | What the face wears in a slot (`MIND_FACE_ACCESSORY_COUNT`, -1 none). The eyes and face slots are drawn: glasses, sunglasses (they hide the eyes but the brows), a monocle with a swinging cord; three moustaches (the mouth moves down under them). They react to the expression and to talking. The head and neck slots are stored, not drawn yet |
 
 The face always breathes, blinks, looks around and moves its head. The same seed and the same sequence of
 `dt` and calls give the same bytes.
@@ -238,6 +239,13 @@ Apple M1, one thread, ms per `mind_face_advance` with 16 ms steps (`make bench`)
 | 2048 | rest | 1.12 | 10.97 | 20.26 |
 | 2048 | talking | 1.50 | 11.97 | 22.44 |
 | 2048 | mid-roll | 1.34 | 11.07 | 21.44 |
+| 256 | dressed | 0.51 | 2.05 | 4.03 |
+| 512 | dressed | 1.09 | 4.55 | 9.04 |
+| 2048 | dressed | 6.75 | 33.70 | 65.42 |
+
+`dressed` is talking in glasses and the handlebar moustache, the most accessory shapes at once (measured
+apart from the table above, on the same machine). Each accessory shape is computed pixel by pixel over the
+band it covers, so a dressed face costs about four times a bare one.
 
 Without blur only what changed is drawn: the inside of the cube is filled as runs, and the edges and
 features are computed pixel by pixel. With blur, each sub-frame is drawn and summed in full over the

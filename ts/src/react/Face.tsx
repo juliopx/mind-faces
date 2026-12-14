@@ -3,7 +3,8 @@ import { buildAvatarRest, paintAvatarRest } from '../avatar/avatarRest.js';
 import type { AvatarView } from '../avatar/avatarView.js';
 import { faceParts, type ExpressionEntry } from '../catalogue/index.js';
 import {
-  DEFAULT_AVATAR_SHAPE, DEFAULT_PALETTE, hexToRgb, resolveGlyph, type AvatarPalette, type AvatarShapeId, type FaceSize,
+  DEFAULT_AVATAR_SHAPE, DEFAULT_PALETTE, hexToRgb, resolveGlyph, type AvatarAccessories, type AvatarPalette,
+  type AvatarShapeId, type FaceSize,
 } from '../core/index.js';
 import { DomWriter, faceLoop, type CubeState, type RigHandle, type RigOptions } from '../cube/index.js';
 
@@ -38,11 +39,13 @@ const CUBE_SHAPE: AvatarShapeId = 'cubo';
  *  it; any other shape's layout comes with the renderer, so its face waits for it. */
 function paintWaiting(
   root: HTMLElement, shape: AvatarShapeId,
-  { state, glyph, size, palette }: { state: CubeState; glyph: string; size: FaceSize; palette: AvatarPalette },
+  { state, glyph, size, palette, accessories }: {
+    state: CubeState; glyph: string; size: FaceSize; palette: AvatarPalette; accessories: AvatarAccessories | undefined;
+  },
 ): void {
   const writer = new DomWriter();
   const nodes = buildAvatarRest(root, shape, size, writer);
-  paintAvatarRest(root, nodes, writer, { state, glyph, colour: hexToRgb(palette[state].body) });
+  paintAvatarRest(root, nodes, writer, { state, glyph, colour: hexToRgb(palette[state].body), accessories });
   if (shape !== CUBE_SHAPE) writer.put(nodes.plane.element, 'style:visibility', 'hidden');
 }
 
@@ -78,6 +81,10 @@ export interface FaceProps {
   /** The motion blur's shutter, ms: how long each frame of a turn or the spin is exposed. The library's
    *  (1/20 s, `SHUTTER_MS` of `mind-faces/avatar`) by default; 0 turns the blur off. */
   shutterMs?: number;
+  /** What the avatar wears (`AvatarAccessories`, read with `parseAvatarAccessories`): the face layer
+   *  draws its glasses (`eyes`) and moustache (`face`). Compared by value: a new object with the same
+   *  accessories changes nothing. Nothing by default. */
+  accessories?: AvatarAccessories;
   className?: string;
 }
 
@@ -91,7 +98,7 @@ export interface FaceProps {
 export function Face(
   {
     emotion, entries, size = 'md', live = false, knocked = false, cubeState, spin = false,
-    follow = false, shape = DEFAULT_AVATAR_SHAPE, palette = DEFAULT_PALETTE, shutterMs, className,
+    follow = false, shape = DEFAULT_AVATAR_SHAPE, palette = DEFAULT_PALETTE, shutterMs, accessories, className,
   }: FaceProps,
 ) {
   const glyph = resolveGlyph(emotion, entries);
@@ -105,8 +112,10 @@ export function Face(
   const rig = useRef<RigHandle | null>(null);
   const options = useRef<RigOptions>({ size, layout, knocked });
   // What a view built later (a new shape) starts from: the props of this render.
-  const latest = useRef({ state, glyph, size, palette, spin, shutterMs });
-  latest.current = { state, glyph, size, palette, spin, shutterMs };
+  const latest = useRef({ state, glyph, size, palette, spin, shutterMs, accessories });
+  latest.current = { state, glyph, size, palette, spin, shutterMs, accessories };
+  // The accessories by value, so an inline object does not repaint every render.
+  const dress = accessories ? JSON.stringify(accessories) : '';
 
   // The renderer is built once per mount (and per shape), at the target, before the first paint, as
   // soon as its module is here.
@@ -114,8 +123,10 @@ export function Face(
     let made: AvatarView | null = null;
     let cancelled = false;
     const build = (module: AvatarViewModule) => {
-      const { state: s, glyph: g, size: z, palette: p, spin: turning, shutterMs: shutter } = latest.current;
-      made = new module.AvatarView(face.current!, { shape, state: s, glyph: g, size: z, palette: p, shutterMs: shutter });
+      const { state: s, glyph: g, size: z, palette: p, spin: turning, shutterMs: shutter, accessories: worn } = latest.current;
+      made = new module.AvatarView(face.current!, {
+        shape, state: s, glyph: g, size: z, palette: p, shutterMs: shutter, accessories: worn,
+      });
       view.current = made;
       made.setSpin(turning);
     };
@@ -132,13 +143,14 @@ export function Face(
 
   // Until then (or for good, if it cannot load) the box shows the shape at rest, following the props.
   useLayoutEffect(() => {
-    if (!view.current) paintWaiting(face.current!, shape, { state, glyph, size, palette });
-  }, [shape, state, glyph, size, palette]);
+    if (!view.current) paintWaiting(face.current!, shape, { state, glyph, size, palette, accessories: latest.current.accessories });
+  }, [shape, state, glyph, size, palette, dress]);
 
   useLayoutEffect(() => { view.current?.setTarget(state, glyph); }, [state, glyph]);
   useLayoutEffect(() => { view.current?.setSpin(spin); }, [spin]);
   useLayoutEffect(() => { view.current?.setPalette(palette); }, [palette]);
   useLayoutEffect(() => { view.current?.setShutter(shutterMs); }, [shutterMs]);
+  useLayoutEffect(() => { view.current?.setAccessories(latest.current.accessories); }, [dress]);
 
   // A new size or mode re-measures. Declared before the registration so a mount registers once
   // with these options.

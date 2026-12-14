@@ -16,11 +16,11 @@ CFLAGS ?= -O2
 # incremental clear up to the largest face, and the tile pools and span masks for it (`make sizing`
 # measures what 2048 px needs). Keep it in step with CMakeLists.txt.
 # The avatar meshes at level 4 (2,562 vertices each; the watch's are level 3).
-DESKTOP_DEFS = -DMC_ALPHA=1 -DMC_DIRTY_ROWS=2048 -DMC_TILE_POOL=8192 -DMC_TILE_INDEX_POOL=65535 -DMC_SPAN_WORDS=16 \
+DESKTOP_DEFS = -DMC_ALPHA=1 -DMC_DIRTY_ROWS=2048 -DMC_EDGE_POOL=1024 -DMC_TILE_POOL=18432 -DMC_TILE_INDEX_POOL=65535 -DMC_SPAN_WORDS=16 \
                -DMC_AVATAR_LEVEL=4
 ALL_CFLAGS = -std=c99 $(CFLAGS) $(WARN) $(DESKTOP_DEFS) -Iinclude -I../include -I../src
 
-CORE = mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_accessory mc_mesh_shapes_l4
+CORE = mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_accessory mc_accface mc_mesh_shapes_l4
 OBJ = $(CORE:%=$(OUT)/%.o) $(OUT)/mind_face.o
 HDR = include/mind_face.h src/mind_face_internal.h $(wildcard ../include/*.h ../src/*.h)
 LIB = $(OUT)/libmind_face.a

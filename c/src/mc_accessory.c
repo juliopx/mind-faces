@@ -47,6 +47,10 @@ int mind_cubo_accessory_slot(int index)
 bool mind_cubo_anim_set_accessory(mind_cubo_anim_t *a, int slot, int index, uint32_t rgb)
 {
     if (slot < 0 || slot >= MIND_CUBO_SLOT_COUNT) return false;
+    /* another accessory on the face starts its springs at rest (setAccessories) */
+    if ((slot == MIND_CUBO_SLOT_EYES || slot == MIND_CUBO_SLOT_FACE) && (int)a->accessory[slot] != index + 1
+        && (index == -1 || (index >= 0 && index < MF_AVATAR_ACCESSORY_COUNT && ACCESSORIES[index].slot == slot)))
+        a->acc_live = 0;
     if (index == -1) {
         a->accessory[slot] = 0;
         a->accessory_custom &= (uint8_t)~(1u << slot);

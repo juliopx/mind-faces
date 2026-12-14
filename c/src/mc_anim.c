@@ -986,6 +986,31 @@ void mc_anim_body(mind_cubo_anim_t *a, float dt, mc_body_t *b)
     b->woke = fr.woke;
 }
 
+/* The face accessories (FaceAccessoryMotion): what the face wears, its colours, and its springs one
+ * frame on towards the glyph on show; the face's turn kicks the monocle's cord. */
+static void dress(mind_cubo_anim_t *a, mind_cubo_scene_t *s, float dt, float mouth)
+{
+    mind_cubo_dress_t *d = &s->dress;
+    memset(d, 0, sizeof *d);
+    float rgb[3][3];
+    if (mind_cubo_anim_accessory_colours(a, MIND_CUBO_SLOT_EYES, s->colour, rgb)) {
+        d->eyes = a->accessory[MIND_CUBO_SLOT_EYES];
+        memcpy(d->eyes_rgb, rgb[0], sizeof d->eyes_rgb);
+    }
+    if (mind_cubo_anim_accessory_colours(a, MIND_CUBO_SLOT_FACE, s->colour, rgb)) {
+        d->face = a->accessory[MIND_CUBO_SLOT_FACE];
+        memcpy(d->face_rgb, rgb[0], sizeof d->face_rgb);
+    }
+    if (!d->eyes && !d->face) return;
+    if (!a->acc_live) {
+        mc_accessory_springs_reset(a->acc_spring, &a->acc_seen);
+        a->acc_live = 1;
+    }
+    float traits[MC_FACE_TRAITS];
+    mc_face_traits(a->glyph_now, traits);
+    mc_accessory_springs_step(a->acc_spring, &a->acc_last_y, &a->acc_seen, traits, dt, a->face[1], mouth, d);
+}
+
 void mind_cubo_anim_tick(mind_cubo_anim_t *a, float dt)
 {
     dt = !(dt > 0) ? 0 : (dt > MAX_STEP_MS ? MAX_STEP_MS : dt);
@@ -1076,6 +1101,7 @@ void mind_cubo_anim_tick(mind_cubo_anim_t *a, float dt)
     float g = amp < 1 ? amp : 1;
     s->mouth_open = mc_clamp01((mouth - 1) / (MC_MOUTH_MAX_OPEN - 1)) * g;
     s->mouth_press = mc_clamp01((1 - mouth) / (1 - MC_MOUTH_LABIAL)) * g;
+    dress(a, s, dt, mouth);
 
     /* what the renderer asks of the motion: a slower breath asleep, the wake blink */
     a->breath_rate = a->roll_state == MIND_CUBO_SLEEPING ? SLEEP_BREATH_RATE : 1;

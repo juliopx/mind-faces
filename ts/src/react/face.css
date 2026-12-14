@@ -60,6 +60,9 @@
    the opaque feature colour and its layer carries the feature's alpha (cube/facePlane.ts), so the fill and the
    stroke never double it where they overlap. */
 .cube-mouth { color: var(--cube-feature-solid, currentColor); }
+/* The face accessories (cube/accessoryFace.ts): glasses and moustaches in their own colour, opaque, in
+   front of the features (cube/facePlane.ts writes `--cube-acc` per slot). */
+.cube-acc { color: var(--cube-acc, var(--cube-feature-solid, currentColor)); }
 
 /* An avatar's body (avatar/avatarView.ts, docs/design.md): the GPU's canvas over its silhouette,
    both the whole box. The view says which one shows (`data-avatar-body`): the canvas once it holds a
@@ -86,6 +89,7 @@
   .face { forced-color-adjust: none; color: CanvasText; }
   .cube-face { color: CanvasText; }
   .cube-mouth { color: CanvasText; opacity: 1; }
+  .cube-acc { color: CanvasText; }
   .avatar-canvas { display: none; }
   .face[data-avatar-body] .avatar-silhouette { visibility: visible; }
   .avatar-hull { fill: Canvas; stroke: CanvasText; stroke-width: 2.5; transition: none; }

@@ -76,6 +76,10 @@ replay, the host tests and the golden images catch the C falling behind.
 `c/host/goldens/` holds one PNG per avatar shape, drawn by the C renderer on the host: a column per
 state (idle shows an emotion, alegría, since it has no turn of its own; thinking also spins) and a
 row per moment (400 ms, 1504 ms and 3200 ms after the state is asked for), each face in a 64 px box.
+Beside them, `acc-<id>.png` per face accessory (a column per shape; rows at rest, mid-turn and
+reacting: the eyewear to `•̀ᴗ•́`'s brows, a moustache to speaking) and `combos.png`, the design
+prototype's twelve gallery combinations at rest and reacting. Each sheet's grid is in `layout.txt`, or
+`layout-acc.txt` and `layout-combos.txt` beside the frames.
 
 - `pnpm goldens` renders the frames and compares them. A pixel counts as different when a channel
   moves by more than 16 levels, and a face fails when more than 8 of its pixels differ: that absorbs
@@ -121,6 +125,22 @@ What to check at each step, and what the steps do not list: [`docs/recipes/add-e
 3. `c/host/sync_faces.sh`: the header's `MF_EXPRESSIONS`. Update the counts the tests hold
    (`expressions.test.ts`).
 4. `pnpm check`.
+
+### Add an accessory
+
+What to check at each step, and what the steps do not list: [`docs/recipes/add-accessory.md`](docs/recipes/add-accessory.md).
+
+1. Append its id to `AVATAR_ACCESSORIES` in `ts/src/core/avatarAccessories.ts` and its row (slot, main
+   colour, accent) to the table. The list is append-only: an accessory's index is stored by apps and
+   devices, so it never changes.
+2. `c/host/sync_faces.sh`: the row in the C header. Raise `MIND_CUBO_ACCESSORY_COUNT` in
+   `c/include/mind_cubo.h` and `MIND_FACE_ACCESSORY_COUNT` in `c/desktop/include/mind_face.h`.
+3. Draw it. A face accessory (`eyes`, `face` slots): its parts in `ts/src/cube/accessoryFace.ts` and the
+   same parts in `c/src/mc_accface.c`, its paths and numbers read by `ts/c/generate.ts`, then
+   `c/host/sync_faces.sh` again. A body accessory (`head`, `neck`): see the recipe.
+4. Add it to the golden sheets (`ACC_FACE_IDS` in `c/host/main.c` for a face accessory),
+   `pnpm goldens:update`, and check that only its new sheet was added; look at it.
+5. `pnpm check`.
 
 ### Change the C engine
 

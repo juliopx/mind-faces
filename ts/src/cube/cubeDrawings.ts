@@ -17,6 +17,9 @@ export interface Shape {
   attrs: Readonly<Record<string, string | number>>;
   /** For `text`: its content, set as a text node. */
   text?: string;
+  /** An eye's brow (the accent of •̀, •́, ò and ó): it shows over sunglasses, which hide the rest of the
+   *  eye (cube/accessoryFace.ts). */
+  brow?: true;
 }
 
 /** The stroke width of the line-drawn features. */
@@ -53,11 +56,12 @@ const star = (n: number, ro: number, ri: number, rot = -90): string => {
 const sparkle = (r: number): string =>
   `M0,${-r} Q${r * 0.16},${-r * 0.16} ${r},0 Q${r * 0.16},${r * 0.16} 0,${r} `
   + `Q${-r * 0.16},${r * 0.16} ${-r},0 Q${-r * 0.16},${-r * 0.16} 0,${-r}Z`;
-const brow = (acute: boolean): Shape => ln(acute ? 'M-4,-15 L6,-19' : 'M-6,-19 L4,-15');
+const asBrow = (shape: Shape): Shape => ({ ...shape, brow: true });
+const brow = (acute: boolean): Shape => asBrow(ln(acute ? 'M-4,-15 L6,-19' : 'M-6,-19 L4,-15'));
 /** ò / ó as the glyph draws them: a tall open oval with a short accent right above it. */
 const accented = (acute: boolean): Shape[] => [
   { tag: 'ellipse', attrs: { cx: 0, cy: 2, rx: 5.6, ry: 7.4, fill: 'none', stroke: 'currentColor', 'stroke-width': STROKE } },
-  ln(acute ? 'M-1.5,-9.5 L3,-14.5' : 'M-3,-14.5 L1.5,-9.5'),
+  asBrow(ln(acute ? 'M-1.5,-9.5 L3,-14.5' : 'M-3,-14.5 L1.5,-9.5')),
 ];
 const spiral = (() => {
   const pts: string[] = [];

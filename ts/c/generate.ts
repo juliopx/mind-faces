@@ -37,6 +37,12 @@ import {
 } from '../src/core/speechGestures.js';
 import { STROKE, FACE_LAYOUT } from '../src/cube/cubeDrawings.js';
 import {
+  ACCESSORY_PAINT_ALPHA, ACCESSORY_SPRING_MAX_DT, ACCESSORY_SPRING_SUBSTEPS, ACCESSORY_STROKES, CORD_KICK, CORD_SPRING,
+  CORD_SWING_MAX, FACE_ACCESSORY_SPRING, FACE_TRAIT_BROWS, FACE_TRAIT_EYES, FACE_TRAIT_MOUTHS, GLARE_PATH, GLASSES_FRAMES,
+  GLASSES_LOOK, GLASSES_REACTION, LENS_ROUND_R, LENS_SUN_PATH, MONOCLE_CORD, MOUSTACHE_PATHS, MOUSTACHE_REACTION,
+  MOUSTACHE_SCALE, MOUSTACHE_Y, MOUTH_Y_MOUSTACHE, SUN_SHINE_PATH,
+} from '../src/cube/accessoryFace.js';
+import {
   ANGULAR_MOTION_GAIN, ANGULAR_MOTION_MAX, CUBE_CORNER_RADIUS, CUBE_FACES, CUBE_HALF,
   CUBE_SPIN_PERIOD_MS, SPIN_TURN_DRAWS, TURN_VARIATION_DRAWS, CUBE_VERTICES, FACE_DEPTH, FACE_WIDTH, LIGHT, MAX_LIGHT,
   MAX_SHADE, ROLL_EMOTION_FAST_MS, ROLL_EMOTION_MS, ROLL_HALF_TURN_RAD, ROLL_QUARTER_MOTION,
@@ -184,6 +190,30 @@ function stateFaceName(state: CubeState): keyof typeof STATE_FACES {
 }
 
 const GESTURE_KINDS: readonly GestureKind[] = ['question', 'exclaim', 'pause', 'nod', 'sway'];
+
+/** An SVG path of absolute M, L, Q, C and Z commands as segments: the command, then its control points
+ *  and its end point (padded with zeros to six numbers), as the C engine's `mind_cubo_seg_t`. */
+export function pathSegments(d: string): Array<{ op: 'M' | 'L' | 'Q' | 'C' | 'Z'; p: number[] }> {
+  const tokens = d.match(/[A-Za-z]|-?\d*\.?\d+(?:e-?\d+)?/g) ?? [];
+  const counts = { M: 2, L: 2, Q: 4, C: 6, Z: 0 } as const;
+  const out: Array<{ op: 'M' | 'L' | 'Q' | 'C' | 'Z'; p: number[] }> = [];
+  let i = 0;
+  while (i < tokens.length) {
+    const op = tokens[i++]!;
+    if (!(op in counts)) throw new RangeError(`unsupported path command ${op} in ${d}`);
+    const n = counts[op as keyof typeof counts];
+    const p = tokens.slice(i, i + n).map(Number);
+    if (p.length !== n || p.some((v) => !Number.isFinite(v))) throw new RangeError(`bad numbers after ${op} in ${d}`);
+    i += n;
+    out.push({ op: op as keyof typeof counts, p: [...p, ...Array.from({ length: 6 - n }, () => 0)] });
+  }
+  return out;
+}
+
+/** A path as an X-macro table of segments: X(op, p0 … p5), op M, L, Q, C or Z. */
+const pathTable = (name: string, d: string, source: string, note: string): CTable =>
+  table(name, ['op', 'p0', 'p1', 'p2', 'p3', 'p4', 'p5'],
+    pathSegments(d).map(({ op, p }) => [ident(op), ...p.map((value): CCell => ({ type: 'float', value }))]), source, note);
 
 /** The most spin axes a shape has (nube's three): MF_AVATAR_SHAPES pads every row to this many. */
 const MAX_SPIN_AXES = 3;
@@ -561,6 +591,86 @@ export function cConstants(): CGroup[] {
             return [str(id), ident(row.slot), { type: 'colour', value: hex(row.main) }, { type: 'colour', value: hex(row.accent) }];
           }), 'AVATAR_ACCESSORY_TABLE',
           'row i is core/avatarAccessories.ts AVATAR_ACCESSORIES[i] (the watch stores i); slot: one of ACCESSORY_SLOTS (its index is the slot\'s); main and accent: the default colours (the accent is the main one when the accessory has one colour)'),
+      ],
+    },
+    {
+      title: 'The face accessories', file: 'cube/accessoryFace.ts', entries: [
+        float('ACCESSORY_MOUTH_Y_MOUSTACHE', MOUTH_Y_MOUSTACHE, 'MOUTH_Y_MOUSTACHE', 'face units: the mouth under a moustache'),
+        float('ACCESSORY_MOUSTACHE_Y', MOUSTACHE_Y, 'MOUSTACHE_Y', 'face units, down'),
+        float('ACCESSORY_MOUSTACHE_SCALE', MOUSTACHE_SCALE, 'MOUSTACHE_SCALE'),
+        pathTable('ACCESSORY_PATH_MANILLAR', MOUSTACHE_PATHS.manillar, 'MOUSTACHE_PATHS.manillar', 'the right half, filled; mirrored for the left'),
+        pathTable('ACCESSORY_PATH_MORSA', MOUSTACHE_PATHS.morsa, 'MOUSTACHE_PATHS.morsa', 'the right half, filled'),
+        pathTable('ACCESSORY_PATH_BIGOTITO', MOUSTACHE_PATHS.bigotito, 'MOUSTACHE_PATHS.bigotito', 'the right half, filled'),
+        pathTable('ACCESSORY_PATH_LENS_SUN', LENS_SUN_PATH, 'LENS_SUN_PATH', 'about the eye: filled and rimmed in the main colour'),
+        pathTable('ACCESSORY_PATH_SUN_SHINE', SUN_SHINE_PATH, 'SUN_SHINE_PATH', 'stroked, round caps'),
+        pathTable('ACCESSORY_PATH_GLARE', GLARE_PATH, 'GLARE_PATH', 'one cubic through GLARE\'s arc; stroked, round caps'),
+        float('ACCESSORY_LENS_ROUND_R', LENS_ROUND_R, 'LENS_ROUND_R'),
+        float('ACCESSORY_STROKE_GAFAS_RIM', ACCESSORY_STROKES.gafasRim, 'ACCESSORY_STROKES.gafasRim'),
+        float('ACCESSORY_STROKE_MONOCULO_RIM', ACCESSORY_STROKES.monoculoRim, 'ACCESSORY_STROKES.monoculoRim'),
+        float('ACCESSORY_STROKE_SUN_RIM', ACCESSORY_STROKES.sunRim, 'ACCESSORY_STROKES.sunRim'),
+        float('ACCESSORY_STROKE_GLARE', ACCESSORY_STROKES.glare, 'ACCESSORY_STROKES.glare'),
+        float('ACCESSORY_STROKE_SHINE', ACCESSORY_STROKES.shine, 'ACCESSORY_STROKES.shine'),
+        float('ACCESSORY_STROKE_GAFAS_FRAME', ACCESSORY_STROKES.gafasFrame, 'ACCESSORY_STROKES.gafasFrame'),
+        float('ACCESSORY_STROKE_SUN_FRAME', ACCESSORY_STROKES.sunFrame, 'ACCESSORY_STROKES.sunFrame'),
+        float('ACCESSORY_ALPHA_LENS', ACCESSORY_PAINT_ALPHA.lens, 'ACCESSORY_PAINT_ALPHA.lens', 'white'),
+        float('ACCESSORY_ALPHA_GLARE', ACCESSORY_PAINT_ALPHA.glare, 'ACCESSORY_PAINT_ALPHA.glare', 'white'),
+        float('ACCESSORY_ALPHA_SHINE', ACCESSORY_PAINT_ALPHA.shine, 'ACCESSORY_PAINT_ALPHA.shine', 'white'),
+        table('ACCESSORY_FRAMES', ['id', 'x', 'y', 'rise', 'arch', 'arch_rise', 'x0', 'y0', 'x1', 'y1'],
+          (['gafas', 'gafasdesol'] as const).map((id) => {
+            const f = GLASSES_FRAMES[id];
+            return [ident(id), ...[f.x, f.y, f.rise, f.arch, f.archRise, f.x0, f.y0, f.x1, f.y1].map((value): CCell => ({ type: 'float', value }))];
+          }), 'GLASSES_FRAMES', 'the bridge and the temples off the lenses\' centres (accessoryFace.ts FrameGeometry)'),
+        float('ACCESSORY_GLASSES_LOOK', GLASSES_LOOK, 'GLASSES_LOOK', 'a share of the eye\'s translate'),
+        float('ACCESSORY_CORD_RIM_DEG', MONOCLE_CORD.rimDeg, 'MONOCLE_CORD.rimDeg'),
+        float('ACCESSORY_CORD_CTL_X', MONOCLE_CORD.ctlX, 'MONOCLE_CORD.ctlX'),
+        float('ACCESSORY_CORD_CTL_Y', MONOCLE_CORD.ctlY, 'MONOCLE_CORD.ctlY'),
+        float('ACCESSORY_CORD_CTL_SWING', MONOCLE_CORD.ctlSwing, 'MONOCLE_CORD.ctlSwing'),
+        float('ACCESSORY_CORD_END_X', MONOCLE_CORD.endX, 'MONOCLE_CORD.endX'),
+        float('ACCESSORY_CORD_END_Y', MONOCLE_CORD.endY, 'MONOCLE_CORD.endY'),
+        float('ACCESSORY_CORD_END_SWING', MONOCLE_CORD.endSwing, 'MONOCLE_CORD.endSwing'),
+        float('ACCESSORY_CORD_END_LIFT', MONOCLE_CORD.endLift, 'MONOCLE_CORD.endLift'),
+        int('ACCESSORY_CORD_DOTS', MONOCLE_CORD.dots, 'MONOCLE_CORD.dots'),
+        float('ACCESSORY_CORD_DOT_R', MONOCLE_CORD.dotR, 'MONOCLE_CORD.dotR'),
+        int('ACCESSORY_CORD_SAMPLES', MONOCLE_CORD.samples, 'MONOCLE_CORD.samples', 'chords its length is measured over'),
+        float('ACCESSORY_CORD_BEAD_R', MONOCLE_CORD.beadR, 'MONOCLE_CORD.beadR'),
+        float('ACCESSORY_CORD_BEAD_DROP', MONOCLE_CORD.beadDrop, 'MONOCLE_CORD.beadDrop'),
+        text('ACCESSORY_TRAIT_DAZED', FACE_TRAIT_EYES.dazed, 'FACE_TRAIT_EYES.dazed', 'eye base characters'),
+        text('ACCESSORY_TRAIT_SLEEPY', FACE_TRAIT_EYES.sleepy, 'FACE_TRAIT_EYES.sleepy'),
+        text('ACCESSORY_TRAIT_BIG', FACE_TRAIT_EYES.big, 'FACE_TRAIT_EYES.big'),
+        text('ACCESSORY_TRAIT_HAPPY', FACE_TRAIT_EYES.happy, 'FACE_TRAIT_EYES.happy'),
+        text('ACCESSORY_TRAIT_LOW', FACE_TRAIT_EYES.low, 'FACE_TRAIT_EYES.low'),
+        text('ACCESSORY_TRAIT_SMILE', FACE_TRAIT_MOUTHS.smile, 'FACE_TRAIT_MOUTHS.smile', 'whole mouth graphemes'),
+        text('ACCESSORY_TRAIT_FROWN', FACE_TRAIT_MOUTHS.frown, 'FACE_TRAIT_MOUTHS.frown'),
+        text('ACCESSORY_TRAIT_OPEN', FACE_TRAIT_MOUTHS.open, 'FACE_TRAIT_MOUTHS.open'),
+        text('ACCESSORY_BROW_LEFT_DOWN', FACE_TRAIT_BROWS.leftDown, 'FACE_TRAIT_BROWS.leftDown', 'whole eye graphemes; a grave accent (or ò) too'),
+        text('ACCESSORY_BROW_LEFT_UP', FACE_TRAIT_BROWS.leftUp, 'FACE_TRAIT_BROWS.leftUp', 'an acute accent (or ó) too'),
+        text('ACCESSORY_BROW_RIGHT_DOWN', FACE_TRAIT_BROWS.rightDown, 'FACE_TRAIT_BROWS.rightDown', 'an acute accent (or ó) too'),
+        text('ACCESSORY_BROW_RIGHT_UP', FACE_TRAIT_BROWS.rightUp, 'FACE_TRAIT_BROWS.rightUp', 'a grave accent (or ò) too'),
+        float('ACCESSORY_GLASSES_DAZED_DY', GLASSES_REACTION.dazed.dy, 'GLASSES_REACTION.dazed.dy'),
+        float('ACCESSORY_GLASSES_DAZED_ROT', GLASSES_REACTION.dazed.rot, 'GLASSES_REACTION.dazed.rot', 'rad'),
+        float('ACCESSORY_GLASSES_DAZED_DX', GLASSES_REACTION.dazed.dx, 'GLASSES_REACTION.dazed.dx'),
+        float('ACCESSORY_GLASSES_SLEEPY_DY', GLASSES_REACTION.sleepy.dy, 'GLASSES_REACTION.sleepy.dy'),
+        float('ACCESSORY_GLASSES_BIG_DY', GLASSES_REACTION.big.dy, 'GLASSES_REACTION.big.dy'),
+        float('ACCESSORY_GLASSES_BIG_S', GLASSES_REACTION.big.s, 'GLASSES_REACTION.big.s'),
+        float('ACCESSORY_GLASSES_HAPPY_DY', GLASSES_REACTION.happy.dy, 'GLASSES_REACTION.happy.dy'),
+        float('ACCESSORY_GLASSES_LOW_DY', GLASSES_REACTION.low.dy, 'GLASSES_REACTION.low.dy'),
+        float('ACCESSORY_GLASSES_BROW_TILT', GLASSES_REACTION.browTilt, 'GLASSES_REACTION.browTilt', 'rad'),
+        float('ACCESSORY_MOUSTACHE_SMILE_CURL', MOUSTACHE_REACTION.smileCurl, 'MOUSTACHE_REACTION.smileCurl', 'rad'),
+        float('ACCESSORY_MOUSTACHE_FROWN_CURL', MOUSTACHE_REACTION.frownCurl, 'MOUSTACHE_REACTION.frownCurl'),
+        float('ACCESSORY_MOUSTACHE_DAZED_CURL', MOUSTACHE_REACTION.dazedCurl, 'MOUSTACHE_REACTION.dazedCurl'),
+        float('ACCESSORY_MOUSTACHE_OPEN_LIFT', MOUSTACHE_REACTION.openLift, 'MOUSTACHE_REACTION.openLift'),
+        float('ACCESSORY_MOUSTACHE_OPEN_WIDE', MOUSTACHE_REACTION.openWide, 'MOUSTACHE_REACTION.openWide'),
+        float('ACCESSORY_MOUSTACHE_TALK_DROP', MOUSTACHE_REACTION.talkDrop, 'MOUSTACHE_REACTION.talkDrop'),
+        float('ACCESSORY_MOUSTACHE_TALK_WIGGLE', MOUSTACHE_REACTION.talkWiggle, 'MOUSTACHE_REACTION.talkWiggle'),
+        float('ACCESSORY_MOUSTACHE_TALK_NARROW', MOUSTACHE_REACTION.talkNarrow, 'MOUSTACHE_REACTION.talkNarrow'),
+        float('ACCESSORY_SPRING_K', FACE_ACCESSORY_SPRING.k, 'FACE_ACCESSORY_SPRING.k'),
+        float('ACCESSORY_SPRING_C', FACE_ACCESSORY_SPRING.c, 'FACE_ACCESSORY_SPRING.c'),
+        float('ACCESSORY_CORD_SPRING_K', CORD_SPRING.k, 'CORD_SPRING.k'),
+        float('ACCESSORY_CORD_SPRING_C', CORD_SPRING.c, 'CORD_SPRING.c'),
+        float('ACCESSORY_SPRING_MAX_DT', ACCESSORY_SPRING_MAX_DT, 'ACCESSORY_SPRING_MAX_DT', 'ms'),
+        int('ACCESSORY_SPRING_SUBSTEPS', ACCESSORY_SPRING_SUBSTEPS, 'ACCESSORY_SPRING_SUBSTEPS'),
+        float('ACCESSORY_CORD_KICK', CORD_KICK, 'CORD_KICK', 'per design deg/ms of the face\'s turn (its drawn rotY over MF_HEAD_GAIN)'),
+        half('clamp', 'ACCESSORY_CORD_SWING', CORD_SWING_MAX, 'CORD_SWING_MAX'),
       ],
     },
     {

@@ -35,16 +35,19 @@
 
 #include <string.h>
 
-#define MC_MAX_PREP 24
-#define MC_EDGE_POOL 512          /* the worst default glyph needs 228 at a 500-px box (321 at 2048) */
+#define MC_MAX_PREP 28 /* the features' 18 and the most accessory shapes at once (a moustache and glasses: 9) */
+#ifndef MC_EDGE_POOL
+#define MC_EDGE_POOL 512          /* the worst default glyph needs 228 at a 500-px box (321 at 2048), 379
+                                   * in glasses and a moustache (617 at 2048: desktop/ raises it) */
+#endif
 #define MC_TILE 8
 /* The tile pools are sized for the watch's boxes; a build for larger boxes raises them (desktop/,
  * with what its largest box needs). Full, a shape is not binned: the same pixels, slower. */
 #ifndef MC_TILE_POOL
-#define MC_TILE_POOL 768          /* 418 */
+#define MC_TILE_POOL 1024         /* 418; 921 in sunglasses and a moustache */
 #endif
 #ifndef MC_TILE_INDEX_POOL
-#define MC_TILE_INDEX_POOL 4608   /* 3221 (16-bit indices: at most 65535) */
+#define MC_TILE_INDEX_POOL 4608   /* 3221; 3830 in glasses and a moustache (16-bit indices: at most 65535) */
 #endif
 typedef char mc_tile_index_fits[MC_TILE_INDEX_POOL <= 65535 ? 1 : -1];
 
@@ -304,14 +307,24 @@ typedef struct {
     float look_x, look_y;
     float blink, blink_cy;
     float inv_scale, inv_blink, gx; /* 1/scale, 1/blink, (100/FACE_WIDTH)/scale * inv_k */
+    /* An accessory's part (mc_accface.c): its affine map to the face is folded into h (so place and look
+     * are 0, scale and blink 1), and fwd is that map forward (part -> face units, the layout's scale
+     * included), for the preparation. */
+    bool acc;
+    float fwd[6];
 } part_map_t;
+
+/* The colours the face is painted with: the features', each accessory's main colour, and the white of
+ * a lens's tint, its glare and the sunglasses' shine (MC_PAINT_LENS .. SHINE, in that order). */
+enum { LAYER_FEATURE = 0, LAYER_EYES, LAYER_FACE, LAYER_LENS, MC_LAYERS = LAYER_LENS + 3 };
 
 /* An edge of a flattened outline: a + t*d, 1/|d|^2; `stroke` 0 for an open subpath's implicit
  * closing edge (it bounds the fill, not the stroke). */
 typedef struct { float ax, ay, dx, dy, il2, nx, ny; uint8_t stroke; } edge_t; /* n: unit normal */
 
 typedef struct {
-    int part;            /* 0 left eye, 1 mouth, 2 right eye */
+    int part;            /* 0 left eye, 1 mouth, 2 right eye, 3.. an accessory's parts */
+    uint8_t layer;       /* the colour it is painted with: F.layers[layer] (0 the features') */
     bool circle;
     bool fill;
     float hw;            /* half the stroke width (0: none) */
@@ -333,12 +346,13 @@ static struct {
     halfplane_t hin[16], hout[16];
     int nin, nout;
     float colour[3];
-    layer_t hull_layer, tone_layer[3], sheen_layer[3], eye_layer;
+    layer_t hull_layer, tone_layer[3], sheen_layer[3];
+    layer_t layers[MC_LAYERS]; /* the features', then the accessories' (LAYER_*) */
     shade_face_t shades[3];
     int nshade;
     float feature[3];
     float eye_alpha;
-    part_map_t maps[3];
+    part_map_t maps[3 + MC_ACC_PARTS];
     prep_t preps[MC_MAX_PREP];
     int nprep;
     int nedges;
@@ -394,9 +408,15 @@ MC_COLD static mind_cubo_part_t mouth_now;
 static void part_to_screen(const part_map_t *m, const float r1[3], const float r2[3], float k,
                            float qx, float qy, float *sx, float *sy)
 {
-    float fy = m->blink_cy + (qy - m->blink_cy) * m->blink;
-    float fu = m->place_x + m->scale * (qx + m->look_x);
-    float fv = m->place_y + m->scale * (fy + m->look_y);
+    float fu, fv;
+    if (m->acc) {
+        fu = m->fwd[0] * qx + m->fwd[2] * qy + m->fwd[4];
+        fv = m->fwd[1] * qx + m->fwd[3] * qy + m->fwd[5];
+    } else {
+        float fy = m->blink_cy + (qy - m->blink_cy) * m->blink;
+        fu = m->place_x + m->scale * (qx + m->look_x);
+        fv = m->place_y + m->scale * (fy + m->look_y);
+    }
     float a = fu * (MC_FACE_WIDTH / 100.0f), b = fv * (MC_FACE_WIDTH / 100.0f);
     float x = a * r1[0] + b * r2[0], y = a * r1[1] + b * r2[1], z = a * r1[2] + b * r2[2];
     float w = 1 - z / MC_CUBE_PERSPECTIVE;
@@ -643,14 +663,28 @@ static float jac_bound(const part_map_t *m, float x0, float y0, float x1, float 
 static float screen_bound(const part_map_t *m, const float r1[3], const float r2[3], float k, const float g[4])
 {
     const float c = MC_FACE_WIDTH / 100.0f, P = MC_CUBE_PERSPECTIVE;
-    float ax = c * m->scale, by = c * m->scale * m->blink;
-    float X1 = ax * r1[0], X2 = by * r2[0], Y1 = ax * r1[1], Y2 = by * r2[1];
-    float W1 = -ax * r1[2] / P, W2 = -by * r2[2] / P;
+    float X1, X2, Y1, Y2, W1, W2;
+    if (m->acc) { /* d(a, b)/d(qx, qy) = c fwd's linear part */
+        const float *f = m->fwd;
+        X1 = c * (f[0] * r1[0] + f[1] * r2[0]); X2 = c * (f[2] * r1[0] + f[3] * r2[0]);
+        Y1 = c * (f[0] * r1[1] + f[1] * r2[1]); Y2 = c * (f[2] * r1[1] + f[3] * r2[1]);
+        W1 = -c * (f[0] * r1[2] + f[1] * r2[2]) / P; W2 = -c * (f[2] * r1[2] + f[3] * r2[2]) / P;
+    } else {
+        float ax = c * m->scale, by = c * m->scale * m->blink;
+        X1 = ax * r1[0]; X2 = by * r2[0]; Y1 = ax * r1[1]; Y2 = by * r2[1];
+        W1 = -ax * r1[2] / P; W2 = -by * r2[2] / P;
+    }
     float b[4] = {0, 0, 0, 0}, wmin = 1e30f;
     for (int i = 0; i < 4; i++) {
         float qx = g[(i & 1) ? 2 : 0], qy = g[(i & 2) ? 3 : 1];
-        float fy = m->blink_cy + (qy - m->blink_cy) * m->blink;
-        float fu = m->place_x + m->scale * (qx + m->look_x), fv = m->place_y + m->scale * (fy + m->look_y);
+        float fu, fv;
+        if (m->acc) {
+            fu = m->fwd[0] * qx + m->fwd[2] * qy + m->fwd[4];
+            fv = m->fwd[1] * qx + m->fwd[3] * qy + m->fwd[5];
+        } else {
+            float fy = m->blink_cy + (qy - m->blink_cy) * m->blink;
+            fu = m->place_x + m->scale * (qx + m->look_x); fv = m->place_y + m->scale * (fy + m->look_y);
+        }
         float a = fu * c, bv = fv * c;
         float X = a * r1[0] + bv * r2[0], Y = a * r1[1] + bv * r2[1], z = a * r1[2] + bv * r2[2];
         float w = 1 - z / P;
@@ -1146,6 +1180,125 @@ static void bin_tiles(prep_t *p, const part_map_t *mp, const float r1[3], const 
     p->tile0 = t0;
 }
 
+/* Prepares one shape of a part (its segments in segs) for the rows: its edges, screen box, tiles and
+ * spans, painted with F.layers[layer]. `scale_px` is generously px per part unit, tol the flattening's. */
+static void prep_shape(const mind_cubo_shape_t *sh, const mind_cubo_seg_t *segs, int pi, uint8_t layer,
+                       const part_map_t *mp, const float r1[3], const float r2[3], float k, float scale_px, float tol)
+{
+    if (F.nprep >= MC_MAX_PREP) return;
+    prep_t *p = &F.preps[F.nprep];
+    memset(p, 0, sizeof *p);
+    p->part = pi;
+    p->layer = layer;
+    p->fill = sh->fill != 0;
+    p->hw = sh->stroke / 2;
+    p->tile0 = -1;
+    float bb[4];
+    if (sh->kind == MC_SHAPE_ELLIPSE && fabsf(sh->rx - sh->ry) < 1e-6f) {
+        p->circle = true;
+        p->cx = sh->cx; p->cy = sh->cy; p->r = sh->rx;
+        bb[0] = sh->cx - sh->rx; bb[1] = sh->cy - sh->ry; bb[2] = sh->cx + sh->rx; bb[3] = sh->cy + sh->ry;
+    } else {
+        flat_tmp.npts = 0; flat_tmp.nsub = 0;
+        if (sh->kind == MC_SHAPE_ELLIPSE) {
+            float rm = sh->rx > sh->ry ? sh->rx : sh->ry;
+            float c = 1 - tol / (rm > 1e-3f ? rm : 1e-3f);
+            int n = c > -1 && c < 1 ? (int)ceilf(MC_PI / acosf(c)) : 16;
+            n = n < 24 ? 24 : (n > 256 ? 256 : n);
+            flat_tmp.nsub = 1; flat_tmp.sub_start[0] = 0; flat_tmp.sub_len[0] = n; flat_tmp.sub_closed[0] = true;
+            for (int i = 0; i < n; i++) {
+                float a = 2 * MC_PI * (float)i / (float)n;
+                flat_tmp.x[i] = sh->cx + sh->rx * cosf(a);
+                flat_tmp.y[i] = sh->cy + sh->ry * sinf(a);
+            }
+            flat_tmp.npts = n;
+        } else {
+            mc_flatten(&segs[sh->seg0], sh->nseg, tol, &flat_tmp);
+        }
+        if (!add_edges(&flat_tmp, p) || p->ne == 0) return;
+        bb[0] = bb[1] = 1e9f; bb[2] = bb[3] = -1e9f;
+        for (int i = 0; i < flat_tmp.npts; i++) {
+            float x = flat_tmp.x[i], y = flat_tmp.y[i];
+            if (x < bb[0]) bb[0] = x;
+            if (y < bb[1]) bb[1] = y;
+            if (x > bb[2]) bb[2] = x;
+            if (y > bb[3]) bb[3] = y;
+        }
+    }
+    bb[0] -= p->hw; bb[1] -= p->hw; bb[2] += p->hw; bb[3] += p->hw;
+    float sx0 = 1e9f, sy0 = 1e9f, sx1 = -1e9f, sy1 = -1e9f;
+    for (int c = 0; c < 4; c++) {
+        float sx, sy;
+        part_to_screen(mp, r1, r2, k, bb[(c & 1) ? 2 : 0], bb[(c & 2) ? 3 : 1], &sx, &sy);
+        if (sx < sx0) sx0 = sx;
+        if (sy < sy0) sy0 = sy;
+        if (sx > sx1) sx1 = sx;
+        if (sy > sy1) sy1 = sy;
+    }
+    p->x0 = (int)floorf(sx0) - 1; p->y0 = (int)floorf(sy0) - 1;
+    p->x1 = (int)ceilf(sx1) + 2; p->y1 = (int)ceilf(sy1) + 2;
+    if (p->x0 < F.bx0) p->x0 = F.bx0;
+    if (p->y0 < F.by0) p->y0 = F.by0;
+    if (p->x1 > F.bx1) p->x1 = F.bx1;
+    if (p->y1 > F.by1) p->y1 = F.by1;
+    if (p->x0 >= p->x1 || p->y0 >= p->y1) return;
+    if (!p->circle) bin_tiles(p, mp, r1, r2, p->hw * scale_px + 1.5f);
+    span_of[F.nprep].kind = SPAN_NONE;
+    if (F.spans) span_prepare(F.nprep, p, mp, r1, r2, bb, p->hw * scale_px + 1.5f);
+    F.nprep++;
+}
+
+/* The accessories' parts (mc_accface.c) in front of the features: each part's map folds its affine into
+ * the plane's inverse (place 0, scale 1, look 0, blink 1), and its shapes are painted with the slot's
+ * colour or a lens's white. */
+static void prep_accessories(const mind_cubo_scene_t *sc, float fs, const float Hi[3][3], float plane_x, float plane_y,
+                             const float r1[3], const float r2[3], float k)
+{
+    MC_COLD static mc_acc_part_t parts[MC_ACC_PARTS];
+    const mind_cubo_dress_t *d = &sc->dress;
+    const float fop = clamp01(sc->face_opacity);
+    layer_make(&F.layers[LAYER_EYES], d->eyes_rgb, fop);
+    layer_make(&F.layers[LAYER_FACE], d->face_rgb, fop);
+    static const float WHITE[3] = {255, 255, 255};
+    layer_make(&F.layers[LAYER_LENS + 0], WHITE, MF_ACCESSORY_ALPHA_LENS * fop);
+    layer_make(&F.layers[LAYER_LENS + 1], WHITE, MF_ACCESSORY_ALPHA_GLARE * fop);
+    layer_make(&F.layers[LAYER_LENS + 2], WHITE, MF_ACCESSORY_ALPHA_SHINE * fop);
+    const int n = mc_accface_parts(d, sc->look_l, sc->look_r, parts);
+    const float s = 100.0f / MC_FACE_WIDTH;
+    for (int i = 0; i < n; i++) {
+        const mc_acc_part_t *part = &parts[i];
+        part_map_t *mp = &F.maps[3 + i];
+        memset(mp, 0, sizeof *mp);
+        mp->acc = true;
+        for (int j = 0; j < 6; j++) mp->fwd[j] = part->m[j] * fs;
+        const float *f = mp->fwd;
+        const float det = f[0] * f[3] - f[1] * f[2];
+        if (!(fabsf(det) > 1e-9f)) continue;
+        /* the inverse of fwd's linear part, and of its translation over s (the plane is in box units) */
+        const float l00 = f[3] / det, l01 = -f[2] / det, l10 = -f[1] / det, l11 = f[0] / det;
+        const float N[3][3] = {
+            {l00, l01, -(l00 * f[4] + l01 * f[5]) / s},
+            {l10, l11, -(l10 * f[4] + l11 * f[5]) / s},
+            {0, 0, 1},
+        };
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++) mp->h[r][c] = N[r][0] * Hi[0][c] + N[r][1] * Hi[1][c] + N[r][2] * Hi[2][c];
+        mp->ox = F.ox; mp->oy = F.oy; mp->inv_k = 1 / k;
+        mp->plane_x = plane_x; mp->plane_y = plane_y;
+        mp->scale = 1; mp->blink = 1; mp->inv_scale = 1; mp->inv_blink = 1;
+        mp->gx = s * mp->inv_k;
+        /* px per part unit, generously: the part's largest stretch through the perspective's ~1.4x */
+        const float sv = sqrtf(fmaxf(f[0] * f[0] + f[1] * f[1], f[2] * f[2] + f[3] * f[3]));
+        const float scale_px = k * (MC_FACE_WIDTH / 100.0f) * sv * 1.4f, tol = 0.1f / scale_px;
+        for (int j = 0; j < part->nshapes; j++) {
+            const mc_acc_shape_t *a = &part->shapes[j];
+            const uint8_t layer = a->paint != MC_PAINT_MAIN ? (uint8_t)(LAYER_LENS + a->paint - MC_PAINT_LENS)
+                                : a->slot == MIND_CUBO_SLOT_FACE ? LAYER_FACE : LAYER_EYES;
+            prep_shape(&a->shape, a->segs, 3 + i, layer, mp, r1, r2, k, scale_px, tol);
+        }
+    }
+}
+
 static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
                     const mind_cubo_target_t *tg, int box_px, int cx, int cy);
 
@@ -1394,11 +1547,12 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
     F.nprep = 0; F.nedges = 0; F.ntiles = 0; F.nindex = 0;
     float fop = clamp01(sc->face_opacity);
     F.eye_alpha = MC_FEATURE_ALPHA * fop;
-    if (glyph && glyph->parts && fop > 0) {
+    const bool dressed = sc->dress.eyes || sc->dress.face;
+    if (glyph && (glyph->parts || dressed) && fop > 0) {
         float f[3];
         mind_cubo_feature_rgb(sc->colour, f);
         for (int i = 0; i < 3; i++) F.feature[i] = (float)to8(f[i]);
-        layer_make(&F.eye_layer, F.feature, F.eye_alpha);
+        layer_make(&F.layers[LAYER_FEATURE], F.feature, F.eye_alpha);
         float R[3][3], fh[3][3];
         /* the spin's wobble turns the plane only; its drop lowers it (facePlaneTransform) */
         css_rotation(sc->face[0], sc->face[1] + sc->face_spin[1], sc->face[2] + sc->face_spin[2], R);
@@ -1430,7 +1584,10 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
         inverse3(H, Hi);
         mc_mouth_frame(&glyph->mouth, sc->mouth_open, sc->mouth_press, &mouth_now);
         const mind_cubo_part_t *parts[3] = {&glyph->left, &mouth_now, &glyph->right};
-        for (int pi = 0; pi < 3; pi++) {
+        const bool hide_eyes = mc_dress_hides_eyes(&sc->dress);
+        /* a moustache lowers the mouth under it */
+        const float mouth_y = sc->dress.face ? MF_ACCESSORY_MOUTH_Y_MOUSTACHE : MC_MOUTH_Y;
+        for (int pi = 0; pi < 3 && glyph->parts; pi++) {
             const mind_cubo_part_t *part = parts[pi];
             part_map_t *mp = &F.maps[pi];
             memcpy(mp->h, Hi, sizeof Hi);
@@ -1438,7 +1595,7 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
             mp->plane_x = plane_x; mp->plane_y = plane_y;
             bool eye = pi != 1;
             mp->place_x = (pi == 0 ? -MC_EYE_X : pi == 2 ? MC_EYE_X : 0) * fs;
-            mp->place_y = (eye ? MC_EYE_Y : MC_MOUTH_Y) * fs;
+            mp->place_y = (eye ? MC_EYE_Y : mouth_y) * fs;
             mp->scale = (eye ? MC_EYE_SCALE : MC_MOUTH_SCALE) * fs;
             mp->look_x = pi == 0 ? sc->look_l[0] : pi == 2 ? sc->look_r[0] : 0;
             mp->look_y = pi == 0 ? sc->look_l[1] : pi == 2 ? sc->look_r[1] : 0;
@@ -1452,69 +1609,13 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
             /* px per part unit, generously (the perspective magnifies up to ~1.4x here) */
             float scale_px = k * (MC_FACE_WIDTH / 100.0f) * mp->scale * 1.4f;
             float tol = 0.1f / scale_px;
-            for (int si = 0; si < part->nshapes && F.nprep < MC_MAX_PREP; si++) {
-                const mind_cubo_shape_t *sh = &part->shapes[si];
-                prep_t *p = &F.preps[F.nprep];
-                memset(p, 0, sizeof *p);
-                p->part = pi;
-                p->fill = sh->fill != 0;
-                p->hw = sh->stroke / 2;
-                p->tile0 = -1;
-                float bb[4];
-                if (sh->kind == MC_SHAPE_ELLIPSE && fabsf(sh->rx - sh->ry) < 1e-6f) {
-                    p->circle = true;
-                    p->cx = sh->cx; p->cy = sh->cy; p->r = sh->rx;
-                    bb[0] = sh->cx - sh->rx; bb[1] = sh->cy - sh->ry; bb[2] = sh->cx + sh->rx; bb[3] = sh->cy + sh->ry;
-                } else {
-                    flat_tmp.npts = 0; flat_tmp.nsub = 0;
-                    if (sh->kind == MC_SHAPE_ELLIPSE) {
-                        float rm = sh->rx > sh->ry ? sh->rx : sh->ry;
-                        float c = 1 - tol / (rm > 1e-3f ? rm : 1e-3f);
-                        int n = c > -1 && c < 1 ? (int)ceilf(MC_PI / acosf(c)) : 16;
-                        n = n < 24 ? 24 : (n > 256 ? 256 : n);
-                        flat_tmp.nsub = 1; flat_tmp.sub_start[0] = 0; flat_tmp.sub_len[0] = n; flat_tmp.sub_closed[0] = true;
-                        for (int i = 0; i < n; i++) {
-                            float a = 2 * MC_PI * (float)i / (float)n;
-                            flat_tmp.x[i] = sh->cx + sh->rx * cosf(a);
-                            flat_tmp.y[i] = sh->cy + sh->ry * sinf(a);
-                        }
-                        flat_tmp.npts = n;
-                    } else {
-                        mc_flatten(&part->segs[sh->seg0], sh->nseg, tol, &flat_tmp);
-                    }
-                    if (!add_edges(&flat_tmp, p) || p->ne == 0) continue;
-                    bb[0] = bb[1] = 1e9f; bb[2] = bb[3] = -1e9f;
-                    for (int i = 0; i < flat_tmp.npts; i++) {
-                        float x = flat_tmp.x[i], y = flat_tmp.y[i];
-                        if (x < bb[0]) bb[0] = x;
-                        if (y < bb[1]) bb[1] = y;
-                        if (x > bb[2]) bb[2] = x;
-                        if (y > bb[3]) bb[3] = y;
-                    }
-                }
-                bb[0] -= p->hw; bb[1] -= p->hw; bb[2] += p->hw; bb[3] += p->hw;
-                float sx0 = 1e9f, sy0 = 1e9f, sx1 = -1e9f, sy1 = -1e9f;
-                for (int c = 0; c < 4; c++) {
-                    float sx, sy;
-                    part_to_screen(mp, r1, r2, k, bb[(c & 1) ? 2 : 0], bb[(c & 2) ? 3 : 1], &sx, &sy);
-                    if (sx < sx0) sx0 = sx;
-                    if (sy < sy0) sy0 = sy;
-                    if (sx > sx1) sx1 = sx;
-                    if (sy > sy1) sy1 = sy;
-                }
-                p->x0 = (int)floorf(sx0) - 1; p->y0 = (int)floorf(sy0) - 1;
-                p->x1 = (int)ceilf(sx1) + 2; p->y1 = (int)ceilf(sy1) + 2;
-                if (p->x0 < F.bx0) p->x0 = F.bx0;
-                if (p->y0 < F.by0) p->y0 = F.by0;
-                if (p->x1 > F.bx1) p->x1 = F.bx1;
-                if (p->y1 > F.by1) p->y1 = F.by1;
-                if (p->x0 >= p->x1 || p->y0 >= p->y1) continue;
-                if (!p->circle) bin_tiles(p, mp, r1, r2, p->hw * scale_px + 1.5f);
-                span_of[F.nprep].kind = SPAN_NONE;
-                if (F.spans) span_prepare(F.nprep, p, mp, r1, r2, bb, p->hw * scale_px + 1.5f);
-                F.nprep++;
+            for (int si = 0; si < part->nshapes; si++) {
+                /* behind sunglasses an eye keeps only its brow */
+                if (eye && hide_eyes && !part->shapes[si].brow) continue;
+                prep_shape(&part->shapes[si], part->segs, pi, LAYER_FEATURE, mp, r1, r2, k, scale_px, tol);
             }
         }
+        if (dressed) prep_accessories(sc, fs, Hi, plane_x, plane_y, r1, r2, k);
     }
     F.ready = true;
 }
@@ -1718,9 +1819,13 @@ MC_HOT MC_NOINLINE static void rows_mesh(const mind_cubo_target_t *tg, int y0, i
                 if (kn_until[j] < next) next = kn_until[j];
                 if (c > 0) bare = false;
                 if (p->part == 1) u = u + c - u * c;
-                else if (c > 0) over(px, &F.eye_layer, c);
+                else if (c > 0) {
+                    /* an accessory is in front of the whole face: the mouth first */
+                    if (p->part >= 3 && u > 0) { over(px, &F.layers[LAYER_FEATURE], u); u = 0; }
+                    over(px, &F.layers[p->layer], c);
+                }
             }
-            if (u > 0) over(px, &F.eye_layer, u);
+            if (u > 0) over(px, &F.layers[LAYER_FEATURE], u);
             if (next <= x) next = x + 1;
             if (bare && rgb565 && v >= 0xFF00) { /* the body alone: dithered like the rest of it */
                 for (int i = x; i < next; i++) out16[i] = tile[((i & 3) << 8) | (v & 255)];
@@ -1934,9 +2039,12 @@ MC_HOT static void render_rows(const mind_cubo_target_t *tg, int y0, int y1, int
                     }
                     if (kn_until[j] < next) next = kn_until[j];
                     if (p->part == 1) u = u + c - u * c;
-                    else if (c > 0) over(px, &F.eye_layer, c);
+                    else if (c > 0) {
+                        if (p->part >= 3 && u > 0) { over(px, &F.layers[LAYER_FEATURE], u); u = 0; }
+                        over(px, &F.layers[p->layer], c);
+                    }
                 }
-                if (u > 0) over(px, &F.eye_layer, u);
+                if (u > 0) over(px, &F.layers[LAYER_FEATURE], u);
             }
             if (next <= x) next = x + 1;
             put_run(tg, x, y, next - x, pack(tg, px));

@@ -1,10 +1,12 @@
+import { parseAvatarAccessories, type AvatarAccessories } from '../core/avatarAccessories.js';
 import type { AvatarShapeId } from '../core/avatarShapes.js';
 import { hexToRgb } from '../core/colour.js';
 import { SLEEP_BREATH_RATE, type FaceSize } from '../core/motionConstants.js';
 import type { AvatarPalette } from '../core/palette.js';
 import {
   ANGULAR_MOTION_GAIN, ANGULAR_MOTION_MAX, FACE_AT_REST, HEAD_GAIN, HeadFollow, BOX_UNITS_PER_MF_EM, CUBE_STATES,
-  CubeRoll, CubeSpin, DomWriter, NO_FACE_TURN, cubeDesignPx, facePlaneTransform, formatNumber as num,
+  CubeRoll, CubeSpin, DomWriter, FaceAccessoryMotion, NO_FACE_TURN, cubeDesignPx, eyeLook, faceTraits,
+  facePlaneTransform, formatNumber as num, type FaceTraits,
   headMatrix, mul, rgbCss, type CubeState, type FacePlacement, type Mat3, type RigDrawRequest, type RigFrame,
   type RigRenderer, type RollFrame, type StateColours, type Turn,
 } from '../cube/index.js';
@@ -75,6 +77,9 @@ export interface AvatarViewOptions {
   /** The motion blur's shutter, ms: SHUTTER_MS (1/20 s) when not given, 0 for no blur, at most
    *  MAX_SHUTTER_MS. */
   shutterMs?: number;
+  /** What the avatar wears (`AvatarAccessories`, read with `parseAvatarAccessories`): today the face
+   *  layer draws the `eyes` and `face` slots (glasses and moustaches); nothing by default. */
+  accessories?: AvatarAccessories | null;
   env?: Partial<AvatarViewEnv>;
 }
 
@@ -144,6 +149,11 @@ export class AvatarView implements RigRenderer {
   private readonly roll: CubeRoll;
   private readonly spin = new CubeSpin();
   private readonly head = new HeadFollow();
+  /** The face accessories' springs, and the traits of the glyph they ease to. */
+  private readonly accessoryMotion = new FaceAccessoryMotion();
+  private traits: { glyph: string; traits: FaceTraits } | null = null;
+  private accessories: AvatarAccessories = {};
+  private accessoriesKey = '{}';
   /** The rig, the body with its silhouette, and the face plane (avatarRest.ts). */
   private nodes!: AvatarRestNodes;
   private size: FaceSize;
@@ -171,7 +181,7 @@ export class AvatarView implements RigRenderer {
   private meshMissing = false;
   private readonly cleanups: Array<() => void> = [];
 
-  constructor(root: HTMLElement, { shape, state, glyph, size, palette, random, shutterMs, env }: LeanAvatarViewOptions) {
+  constructor(root: HTMLElement, { shape, state, glyph, size, palette, random, shutterMs, accessories, env }: LeanAvatarViewOptions) {
     if (!env?.meshes) {
       throw new TypeError('AvatarView of mind-faces/avatar/lean needs env.meshes: createAvatarMeshLoader() with the meshes of the shapes the page draws');
     }
@@ -182,6 +192,7 @@ export class AvatarView implements RigRenderer {
     this.placement = placementOf(this.shape);
     this.size = size;
     this.colours = palette ? stateColoursOf(palette) : null;
+    this.takeAccessories(accessories);
     this.roll = new CubeRoll({
       state, glyph, random, turns: this.shape.turns, rest: this.shape.rest, colours: this.colours ?? undefined,
     });
@@ -222,6 +233,25 @@ export class AvatarView implements RigRenderer {
     if (!this.isLive && !this.disposed) this.paintRest();
   }
 
+  /** What the avatar wears, from the next frame (a still face repaints at once). The same value again
+   *  changes nothing. */
+  setAccessories(accessories: AvatarAccessories | null | undefined): void {
+    if (!this.takeAccessories(accessories) || this.disposed) return;
+    this.accessoryMotion.reset();
+    if (!this.isLive) this.paintRest();
+    else this.nodes.plane.setAccessories(this.accessories);
+  }
+
+  /** Read and keep a value; whether it differs from the one worn. */
+  private takeAccessories(accessories: AvatarAccessories | null | undefined): boolean {
+    const worn = parseAvatarAccessories(accessories ?? {});
+    const key = JSON.stringify(worn);
+    if (key === this.accessoriesKey) return false;
+    this.accessories = worn;
+    this.accessoriesKey = key;
+    return true;
+  }
+
   /** The thinking spin instead of rest between turns; only while the loop drives the face. Off, it
    *  finishes the turn it is in; on again before that, it goes on from where it is. */
   setSpin(on: boolean): void {
@@ -249,6 +279,7 @@ export class AvatarView implements RigRenderer {
     this.spin.reset();
     if (this.disposed) return;
     this.head.reset();
+    this.accessoryMotion.reset();
     this.roll.jump();
     this.paintRest();
   }
@@ -323,6 +354,7 @@ export class AvatarView implements RigRenderer {
     if (this.disposed) return;
     paintAvatarRest(this.root, this.nodes, this.writer, {
       state: this.roll.state, glyph: this.roll.glyph, colour: this.roll.colour, placement: this.placement,
+      accessories: this.accessories,
     });
     delete this.root.dataset.rolling;
     // Reduced motion and forced colours draw no GPU frame: the silhouette.
@@ -414,6 +446,12 @@ export class AvatarView implements RigRenderer {
     return exposureAges(ms, count).map((ago, i) => poseAgo(ago, exposureJitter(i)));
   }
 
+  /** The face accessories' reactions to a glyph, kept while it is the one shown. */
+  private traitsOf(glyph: string): FaceTraits {
+    if (this.traits?.glyph !== glyph) this.traits = { glyph, traits: faceTraits(glyph) };
+    return this.traits.traits;
+  }
+
   draw({ pose: design, mouth, amplitude: a, dt }: RigFrame): RigDrawRequest | undefined {
     if (this.disposed) return undefined;
     this.isLive = true;
@@ -448,6 +486,10 @@ export class AvatarView implements RigRenderer {
     }
     this.nodes.plane.paintEyes(pose, a);
     this.nodes.plane.paintMouth(mouth, a);
+    if (this.nodes.plane.dressed) {
+      const accessories = this.accessoryMotion.step(this.traitsOf(frame.glyph), dt, face.rotY, mouth);
+      this.nodes.plane.paintAccessories(accessories, eyeLook(pose, a));
+    }
 
     const ask: RigDrawRequest = {};
     if (this.roll.state === 'sleeping') ask.breathRate = SLEEP_BREATH_RATE;

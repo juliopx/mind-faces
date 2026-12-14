@@ -3,7 +3,7 @@ import { SHUTTER_MS, setAvatarGpuPreference, type AvatarGpuPreference } from 'mi
 import {
   AVATAR_SHAPES, DEFAULT_PICKS, HARMONY_SCHEMES, charDuration, derivePalette, emotionStore, harmonise,
   isAvatarShape, normaliseHex, rollNewEntityAvatar, stateEmotion,
-  type AvatarPalette, type AvatarPicks, type AvatarShapeId, type FaceState, type HarmonyScheme, type PickedState,
+  type AvatarAccessories, type AvatarAccessoryId, type AvatarPalette, type AvatarPicks, type AvatarShapeId, type FaceState, type HarmonyScheme, type PickedState,
   type Theme,
 } from 'mind-faces/core';
 import { faceLoop, notifyFaceState, type CubeState } from 'mind-faces/cube';
@@ -94,10 +94,15 @@ function startTalking(text: string): () => void {
 }
 
 /** What a face of the page takes besides its size: this Mind's emotion, state and avatar. */
-export type MindFaceProps = Pick<FaceProps, 'emotion' | 'knocked' | 'cubeState' | 'spin' | 'shape' | 'palette' | 'shutterMs'>;
+export type MindFaceProps = Pick<FaceProps, 'emotion' | 'knocked' | 'cubeState' | 'spin' | 'shape' | 'palette' | 'shutterMs' | 'accessories'>;
+
+/** The slots the playground dresses: the face's (the head's and the neck's are not drawn yet). */
+export type FaceSlot = 'eyes' | 'face';
 
 export interface Mind {
   readonly shape: AvatarShapeId;
+  /** What the face wears: glasses, a moustache. */
+  readonly accessories: AvatarAccessories;
   readonly picks: AvatarPicks;
   readonly palette: AvatarPalette;
   /** The scheme "harmonise" last applied, while the colours are still its proposal. */
@@ -122,6 +127,8 @@ export interface Mind {
   readonly shutterMs: number;
   readonly face: MindFaceProps;
   setShape(shape: AvatarShapeId): void;
+  /** Puts an accessory on in a face slot, or takes the slot's off (null). */
+  setAccessory(slot: FaceSlot, id: AvatarAccessoryId | null): void;
   pickColour(state: PickedState, hex: string): void;
   harmoniseNext(): void;
   resetColours(): void;
@@ -141,6 +148,7 @@ export interface Mind {
 
 export function useMind(language: Language): Mind {
   const [shape, setShape] = useState<AvatarShapeId>(START_SHAPE);
+  const [accessories, setAccessories] = useState<AvatarAccessories>({});
   const [picks, setPicks] = useState<AvatarPicks>(DEFAULT_PICKS);
   const [scheme, setScheme] = useState<HarmonyScheme | null>(null);
   const [picked, setPicked] = useState<CubeState>('idle');
@@ -203,6 +211,13 @@ export function useMind(language: Language): Mind {
     setPicks(rolled.picks);
   }, []);
 
+  const setAccessory = useCallback((slot: FaceSlot, id: AvatarAccessoryId | null) => {
+    setAccessories((before) => {
+      const { [slot]: _off, ...rest } = before;
+      return id === null ? rest : { ...rest, [slot]: { id } };
+    });
+  }, []);
+
   const pick = useCallback((next: CubeState) => { setConversation(false); setPicked(next); }, []);
   const say = useCallback((text: string) => {
     setConversation(false);
@@ -227,12 +242,12 @@ export function useMind(language: Language): Mind {
   }, []);
 
   const face = useMemo<MindFaceProps>(() => ({
-    emotion, knocked, cubeState, spin: state === 'thinking', shape, palette, shutterMs,
-  }), [emotion, knocked, cubeState, state, shape, palette, shutterMs]);
+    emotion, knocked, cubeState, spin: state === 'thinking', shape, palette, shutterMs, accessories,
+  }), [emotion, knocked, cubeState, state, shape, palette, shutterMs, accessories]);
 
   return {
-    shape, picks, palette, scheme, picked, state, cubeState, speech, typedSpeech, conversation, emotion, shown, theme, gpu,
-    shutterMs, face, setShape, pickColour, harmoniseNext, resetColours, rollAvatar, pick, say,
+    shape, accessories, picks, palette, scheme, picked, state, cubeState, speech, typedSpeech, conversation, emotion, shown, theme, gpu,
+    shutterMs, face, setShape, setAccessory, pickColour, harmoniseNext, resetColours, rollAvatar, pick, say,
     setConversation, pickEmotion, setTheme, setGpu, setShutterMs, turnAndSpin, drive,
   };
 }

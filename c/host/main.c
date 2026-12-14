@@ -524,6 +524,131 @@ static int golden_layout(const char *dir, int box)
     return fclose(f) ? 1 : 0;
 }
 
+/* The face accessories' sheets: one per accessory (acc-<id>.png), a column per shape and a row per
+ * moment: at rest, mid-turn (a state change 40% into its turn: the cord swings) and reacting (the eyewear
+ * to •̀ᴗ•́'s brows, a moustache to speaking); and combos.png, the prototype's twelve gallery combinations
+ * at rest and reacting (their head and neck accessories worn too, drawn once the body's are). */
+#define ACC_REACT_EYES "\xE2\x80\xA2\xCC\x80\xE1\xB4\x97\xE2\x80\xA2\xCC\x81" /* •̀ᴗ•́ */
+#define ACC_REST_MS 700
+#define ACC_REACT_MS 1600
+
+static void acc_wear(mind_cubo_anim_t *a, const char *id)
+{
+    const int index = mind_cubo_accessory_index(id);
+    if (index >= 0) mind_cubo_anim_set_accessory(a, mind_cubo_accessory_slot(index), index, MIND_CUBO_DEFAULT_COLOUR);
+}
+
+/* One face of an accessory sheet: `row` 0 at rest, 1 mid-turn, 2 reacting (`talks`: speaking). */
+static void acc_frame(mind_cubo_anim_t *a, int shape, void *work, size_t need, const char *const *wear, int nwear,
+                      int row, bool talks, uint8_t *tile, int box)
+{
+    int clock_ms = 0;
+    mind_cubo_anim_init(a, MIND_CUBO_IDLE, GOLDEN_SEED);
+    mind_cubo_set_avatar(a, shape, work, need);
+    for (int i = 0; i < nwear; i++) acc_wear(a, wear[i]);
+    while (clock_ms < ACC_REST_MS) golden_tick(a, MIND_CUBO_IDLE, &clock_ms);
+    if (row == 1) {
+        mind_cubo_anim_set_state(a, MIND_CUBO_LISTENING);
+        mind_cubo_anim_tick(a, GOLDEN_STEP_MS);
+        while (a->turning && (a->clock - a->turn_start) < 0.4f * a->turn_ms) mind_cubo_anim_tick(a, GOLDEN_STEP_MS);
+    } else if (row == 2) {
+        const mind_cubo_state_t state = talks ? MIND_CUBO_SPEAKING : MIND_CUBO_IDLE;
+        if (talks) mind_cubo_anim_set_state(a, state); else mind_cubo_anim_set_glyph(a, ACC_REACT_EYES);
+        clock_ms = 0;
+        while (clock_ms < ACC_REACT_MS) golden_tick(a, state, &clock_ms);
+    }
+    mind_cubo_target_t t = {tile, box, box, box, MIND_CUBO_RGB888};
+    mind_cubo_invalidate();
+    mind_cubo_render(mind_cubo_anim_scene(a), mind_cubo_anim_glyph(a), &t, box, box / 2, box / 2);
+}
+
+static void acc_put(uint8_t *sheet, int W, const uint8_t *tile, int box, int col, int row)
+{
+    for (int y = 0; y < box; y++)
+        memcpy(sheet + ((size_t)(row * box + y) * W + (size_t)col * box) * 3, tile + (size_t)y * box * 3, (size_t)box * 3);
+}
+
+static const char *const ACC_FACE_IDS[] = {"gafas", "gafasdesol", "monoculo", "manillar", "morsa", "bigotito"};
+#define ACC_FACE_COUNT ((int)(sizeof ACC_FACE_IDS / sizeof ACC_FACE_IDS[0]))
+static const struct { const char *shape, *wear[4]; } ACC_COMBOS[] = {
+    {"cubo", {"copa", "manillar", "pajarita"}}, {"bola", {"gorro", "gafas", "bufanda"}},
+    {"gota", {"boina", "bigotito"}}, {"tetra", {"corona", "monoculo"}},
+    {"nube", {"brote", "gafasdesol"}}, {"konpeito", {"lazo"}},
+    {"malvavisco", {"gorro", "bufanda"}}, {"piramide", {"copa", "gafasdesol", "morsa"}},
+    {"prismahex", {"corona", "manillar", "bufanda"}}, {"octaedro", {"boina", "gafas"}},
+    {"gominola", {"lazo", "pajarita"}}, {"tetrakonpeito", {"brote", "monoculo", "morsa"}},
+};
+#define ACC_COMBO_COUNT ((int)(sizeof ACC_COMBOS / sizeof ACC_COMBOS[0]))
+
+static int acc_layouts(const char *dir, int box)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/layout-acc.txt", dir);
+    FILE *f = fopen(path, "w");
+    if (!f) { perror(path); return 1; }
+    fprintf(f, "box %d\ncolumns", box);
+    for (int shape = 0; shape < MIND_CUBO_AVATAR_COUNT; shape++) fprintf(f, " %s", mind_cubo_avatar_name(shape));
+    fprintf(f, "\nrows rest mid-turn reacting\n");
+    if (fclose(f)) return 1;
+    snprintf(path, sizeof path, "%s/layout-combos.txt", dir);
+    if (!(f = fopen(path, "w"))) { perror(path); return 1; }
+    fprintf(f, "box %d\ncolumns", box);
+    for (int i = 0; i < ACC_COMBO_COUNT; i++) {
+        fprintf(f, " %s", ACC_COMBOS[i].shape);
+        for (int j = 0; j < 4 && ACC_COMBOS[i].wear[j]; j++) fprintf(f, "+%s", ACC_COMBOS[i].wear[j]);
+    }
+    fprintf(f, "\nrows rest reacting\n");
+    return fclose(f) ? 1 : 0;
+}
+
+static int acc_goldens(const char *dir, int box, void *work, size_t need)
+{
+    static mind_cubo_anim_t a;
+    uint8_t *tile = malloc((size_t)box * box * 3);
+    int rc = 0;
+    {
+        const int W = MIND_CUBO_AVATAR_COUNT * box, H = 3 * box;
+        uint8_t *sheet = malloc((size_t)W * H * 3);
+        for (int k = 0; k < ACC_FACE_COUNT && !rc; k++) {
+            const bool talks = k >= 3;
+            for (int shape = 0; shape < MIND_CUBO_AVATAR_COUNT; shape++)
+                for (int row = 0; row < 3; row++) {
+                    acc_frame(&a, shape, work, need, &ACC_FACE_IDS[k], 1, row, talks, tile, box);
+                    acc_put(sheet, W, tile, box, shape, row);
+                }
+            char path[512];
+            snprintf(path, sizeof path, "%s/acc-%s.png", dir, ACC_FACE_IDS[k]);
+            rc = png_write_rgb(path, sheet, W, H);
+            if (rc) fprintf(stderr, "cannot write %s\n", path);
+        }
+        free(sheet);
+    }
+    if (!rc) {
+        const int W = ACC_COMBO_COUNT * box, H = 2 * box;
+        uint8_t *sheet = malloc((size_t)W * H * 3);
+        for (int i = 0; i < ACC_COMBO_COUNT; i++) {
+            int nwear = 0;
+            while (nwear < 4 && ACC_COMBOS[i].wear[nwear]) nwear++;
+            bool moustache = false;
+            for (int j = 0; j < nwear; j++)
+                moustache |= mind_cubo_accessory_slot(mind_cubo_accessory_index(ACC_COMBOS[i].wear[j])) == MIND_CUBO_SLOT_FACE;
+            for (int row = 0; row < 2; row++) {
+                acc_frame(&a, mind_cubo_avatar_index(ACC_COMBOS[i].shape), work, need, ACC_COMBOS[i].wear, nwear,
+                          row ? 2 : 0, moustache, tile, box);
+                acc_put(sheet, W, tile, box, i, row);
+            }
+        }
+        char path[512];
+        snprintf(path, sizeof path, "%s/combos.png", dir);
+        rc = png_write_rgb(path, sheet, W, H);
+        if (rc) fprintf(stderr, "cannot write %s\n", path);
+        free(sheet);
+    }
+    free(tile);
+    if (!rc) rc = acc_layouts(dir, box);
+    return rc;
+}
+
 static int goldens(const char *dir, int box)
 {
     const int cols = MIND_CUBO_STATE_COUNT, W = cols * box, H = GOLDEN_ROWS * box;
@@ -557,10 +682,12 @@ static int goldens(const char *dir, int box)
         rc = png_write_rgb(path, sheet, W, H);
         if (rc) fprintf(stderr, "cannot write %s\n", path);
     }
+    if (!rc) rc = acc_goldens(dir, box, work, need);
     mind_cubo_set_avatar(NULL, 0, NULL, 0);
     free(work); free(tile); free(sheet);
     if (!rc) rc = golden_layout(dir, box);
-    if (!rc) printf("goldens: %d shapes x %d states x %d moments at box %d px in %s\n", MIND_CUBO_AVATAR_COUNT, cols, GOLDEN_ROWS, box, dir);
+    if (!rc) printf("goldens: %d shapes x %d states x %d moments, %d face accessories and %d combinations at box %d px in %s\n",
+                    MIND_CUBO_AVATAR_COUNT, cols, GOLDEN_ROWS, ACC_FACE_COUNT, ACC_COMBO_COUNT, box, dir);
     return rc;
 }
 

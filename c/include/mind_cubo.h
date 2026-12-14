@@ -68,6 +68,7 @@ typedef struct {
     uint8_t fill;        /* filled with the feature colour */
     uint8_t round_cap;   /* open subpaths end in round caps (joins are always round) */
     uint8_t mouth_kind;  /* mouth only: 0 static, 1 line, 2 stretch, 3 ellipse */
+    uint8_t brow;        /* eyes only: the brow of an accented eye, the one shape sunglasses leave */
     float stroke;        /* stroke width, part units; 0 = no stroke */
     float cx, cy, rx, ry;
     float box[4];        /* mouth: the path's sampled box (minX, minY, maxX, maxY) */
@@ -105,6 +106,21 @@ bool mind_cubo_glyph_set(mind_cubo_glyph_t *glyph, const char *utf8);
 
 /* ── The scene: everything one frame draws (resolved, in drawing units) ───────────────────── */
 
+/** The face accessories a frame draws (docs/design.md, "The face layer"), in front of the features:
+ *  the eyewear and the moustache, their colours and how the face moves them. mind_cubo_anim_tick fills
+ *  it from what the anim wears (mind_cubo_anim_set_accessory); all 0 is nothing worn. */
+typedef struct {
+    uint8_t eyes, face;      /* the eyes and face slots' accessory: its MF_AVATAR_ACCESSORIES index + 1
+                              * (gafas, gafasdesol, monoculo; manillar, morsa, bigotito), 0 none */
+    uint8_t reserved[2];     /* 0: the scene is compared byte by byte */
+    float eyes_rgb[3];       /* each one's main colour, 0-255 */
+    float face_rgb[3];
+    float glasses[7];        /* the glasses' pose (cube/accessoryFace.ts GlassesPose): drop, scale, turn
+                              * (rad), shift, each lens's tilt (rad, left, right) and the bridge's rise */
+    float moustache[3];      /* the moustache's drop, turn (rad) and width (1 as drawn) */
+    float sway;              /* the monocle cord's swing (-1.2 .. 1.2) */
+} mind_cubo_dress_t;
+
 typedef struct {
     float orient[3][3];  /* the cube's orientation before the head (the roll with its wobble, the
                           * spin on its left); REST at rest */
@@ -129,6 +145,7 @@ typedef struct {
     float blink;         /* blinking eyes' scaleY: 1 open .. 0.1 closed */
     float mouth_open;    /* the mouth's aperture (cubeMouth.ts): open 0..1, press 0..1 */
     float mouth_press;
+    mind_cubo_dress_t dress; /* the face accessories (a moustache also lowers the mouth); zeroed: none */
 } mind_cubo_scene_t;
 
 /** The face at rest in a state: corner-on, flat, the face centred, the mouth as drawn. */
