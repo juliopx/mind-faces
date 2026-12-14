@@ -184,7 +184,7 @@ off-screen over the background and compares the result with the same blend done 
 | `mind_face_set_motion_blur` | N sub-frames per advance, averaged |
 | `mind_face_set_avatar` | The body's shape (`MIND_FACE_AVATAR_COUNT`, 0 the cube): its own turns and face layout, at once; every shape but the cube is a level-4 mesh, up to 640 px |
 | `mind_face_set_palette` | The six state colours and their dark-mode accents, 0xRRGGBB (NULL: the cube's pastels) |
-| `mind_face_set_accessory`, `mind_face_set_accessory_tint` | What the face wears in a slot (`MIND_FACE_ACCESSORY_COUNT`, -1 none). The eyes and face slots are drawn: glasses, sunglasses (they hide the eyes but the brows), a monocle with a swinging cord; three moustaches (the mouth moves down under them). They react to the expression and to talking. The head and neck slots are stored, not drawn yet |
+| `mind_face_set_accessory`, `mind_face_set_accessory_tint` | What the face wears in a slot (`MIND_FACE_ACCESSORY_COUNT`, -1 none). The eyes and face slots are drawn: glasses, sunglasses (they hide the eyes but the brows), a monocle with a swinging cord; three moustaches (the mouth moves down under them). They react to the expression and to talking. The head and neck slots (six hats, a bow tie, a scarf) are drawn with a mesh body (`MIND_FACE_BODY_MESH`, or any shape of `mind_face_set_avatar`), riding its turns, and a hat zooms the view out to 0.8 so it fits; the flat cube does not show them |
 
 The face always breathes, blinks, looks around and moves its head. The same seed and the same sequence of
 `dt` and calls give the same bytes.
@@ -247,7 +247,25 @@ Apple M1, one thread, ms per `mind_face_advance` with 16 ms steps (`make bench`)
 apart from the table above, on the same machine). Each accessory shape is computed pixel by pixel over the
 band it covers, so a dressed face costs about four times a bare one.
 
+With the body accessories (`make bench`'s `dressed` scene: the ball, talking, a state turn every 960 ms, in
+a top hat, a scarf, sunglasses and the handlebar moustache; a mesh body, so up to 640 px):
+
+| Size | Scene | No blur | Blur 4 | Blur 8 |
+|---|---|---|---|---|
+| 256 | the ball, bare | 0.63 | 2.47 | 4.85 |
+| 256 | hat and scarf | 1.33 | 5.35 | 10.70 |
+| 256 | hat, scarf, sunglasses, moustache | 1.33 to 1.63 | 5.37 to 6.53 | 10.68 to 13.07 |
+| 512 | the ball, bare | 1.27 | 5.23 | 10.45 |
+| 512 | hat and scarf | 2.16 | 8.69 | 17.31 |
+| 512 | hat, scarf, sunglasses, moustache | 2.14 to 2.77 | 8.67 to 11.26 | 17.58 to 22.45 |
+
+A hat and a scarf are about 1 ms more at 256 px: their triangles join the body's, every pixel of a
+silhouette between two of them is shared, and a dressed body always keeps its depth per pixel. (The
+ranges are two runs of the same scene.)
+
 Without blur only what changed is drawn: the inside of the cube is filled as runs, and the edges and
 features are computed pixel by pixel. With blur, each sub-frame is drawn and summed in full over the
 region the cube covers, which is why blur grows with the area. Memory: 4 bytes per pixel, plus 12 bytes
-per pixel with blur on. The mesh body needs about 37 KB more.
+per pixel with blur on. The mesh body needs about 37 KB more, 148 KB with room for its body accessories
+(the mesh cube, at the library's level of detail); a shape of `mind_face_set_avatar` 570 KB, its first
+time (`mind_cubo_avatar_work_size`, any shape in any body accessories).

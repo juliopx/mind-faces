@@ -47,8 +47,9 @@ Everything lives in `ts/src/cube/accessoryFace.ts` and its C port `c/src/mc_accf
 ## A body accessory (`head`, `neck`)
 
 A body accessory is baked ahead of time and drawn from what the bake writes ([`design.md`](../design.md),
-"Body accessories: baked anchors and tracks"). *How it is drawn is filled in by the change that draws
-the body accessories;* until then a head or neck accessory is stored, coloured and baked, but not drawn.
+"Body accessories: baked anchors and tracks" and "Body accessories: drawn"). Nothing in the renderers names
+an accessory: the web and C draw whatever the bake wrote, so a new one is the bake, one import and the
+goldens.
 
 **The bake.**
 
@@ -67,6 +68,21 @@ the body accessories;* until then a head or neck accessory is stored, coloured a
   silhouettes and, once drawn, the golden sheets): numbers passing is not the same as sitting well.
 - **The C tables.** `mc_mesh_accessories_l3.c` (the watch) and `_l4.c` (the desktop) are written by the
   bake; the watch's flash is the budget to watch (the log prints each accessory's bytes).
+
+**Drawing it.**
+
+- **The web.** Add its literal import to `AVATAR_ACCESSORY_IMPORTERS` (`ts/src/avatar/accessoryMeshes.ts`):
+  one module per accessory, so a bundler splits it out. Its part roles reach the silhouette fallback through
+  `ACCESSORY_SILHOUETTE_ROLES`, which the bake writes. At most 8 parts (`ACCESSORY_PARTS_MAX`: the shaders'
+  colours).
+- **The work memory.** A larger accessory can raise the dressed work size. `c/host/cubo_host test` checks
+  `mind_cubo_avatar_work_size()` against the documented number (`c/include/mind_cubo.h`, `c/README.md`):
+  if it grows, update both and say so, as the watch's RAM is the budget (`make -C c/desktop sizing`, and
+  the host test's pool lines for the dressed cube).
+- **The goldens.** Add the id to `ACC_BODY_IDS` (`c/host/main.c`): `acc-<id>.png` draws every shape at rest,
+  mid-turn and in the thinking spin. Run `pnpm goldens:update` and check that only the new sheet was added
+  (and `combos.png`, if the combinations wear it). Look at it, and at the demo's capture page
+  (`capture.html?acc=<id>`) for the web.
 
 ## When to ask the maintainer
 

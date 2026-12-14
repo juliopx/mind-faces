@@ -79,8 +79,8 @@ glasses, sunglasses and a monocle; the handlebar, walrus and pencil moustaches (
 ## Accessories
 
 An avatar can wear accessories: hats, glasses, moustaches and neckwear. This section is the data model. The
-face accessories are drawn (see "The face layer"); the head and neck accessories are stored, coloured and
-baked (below), and drawn by a later change.
+face accessories are drawn on the face layer (see "The face layer"); the head and neck accessories are baked
+(below) and drawn with the body ("Body accessories: drawn").
 
 - **The catalogue** is `AVATAR_ACCESSORIES` in `core/avatarAccessories.ts`: 14 ids, Spanish single nouns like
   the shapes (`copa`, `gorro`, `boina`, `corona`, `lazo`, `brote`, `gafas`, `gafasdesol`, `monoculo`,
@@ -129,6 +129,47 @@ bake:accessories`), so nothing seats them at run time.
   the viewer sees it, at rest and at 64 moments of every roll. Where a hat would, the bake lifts it up its
   axis by the least that clears; where the bow would, it slides further up. The bow is never seen
   flat-on (12° at least). The outlines at rest are SVG paths for the silhouette fallback.
+
+### Body accessories: drawn
+
+A head and a neck accessory are more of the body: drawn with it, in its pass, with its shading, riding
+whatever moves it.
+
+- **Where it sits in a frame.** What it rides is head · thinking spin · ride (`RollFrame.ride`,
+  `cube/accessoryMount.ts`): the wobble of every turn, a spin's or a hop's own rotation, and nothing more
+  for a roll, whose rotation is in the track. A mounted accessory sits at its rest mount, or along a roll
+  at the mount blended between the two track samples around the roll's phase; the scarf, built in place,
+  blends its two vertex sets the same way. The body's stretch (the jiggle, a hop's squash) is applied on
+  screen after it all, as for the body. `accessoryMatrices` gives the matrix, its normals' and the offset;
+  `mc_accessory.c` is its C port, replayed by the parity table (`mounts`: the ride along four turns, and
+  the placed matrices of three accessories every fifth frame).
+- **Colour and shading.** Each part takes its role's colour (`accessoryColours`: main, dark, accent) and the
+  body's rule: flat at rest, the fresnel sheen in motion, scaled by the same motion as the body.
+- **Framing.** A hat would leave the box, so while a head accessory is worn the whole view (the body, its
+  accessories, the face layer) is drawn at 0.8 about the box's centre and lowered by 3.5 box units
+  (`HEAD_ACCESSORY_VIEW`, the prototype's `VIEW`); the breath is added after it. Without one the view is as
+  it always was: the shapes' goldens do not change.
+- **The web.** Each exposure draws the accessories into its depth pass and its colour pass with the body,
+  one draw each, so they blur with it and hide what is behind them. Their uniform block (256 bytes) holds the
+  matrices, the offset, the two vertex sets' blend and each part's colour; the vertex's part byte picks it.
+  The view keys a frame by the accessories too (`frameKey`), so a hat that moves redraws the body. The
+  meshes are fetched when first worn (`createAccessoryMeshLoader`, one module per accessory); until one is
+  here the silhouette shows. The silhouette fallback (no GPU, reduced motion, forced colours, a mesh still
+  loading) draws the accessories' rest outlines over the hull in their colours, its viewBox framed as the
+  GPU frames the body.
+- **C.** One pass: the accessories' vertices and triangles go after the body's in the same lists, a material
+  per triangle (0 the body, 1–3 the head accessory's main, dark and accent, 4–6 the neck's). Dressed, the
+  renderer always keeps the per-cell depth (as for a self-hiding shape) and the second-nearest surface, so
+  where two materials meet the edge is antialiased between their two colours: a silhouette edge over a
+  surface of another material, and the line where a hat sinks into the head (its distance from the
+  depths' difference over its gradient). An edge hidden behind a surface of its own material (a brim's
+  back behind the crown) is no edge between two. Accessory colours take the body's sheen rule per pixel
+  and are dithered on RGB565 targets. The accessory edges are welded by position when one is put on.
+- **Levels of detail.** The web and the desktop library (level 4) draw the web's meshes; the watch (level 3)
+  draws its own, within 200 triangles for a hat and 250 for neckwear (`mc_acc_bodies`).
+- **Work memory.** Dressed, a mesh body needs more work memory: `mind_cubo_avatar_work_size()` is 188,468
+  bytes at level 3 (the hexagonal prism with the largest hat and the scarf), where 134,084 draws every shape
+  undressed. With less, the body is drawn without its accessories.
 
 ## Motion
 
