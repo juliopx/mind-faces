@@ -34,7 +34,8 @@ criteria. Run pnpm commands in `ts/`.
 - **The engine has no heap allocation and no dependencies** (`c/README.md`), draws random numbers in the
   same order as the TypeScript, and the ESP32 build needs about 130 KB of free RAM
   (`examples/esp32-lvgl/README.md`).
-- **`AVATAR_SHAPES` is append-only**: apps and devices store a shape's index.
+- **`AVATAR_SHAPES` and `AVATAR_ACCESSORIES` are append-only**: apps and devices store a shape's or an
+  accessory's index.
 - **The library imports nothing outside its package** (`ts/test/isolation.test.ts`).
 - **Publish only with pnpm.** `ts/package.json`'s `exports` point at the sources and `publishConfig.exports`
   is the build, so a new entry goes in both (`ts/README.md`, "The npm package"). One version covers the npm

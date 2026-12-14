@@ -2141,6 +2141,83 @@ static int avatar_poses(int shape, avatar_pose_t *o)
     return n;
 }
 
+typedef char accessory_count_matches_table[MIND_CUBO_ACCESSORY_COUNT == MF_AVATAR_ACCESSORY_COUNT ? 1 : -1];
+typedef char accessory_slots_match_table[MIND_CUBO_SLOT_COUNT == MF_AVATAR_ACCESSORY_SLOT_COUNT ? 1 : -1];
+
+/* The accessory catalogue: ids, slots, what is worn, and the colours (values from the library's accessoryColours). */
+static void test_accessories(void)
+{
+    static const char *const ids[MIND_CUBO_ACCESSORY_COUNT] = {"copa", "gorro", "boina", "corona", "lazo", "brote", "gafas",
+                                                              "gafasdesol", "monoculo", "manillar", "morsa", "bigotito",
+                                                              "pajarita", "bufanda"};
+    static const int slots[MIND_CUBO_ACCESSORY_COUNT] = {0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3};
+    int round_trip = 1;
+    for (int i = 0; i < MIND_CUBO_ACCESSORY_COUNT; i++)
+        round_trip &= mind_cubo_accessory_index(ids[i]) == i && !strcmp(mind_cubo_accessory_name(i), ids[i])
+                      && mind_cubo_accessory_slot(i) == slots[i];
+    CHECK(round_trip, "each accessory's id, index and slot agree with the library's list");
+    CHECK(mind_cubo_accessory_index("GafasDeSol") == 7 && mind_cubo_accessory_index("sol") == -1
+              && mind_cubo_accessory_index("gafa") == -1 && mind_cubo_accessory_index("gafasx") == -1
+              && mind_cubo_accessory_index("") == -1 && mind_cubo_accessory_index(NULL) == -1,
+          "ids by name: any case, whole words only");
+    CHECK(!mind_cubo_accessory_name(-1) && !mind_cubo_accessory_name(MIND_CUBO_ACCESSORY_COUNT)
+              && mind_cubo_accessory_slot(-1) == -1 && mind_cubo_accessory_slot(MIND_CUBO_ACCESSORY_COUNT) == -1,
+          "out of range: no name, no slot");
+
+    static mind_cubo_anim_t a;
+    mind_cubo_anim_init(&a, MIND_CUBO_IDLE, 1);
+    int none = 1;
+    for (int s = 0; s < MIND_CUBO_SLOT_COUNT; s++) none &= mind_cubo_anim_accessory(&a, s) == -1;
+    CHECK(none && mind_cubo_anim_accessory(&a, -1) == -1 && mind_cubo_anim_accessory(&a, MIND_CUBO_SLOT_COUNT) == -1,
+          "a new anim wears nothing");
+    CHECK(mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_HEAD, 1, MIND_CUBO_DEFAULT_COLOUR)
+              && mind_cubo_anim_accessory(&a, MIND_CUBO_SLOT_HEAD) == 1
+              && mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_NECK, 13, 0x123456)
+              && mind_cubo_anim_accessory(&a, MIND_CUBO_SLOT_NECK) == 13 && mind_cubo_anim_accessory(&a, MIND_CUBO_SLOT_EYES) == -1,
+          "an accessory goes on in its slot (index 0 too: slots store index + 1)");
+    CHECK(mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_HEAD, 0, MIND_CUBO_DEFAULT_COLOUR)
+              && mind_cubo_anim_accessory(&a, MIND_CUBO_SLOT_HEAD) == 0,
+          "copa, index 0, is worn and not mistaken for none");
+    CHECK(!mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_HEAD, 6, MIND_CUBO_DEFAULT_COLOUR)
+              && !mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_HEAD, MIND_CUBO_ACCESSORY_COUNT, MIND_CUBO_DEFAULT_COLOUR)
+              && !mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_HEAD, -2, MIND_CUBO_DEFAULT_COLOUR)
+              && !mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_COUNT, 0, MIND_CUBO_DEFAULT_COLOUR)
+              && !mind_cubo_anim_set_accessory(&a, -1, 0, MIND_CUBO_DEFAULT_COLOUR)
+              && !mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_HEAD, 0, 0x1000000u)
+              && mind_cubo_anim_accessory(&a, MIND_CUBO_SLOT_HEAD) == 0,
+          "an index of another slot, out of range, a bad slot or a bad colour is refused and changes nothing");
+    CHECK(mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_NECK, -1, MIND_CUBO_DEFAULT_COLOUR)
+              && mind_cubo_anim_accessory(&a, MIND_CUBO_SLOT_NECK) == -1 && !mind_cubo_anim_set_accessory(&a, 9, -1, 0),
+          "-1 takes a slot's accessory off");
+
+    /* the colours, for the idle body (166, 152, 221) */
+    const float body[3] = {166, 152, 221};
+    float c[3][3];
+    CHECK(!mind_cubo_anim_accessory_colours(&a, MIND_CUBO_SLOT_EYES, body, c), "an empty slot has no colours");
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_HEAD, 0, MIND_CUBO_DEFAULT_COLOUR);
+    CHECK(mind_cubo_anim_accessory_colours(&a, MIND_CUBO_SLOT_HEAD, body, c) && NEAR(c[0][0], 236, 1e-3) && NEAR(c[0][1], 227, 1e-3)
+              && NEAR(c[0][2], 213, 1e-3) && NEAR(c[1][0], 208.0295, 2e-3) && NEAR(c[1][1], 185.7803, 2e-3)
+              && NEAR(c[1][2], 151.1705, 2e-3) && NEAR(c[2][0], 58, 1e-3) && NEAR(c[2][1], 51, 1e-3) && NEAR(c[2][2], 70, 1e-3),
+          "the catalogue's colours: the top hat's");
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_HEAD, 1, 0x336699);
+    CHECK(mind_cubo_anim_accessory_colours(&a, MIND_CUBO_SLOT_HEAD, body, c) && NEAR(c[0][0], 51, 1e-3) && NEAR(c[0][1], 102, 1e-3)
+              && NEAR(c[0][2], 153, 1e-3) && NEAR(c[1][0], 40.8, 2e-3) && NEAR(c[1][1], 81.6, 2e-3) && NEAR(c[1][2], 122.4, 2e-3)
+              && NEAR(c[2][0], 248, 1e-3) && NEAR(c[2][1], 237, 1e-3) && NEAR(c[2][2], 221, 1e-3),
+          "a picked colour is the main one; the accent stays the catalogue's");
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_HEAD, 1, MIND_CUBO_DEFAULT_COLOUR);
+    CHECK(mind_cubo_anim_accessory_colours(&a, MIND_CUBO_SLOT_HEAD, body, c) && NEAR(c[0][0], 238, 1e-3),
+          "the default colour again clears the pick");
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_NECK, 13, MIND_CUBO_DEFAULT_COLOUR);
+    mind_cubo_anim_set_accessory_tint(&a, true);
+    CHECK(mind_cubo_anim_accessory_colours(&a, MIND_CUBO_SLOT_NECK, body, c) && NEAR(c[0][0], 115.5326, 2e-2) && NEAR(c[0][1], 87.2853, 2e-2)
+              && NEAR(c[0][2], 190.6408, 2e-2) && NEAR(c[1][0], 83.1775, 2e-2) && NEAR(c[1][1], 57.8063, 2e-2)
+              && NEAR(c[1][2], 150.6383, 2e-2) && NEAR(c[2][0], 214.95, 1e-3) && NEAR(c[2][1], 208.65, 1e-3)
+              && NEAR(c[2][2], 239.7, 1e-3),
+          "tinted: the body's feature colour, its darker one, the whitened accent");
+    mind_cubo_anim_set_accessory_tint(&a, false);
+    CHECK(mind_cubo_anim_accessory_colours(&a, MIND_CUBO_SLOT_NECK, body, c) && NEAR(c[0][0], 0xe5, 1e-3), "tint off: the own colours again");
+}
+
 static void test_avatars(void)
 {
     const bool was_on = mc_body_colours() != NULL;
@@ -2542,6 +2619,7 @@ int cubo_tests(void)
     test_coverage();
     test_alpha_refused();
     test_mesh();
+    test_accessories();
     test_avatars();
     test_avatar_anim();
     test_avatar_face();

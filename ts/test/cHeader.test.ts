@@ -19,6 +19,7 @@ import * as cubeMouth from '../src/cube/cubeMouth.js';
 import * as cubePalette from '../src/cube/cubePalette.js';
 import * as cubeRig from '../src/cube/cubeRig.js';
 import * as cubeRoll from '../src/cube/cubeRoll.js';
+import * as avatarAccessories from '../src/core/avatarAccessories.js';
 import * as avatarShapes from '../src/core/avatarShapes.js';
 import * as shapes from '../src/avatar/shapes.js';
 import {
@@ -323,6 +324,7 @@ const EXCLUDED: Record<string, { module: object; why: Record<string, string> }> 
     module: cubePalette,
     why: { CUBE_PASTEL: 'the cube\'s pastels: MF_AVATAR_DEFAULT_PALETTE\'s body column (palette.test.ts holds them equal), not written twice' },
   },
+  'core/avatarAccessories': { module: avatarAccessories, why: {} },
   'core/avatarShapes': {
     module: avatarShapes,
     why: { DEFAULT_AVATAR_SHAPE: 'the default shape, cubo: row 0 of MF_AVATAR_SHAPES (the C engine draws it for any unknown index)' },

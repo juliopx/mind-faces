@@ -55,6 +55,30 @@ with a CSS 3D transform over the GPU canvas, so it is crisp at any size and work
 shape has a face layout (scale, drop, depth) that places the plane. The C renderer draws the face itself with
 the same layout.
 
+## Accessories
+
+An avatar can wear accessories: hats, glasses, moustaches and neckwear. This section is the data model; the
+parts that draw them come in later changes, and until then the catalogue only stores what is worn.
+
+- **The catalogue** is `AVATAR_ACCESSORIES` in `core/avatarAccessories.ts`: 14 ids, Spanish single nouns like
+  the shapes (`copa`, `gorro`, `boina`, `corona`, `lazo`, `brote`, `gafas`, `gafasdesol`, `monoculo`,
+  `manillar`, `morsa`, `bigotito`, `pajarita`, `bufanda`). The list is **append-only**: apps and devices store
+  an accessory's index.
+- **Slots.** There are four: `head`, `eyes`, `face` and `neck`, and a Mind wears at most one accessory per
+  slot. An accessory belongs to exactly one slot, so a request for an id in the wrong slot is refused.
+- **What is stored** is an `AvatarAccessories` value: per slot an `{ id, colour? }` pick (`colour` is
+  `#rrggbb`) and a `tint` flag. `parseAvatarAccessories` reads it defensively: it drops an unknown id, an id in
+  the wrong slot and a bad colour (the accessory keeps its own), and anything else is nothing worn.
+- **Colours.** `accessoryColours(id, pick, body, tint)` gives `main`, `dark` and `accent`. Its own: the pick's
+  colour or the catalogue's, `dark` the main one's HSL lightness times 0.8, and the catalogue's accent. Tinted:
+  the main colour is `featureOf(body)` (the face's colour, in OKLCH), `dark` is its lightness times 0.75, and the
+  accent is the body's colour 55 % toward white; the pick is ignored.
+- **In C** the same table is the X-macro `MF_AVATAR_ACCESSORIES` (id, slot, main, accent) and the constants of
+  the colour rule in the generated header. `c/src/mc_accessory.c` has the lookups
+  (`mind_cubo_accessory_index`, `_name`, `_slot`), what a Mind wears (`mind_cubo_anim_set_accessory`; a few
+  bytes in the anim, a slot stored as index + 1 so a zeroed anim wears nothing) and the colours
+  (`mind_cubo_anim_accessory_colours`).
+
 ## Motion
 
 Every turn of the body is a little different, so it never looks mechanical:

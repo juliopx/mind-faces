@@ -69,3 +69,28 @@ export function rgbFromOklchRad(L: number, C: number, h: number): Rgb {
   const v = linearFromOklch(L, fitChroma(L, C, h), h);
   return v.map((x) => gamma(Math.max(0, Math.min(1, x)))) as unknown as Rgb;
 }
+
+/**
+ * `featureOf`'s numbers, in OKLab/OKLCH: how much lower the features' lightness is than the body's
+ * (Mind's idle, #a698dd → #6954bb under the old rule, was 0.198; a little lighter, as asked), the chroma gain over the body's (idle's 1.56), the most chroma a feature has (about idle's
+ * features), and the share of the chroma sRGB holds at that lightness and hue the features keep at
+ * most, so that no hue sits at the edge of the gamut (the neon look).
+ */
+export const FEATURE_RULE = {
+  darkenL: 0.18, chromaGain: 1.56, maxChroma: 0.16, gamutShare: 0.8,
+} as const;
+
+/**
+ * The features' colour for a cube colour: the body's colour, deeper, by the same amount for every
+ * body. In OKLCH: the same hue, the lightness `darkenL` lower (floored at 0), and the chroma the
+ * body's × `chromaGain`, at most `maxChroma` and at most `gamutShare` of what sRGB holds there.
+ * 0-255, unrounded. (It replaced the prototype's HSL rule, which gave neon or near-navy features on
+ * some of the picker's pastels and soft ones on others.)
+ */
+export function featureOf(rgb: Rgb): Rgb {
+  const [L, C, h] = oklchRad(rgb);
+  const lightness = Math.max(0, L - FEATURE_RULE.darkenL);
+  const room = fitChroma(lightness, SRGB_CHROMA_CEILING, h);
+  const chroma = Math.min(C * FEATURE_RULE.chromaGain, FEATURE_RULE.maxChroma, room * FEATURE_RULE.gamutShare);
+  return rgbFromOklchRad(lightness, chroma, h);
+}

@@ -20,6 +20,9 @@ import {
   TURN_JIGGLE_DECAY, TURN_JIGGLE_WAVES, TURN_LENGTH_JITTER, TURN_WOBBLE_HARMONIC, TURN_WOBBLE_RAD,
   HOP_MOTION, HOP_SQUASH, HOP_SQUASH_FADE, HOP_WOBBLE_RAD, SPIN_TURN_BULGE, SPIN_TURN_JITTER, SPIN_TURN_MIN_MS,
 } from '../src/core/motionConstants.js';
+import {
+  ACCESSORY_DARKEN, ACCESSORY_SLOTS, ACCESSORY_TINT_ACCENT_WHITE, AVATAR_ACCESSORIES, AVATAR_ACCESSORY_TABLE,
+} from '../src/core/avatarAccessories.js';
 import { AVATAR_SHAPES } from '../src/core/avatarShapes.js';
 import { GAMUT_SEARCH, SRGB_CHROMA_CEILING } from '../src/core/oklab.js';
 import { AVATAR_SHAPE_TABLE } from '../src/avatar/shapes.js';
@@ -543,6 +546,21 @@ export function cConstants(): CGroup[] {
           'a0x', 'a0y', 'a0z', 'a1x', 'a1y', 'a1z', 'a2x', 'a2y', 'a2z', 'face_s', 'face_y', 'face_d', 'size',
         ], AVATAR_SHAPES.map(avatarRow), 'AVATAR_SHAPE_TABLE',
         'row i is core/avatarShapes.ts AVATAR_SHAPES[i] (the watch stores i); r: the rest pose, row-major; turns ROLL (a quarter or half turn about its own axes) or SPIN (once round about one of its n axes: world axes, the turn on the left, R(axis) rest, unlike a roll on the right; a hop on a face change); face: scale s (1 = the cube\'s face), drop y and depth d (box units); size: the size factor baked into the mesh'),
+      ],
+    },
+    {
+      title: 'The avatar accessories', file: 'core/avatarAccessories.ts', entries: [
+        int('AVATAR_ACCESSORY_COUNT', AVATAR_ACCESSORIES.length, 'core/avatarAccessories.ts AVATAR_ACCESSORIES.length', 'append-only: an accessory\'s row never moves'),
+        int('AVATAR_ACCESSORY_SLOT_COUNT', ACCESSORY_SLOTS.length, 'core/avatarAccessories.ts ACCESSORY_SLOTS.length', 'HEAD, EYES, FACE, NECK, in that order'),
+        double('ACCESSORY_DARKEN_OWN', ACCESSORY_DARKEN.own, 'ACCESSORY_DARKEN.own', 'the lightness an accessory\'s dark colour loses (HSL, times 1 - this)'),
+        double('ACCESSORY_DARKEN_TINTED', ACCESSORY_DARKEN.tinted, 'ACCESSORY_DARKEN.tinted', 'the same, for a tinted accessory'),
+        double('ACCESSORY_TINT_ACCENT_WHITE', ACCESSORY_TINT_ACCENT_WHITE, 'ACCESSORY_TINT_ACCENT_WHITE', 'how far toward white the body\'s colour goes for a tinted accessory\'s accent'),
+        table('AVATAR_ACCESSORIES', ['id', 'slot', 'main', 'accent'],
+          AVATAR_ACCESSORIES.map((id) => {
+            const row = AVATAR_ACCESSORY_TABLE[id];
+            return [str(id), ident(row.slot), { type: 'colour', value: hex(row.main) }, { type: 'colour', value: hex(row.accent) }];
+          }), 'AVATAR_ACCESSORY_TABLE',
+          'row i is core/avatarAccessories.ts AVATAR_ACCESSORIES[i] (the watch stores i); slot: one of ACCESSORY_SLOTS (its index is the slot\'s); main and accent: the default colours (the accent is the main one when the accessory has one colour)'),
       ],
     },
     {

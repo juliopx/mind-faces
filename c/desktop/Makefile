@@ -20,7 +20,7 @@ DESKTOP_DEFS = -DMC_ALPHA=1 -DMC_DIRTY_ROWS=2048 -DMC_TILE_POOL=8192 -DMC_TILE_I
                -DMC_AVATAR_LEVEL=4
 ALL_CFLAGS = -std=c99 $(CFLAGS) $(WARN) $(DESKTOP_DEFS) -Iinclude -I../include -I../src
 
-CORE = mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_mesh_shapes_l4
+CORE = mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_accessory mc_mesh_shapes_l4
 OBJ = $(CORE:%=$(OUT)/%.o) $(OUT)/mind_face.o
 HDR = include/mind_face.h src/mind_face_internal.h $(wildcard ../include/*.h ../src/*.h)
 LIB = $(OUT)/libmind_face.a
