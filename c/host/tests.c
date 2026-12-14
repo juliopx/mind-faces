@@ -2137,6 +2137,11 @@ static void test_face_accessories(void)
     CHECK(fabsf(s->glasses[1] - 1) < 0.01f && fabsf(s->moustache[2] - 1) < 0.01f && s->sway == 0,
           "put on, their springs start at rest");
     for (int i = 0; i < 100; i++) mind_cubo_anim_tick(&a, 16);
+    const uint8_t live = a.acc_live;
+    CHECK(!mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_EYES, mind_cubo_accessory_index("monoculo"), 0x1000000u)
+              && a.acc_live == live && mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_EYES, mind_cubo_accessory_index("gafas"), 0x405060u)
+              && a.acc_live == live,
+          "a refused request, or a new colour alone, keeps the springs");
     mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_FACE, -1, 0);
     mind_cubo_anim_tick(&a, 16);
     CHECK(a.scene.dress.face == 0 && a.scene.dress.eyes, "taken off, the slot is bare again");
