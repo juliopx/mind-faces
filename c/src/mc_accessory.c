@@ -44,17 +44,25 @@ int mind_cubo_accessory_slot(int index)
     return index >= 0 && index < MF_AVATAR_ACCESSORY_COUNT ? ACCESSORIES[index].slot : -1;
 }
 
+/* Another accessory in the eyes or face slot starts the face accessories' springs at rest
+ * (setAccessories); a colour alone keeps them where they are. */
+static void worn(mind_cubo_anim_t *a, int slot, uint8_t value)
+{
+    if ((slot == MIND_CUBO_SLOT_EYES || slot == MIND_CUBO_SLOT_FACE) && a->accessory[slot] != value) a->acc_live = 0;
+    a->accessory[slot] = value;
+}
+
 bool mind_cubo_anim_set_accessory(mind_cubo_anim_t *a, int slot, int index, uint32_t rgb)
 {
     if (slot < 0 || slot >= MIND_CUBO_SLOT_COUNT) return false;
     if (index == -1) {
-        a->accessory[slot] = 0;
+        worn(a, slot, 0);
         a->accessory_custom &= (uint8_t)~(1u << slot);
         return true;
     }
     if (index < 0 || index >= MF_AVATAR_ACCESSORY_COUNT || ACCESSORIES[index].slot != slot) return false;
     if (rgb != MIND_CUBO_DEFAULT_COLOUR && rgb > 0xffffffu) return false;
-    a->accessory[slot] = (uint8_t)(index + 1);
+    worn(a, slot, (uint8_t)(index + 1));
     if (rgb == MIND_CUBO_DEFAULT_COLOUR) {
         a->accessory_custom &= (uint8_t)~(1u << slot);
     } else {

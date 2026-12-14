@@ -93,6 +93,12 @@ typedef struct mind_cubo_anim {
     uint8_t accessory[MIND_CUBO_SLOT_COUNT];
     uint8_t accessory_rgb[MIND_CUBO_SLOT_COUNT][3];
     uint8_t accessory_custom, accessory_tint;
+    /* The face accessories' springs (mc_accface.c, FaceAccessoryMotion): position and velocity of the
+     * glasses' seven, the moustache's three and the monocle cord; the face's turn last seen; whether the
+     * springs are set (0: back to rest at the next frame dressed) and whether a turn was seen. */
+    float acc_spring[11][2];
+    float acc_last_y;
+    uint8_t acc_live, acc_seen;
 
     /* cubeView.ts draw */
     float sleep_head, sleep_eyes;
@@ -144,7 +150,7 @@ bool mind_cubo_avatar_agrees(const mind_cubo_anim_t *anim);
  *  The body shows the new colour of its state at once; the next state turn mixes the new palette's. */
 void mind_cubo_anim_set_palette(mind_cubo_anim_t *anim, const uint32_t body[MIND_CUBO_STATE_COUNT],
                                 const uint32_t accent[MIND_CUBO_STATE_COUNT]);
-/* ── The accessories (docs/design.md): what a Mind wears; nothing is drawn yet ─────────────────── */
+/* ── The accessories (docs/design.md): what a Mind wears; the eyes and face slots are drawn ─────── */
 
 /** `rgb` of mind_cubo_anim_set_accessory: the accessory's own main colour. */
 #define MIND_CUBO_DEFAULT_COLOUR 0xffffffffu

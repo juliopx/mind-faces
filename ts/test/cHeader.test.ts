@@ -21,6 +21,7 @@ import * as cubeRig from '../src/cube/cubeRig.js';
 import * as cubeRoll from '../src/cube/cubeRoll.js';
 import * as avatarAccessories from '../src/core/avatarAccessories.js';
 import * as avatarShapes from '../src/core/avatarShapes.js';
+import * as accessoryFace from '../src/cube/accessoryFace.js';
 import * as shapes from '../src/avatar/shapes.js';
 import {
   EMPHASIS_WORDS, FRAME_MS, HEAD_CORRECTION_LIMIT_DEG, SACCADE_RANGE_EM, STATE_DWELL_MS,
@@ -325,6 +326,16 @@ const EXCLUDED: Record<string, { module: object; why: Record<string, string> }> 
     why: { CUBE_PASTEL: 'the cube\'s pastels: MF_AVATAR_DEFAULT_PALETTE\'s body column (palette.test.ts holds them equal), not written twice' },
   },
   'core/avatarAccessories': { module: avatarAccessories, why: {} },
+  'cube/accessoryFace': {
+    module: accessoryFace,
+    why: {
+      FACE_ACCESSORIES: 'the face accessories\' ids: rows of MF_AVATAR_ACCESSORIES already (mc_accface.c names them)',
+      GLARE: 'the glare\'s arc: written as GLARE_PATH, the cubic through it',
+      NEUTRAL_GLASSES: 'the glasses at rest: mc_face_traits\' neutral row',
+      IDENTITY_AFFINE: 'the identity matrix',
+      NO_LOOK: 'eyes looking ahead: zeros',
+    },
+  },
   'core/avatarShapes': {
     module: avatarShapes,
     why: { DEFAULT_AVATAR_SHAPE: 'the default shape, cubo: row 0 of MF_AVATAR_SHAPES (the C engine draws it for any unknown index)' },

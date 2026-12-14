@@ -1,5 +1,12 @@
 /** `mind-faces/cube`: the face's motion and its painted face layer (the roll, the rig, the face plane, the one shared
  *  animation loop) and the reader of the page's state. The body is drawn by `mind-faces/avatar`. Browser code: needs the DOM. */
+// The face accessories' public surface; the tables and helpers stay in the module (the C generator
+// and the tests import it directly).
+export {
+  FACE_ACCESSORIES, FaceAccessoryMotion, faceAccessoryParts, faceTraits, hidesEyes, isFaceAccessory, restAccessoryPose,
+  type AccessoryPart, type AccessoryShape, type EyeLook, type FaceAccessoryId, type FaceAccessoryPose, type FaceTraits,
+  type GlassesPose,
+} from './accessoryFace.js';
 export * from './cubeDrawings.js';
 export * from './cubeGeometry.js';
 export * from './cubeMouth.js';

@@ -1,4 +1,5 @@
 import type { AvatarShapeId, AvatarState, FaceSize, HarmonyScheme } from 'mind-faces/core';
+import type { FaceAccessoryId } from 'mind-faces/cube';
 
 /*
  * The page's two languages: which one to show, and every text in both. No library: a dictionary per
@@ -78,6 +79,10 @@ const en = {
     konpeito: 'Konpeito', tetra: 'Tetrahedron', piramide: 'Pyramid', prismatri: 'Triangular prism', prismahex: 'Hexagonal prism',
     octaedro: 'Octahedron', tetrakonpeito: 'Tetra konpeito',
   } satisfies Readonly<Record<AvatarShapeId, string>>,
+  /** The face accessories the playground offers. */
+  accessoryNames: {
+    gafas: 'Glasses', gafasdesol: 'Sunglasses', monoculo: 'Monocle', manillar: 'Handlebar', morsa: 'Walrus', bigotito: 'Pencil',
+  } satisfies Readonly<Record<FaceAccessoryId, string>>,
   more: 'more detail',
   code: { copy: 'copy', copied: 'copied' },
   stage: {
@@ -92,7 +97,7 @@ const en = {
     tabsLabel: 'Demo controls',
     hints: {
       estado: 'What Mind is doing. Each state has its own colour and its own way of moving.',
-      forma: 'Fourteen soft bodies; the face is the same on all of them.',
+      forma: 'Fourteen soft bodies; the face is the same on all of them, and can wear glasses or a moustache.',
       color: 'Pick the idle colour. The other states, the canvases and the accents come from it.',
       expresion: (faces: number) => `${faces} named faces. The one you pick stays until you go back to the state's own.`,
       tamano: 'The three sizes, as a page gets them with nothing configured.',
@@ -102,6 +107,9 @@ const en = {
     say: 'say',
     shapeLegend: 'Body shape',
     randomEntity: 'random new entity',
+    eyesLegend: 'On the eyes',
+    faceLegend: 'On the face',
+    noAccessory: 'nothing',
     colourLegend: (pastels: number) => `Idle colour: the ${pastels} tested pastels`,
     pastel: (index: number, count: number, hex: string) => `Pastel ${index} of ${count}, ${hex}`,
     harmonise: 'harmonise',
@@ -298,6 +306,9 @@ const es: Messages = {
     konpeito: 'Konpeito', tetra: 'Tetraedro', piramide: 'Pirámide', prismatri: 'Prisma triangular', prismahex: 'Prisma hexagonal',
     octaedro: 'Octaedro', tetrakonpeito: 'Tetra konpeito',
   },
+  accessoryNames: {
+    gafas: 'Gafas', gafasdesol: 'Gafas de sol', monoculo: 'Monóculo', manillar: 'Manillar', morsa: 'Morsa', bigotito: 'Bigotito',
+  },
   more: 'más detalle',
   code: { copy: 'copiar', copied: 'copiado' },
   stage: {
@@ -312,7 +323,7 @@ const es: Messages = {
     tabsLabel: 'Controles de la demo',
     hints: {
       estado: 'Lo que Mind está haciendo. Cada estado tiene su color y su manera de moverse.',
-      forma: 'Catorce cuerpos blandos; la cara es la misma en todos.',
+      forma: 'Catorce cuerpos blandos; la cara es la misma en todos, y puede llevar gafas o bigote.',
       color: 'Elige el color del reposo. Los demás estados, los fondos y los acentos salen de él.',
       expresion: (faces: number) => `${faces} caras con nombre. La que elijas se queda hasta que vuelvas a la del estado.`,
       tamano: 'Los tres tamaños, tal como los recibe una página sin configurar nada.',
@@ -322,6 +333,9 @@ const es: Messages = {
     say: 'decir',
     shapeLegend: 'Forma del cuerpo',
     randomEntity: 'nueva entidad al azar',
+    eyesLegend: 'En los ojos',
+    faceLegend: 'En la cara',
+    noAccessory: 'nada',
     colourLegend: (pastels: number) => `Color en reposo: los ${pastels} pasteles probados`,
     pastel: (index: number, count: number, hex: string) => `Pastel ${index} de ${count}, ${hex}`,
     harmonise: 'armonizar',

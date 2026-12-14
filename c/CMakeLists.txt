@@ -8,7 +8,7 @@
 #   that find_package(mind_faces) reads.
 if(ESP_PLATFORM)
     idf_component_register(SRCS src/mc_math.c src/mc_path.c src/mc_glyph.c src/mc_render.c src/mc_mesh.c src/mc_mesh_cube.c src/mc_swap.c src/mc_anim.c
-                                src/mc_avatar.c src/mc_accessory.c src/mc_mesh_shapes_l3.c
+                                src/mc_avatar.c src/mc_accessory.c src/mc_accface.c src/mc_mesh_shapes_l3.c
                            INCLUDE_DIRS include)
     # The renderer is float-heavy: optimise it for speed whatever the project's level.
     target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter)

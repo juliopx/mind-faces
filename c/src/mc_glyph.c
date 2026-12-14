@@ -101,12 +101,16 @@ static void spiral_path(char *d, size_t cap)
 #define HAPPY "M-8,3 Q0,-9 8,3"
 #define CLOSED "M-8,-3 Q0,8 8,-3"
 
-static void brow(mind_cubo_part_t *p, bool acute) { ln(p, acute ? "M-4,-15 L6,-19" : "M-6,-19 L4,-15"); }
+/* The last shape drawn is the eye's brow: sunglasses leave it (cubeDrawings.ts asBrow). */
+static void as_brow(mind_cubo_part_t *p) { if (p->nshapes > 0) p->shapes[p->nshapes - 1].brow = 1; }
+
+static void brow(mind_cubo_part_t *p, bool acute) { ln(p, acute ? "M-4,-15 L6,-19" : "M-6,-19 L4,-15"); as_brow(p); }
 
 static void accented(mind_cubo_part_t *p, bool acute)
 {
     ellipse(p, 0, 2, 5.6f, 7.4f, false, STROKE);
     ln(p, acute ? "M-1.5,-9.5 L3,-14.5" : "M-3,-14.5 L1.5,-9.5");
+    as_brow(p);
 }
 
 /* One drawing per eye character (the web's EYES). Returns false when there is none. */
@@ -273,13 +277,9 @@ static bool is_extend(uint32_t c)
         || c == 0x200D;
 }
 
-typedef struct {
-    uint32_t base;
-    int nmarks;
-    uint32_t marks[4];
-} grapheme_t;
+typedef mc_grapheme_t grapheme_t;
 
-static int split_graphemes(const char *s, grapheme_t *out, int cap)
+int mc_graphemes(const char *s, mc_grapheme_t *out, int cap)
 {
     int n = 0;
     uint32_t cp;
@@ -298,7 +298,7 @@ static int split_graphemes(const char *s, grapheme_t *out, int cap)
     return n;
 }
 
-static bool has_mark(const grapheme_t *g, uint32_t m)
+bool mc_grapheme_has_mark(const mc_grapheme_t *g, uint32_t m)
 {
     for (int i = 0; i < g->nmarks && i < 4; i++) if (g->marks[i] == m) return true;
     return false;
@@ -310,7 +310,7 @@ static bool has_mark(const grapheme_t *g, uint32_t m)
 static void make_eye(mind_cubo_part_t *p, const grapheme_t *g)
 {
     memset(p, 0, sizeof *p);
-    bool grave = has_mark(g, 0x0300), acute = has_mark(g, 0x0301);
+    bool grave = mc_grapheme_has_mark(g, 0x0300), acute = mc_grapheme_has_mark(g, 0x0301);
     if (g->nmarks > 0) {
         bool latin = (g->base >= 'A' && g->base <= 'Z') || (g->base >= 'a' && g->base <= 'z');
         if (latin && g->base == 'o' && g->nmarks == 1 && (grave || acute)) {
@@ -345,7 +345,7 @@ bool mind_cubo_glyph_set(mind_cubo_glyph_t *glyph, const char *utf8)
 {
     grapheme_t g[4];
     static uint32_t versions;
-    int n = split_graphemes(utf8 ? utf8 : "", g, 4);
+    int n = mc_graphemes(utf8 ? utf8 : "", g, 4);
     memset(glyph, 0, sizeof *glyph);
     glyph->version = ++versions;
     if (n != 3) return false;

@@ -462,6 +462,46 @@ static void test_accessories(void)
     mind_face_destroy(f);
 }
 
+/* The face accessories are drawn: each pair of glasses and moustache changes the face's pixels, and
+ * taken off, the face is the bare face again, to the byte (one face at a time: the engine draws one). */
+static int dressed_diff(const uint8_t *bare, size_t bytes, int eyes, int face, long *diff)
+{
+    mind_face *f = make(256, 7, MIND_FACE_BODY_FLAT, 0);
+    if (!f) return 0;
+    const int ok = mind_face_set_accessory(f, 1, eyes, 0xffffffffu) && mind_face_set_accessory(f, 2, face, 0xffffffffu);
+    mind_face_advance(f, 500);
+    const uint8_t *p = mind_face_pixels(f);
+    *diff = 0;
+    for (size_t i = 0; i < bytes; i++) *diff += p[i] != bare[i];
+    mind_face_destroy(f);
+    return ok;
+}
+
+static void test_face_accessories(void)
+{
+    mind_face *f = make(256, 7, MIND_FACE_BODY_FLAT, 0);
+    if (!f) { CHECK(0, "a face"); return; }
+    const size_t bytes = mind_face_row_bytes(f) * (size_t)mind_face_height(f);
+    uint8_t *bare = malloc(bytes);
+    mind_face_advance(f, 500);
+    memcpy(bare, mind_face_pixels(f), bytes);
+    mind_face_destroy(f);
+    long diff[3] = {0, 0, 0};
+    static const int EYES[3] = {6, 7, 8}, FACE[3] = {9, 10, 11};
+    for (int k = 0; k < 3; k++) CHECK(dressed_diff(bare, bytes, EYES[k], FACE[k], &diff[k]), "accessory pair %d goes on", k);
+    CHECK(diff[0] > 2000 && diff[1] > 2000 && diff[2] > 2000, "the accessories are drawn: %ld, %ld, %ld bytes differ",
+          diff[0], diff[1], diff[2]);
+    f = make(256, 7, MIND_FACE_BODY_FLAT, 0);
+    if (f) {
+        mind_face_set_accessory(f, 1, 7, 0xffffffffu);
+        mind_face_set_accessory(f, 1, -1, 0);
+        mind_face_advance(f, 500);
+        CHECK(!memcmp(bare, mind_face_pixels(f), bytes), "taken off, the bare face again");
+        mind_face_destroy(f);
+    }
+    free(bare);
+}
+
 /* The avatar shapes: each drawn (level 4) and set again with no stale pixels; refused where it must be;
  * back to the cube draws what a face that never left it draws. */
 static void test_avatars(void)
@@ -526,6 +566,7 @@ int main(void)
     test_dirty_rect(MIND_FACE_BODY_FLAT);
     test_dirty_rect(MIND_FACE_BODY_MESH);
     test_accessories();
+    test_face_accessories();
     test_avatars();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

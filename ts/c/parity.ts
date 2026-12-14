@@ -4,6 +4,11 @@ import { avatarShape } from '../src/avatar/shapes.js';
 import { mul } from '../src/cube/cubeGeometry.js';
 import type { CubeState } from '../src/cube/cubePalette.js';
 import { CubeRoll, CubeSpin } from '../src/cube/cubeRoll.js';
+import { DEFAULT_EXPRESSIONS } from '../src/catalogue/expressions.js';
+import {
+  FACE_ACCESSORIES, FaceAccessoryMotion, cordPoints, faceAccessoryParts, faceTraits, lensCentres, type FaceAccessoryPose,
+  type FaceTraits,
+} from '../src/cube/accessoryFace.js';
 
 /*
  * The motion parity table: the cube's body, frame by frame, through a seeded script of state changes,
@@ -27,6 +32,15 @@ import { CubeRoll, CubeSpin } from '../src/cube/cubeRoll.js';
  * start, events and rows). The roll takes the shape's rest pose and turn set (`CubeRoll`'s `rest` and
  * `turns`): cojín rolls about its own axes from its own rest pose; the others go once round on a state
  * change and hop on a face change, drawing their turn's numbers in the same order as the C engine.
+ *
+ * Then the face accessories (cube/accessoryFace.ts), after a line `accessories`, all free of random numbers:
+ *   `traits <glyph> <dy> <s> <rot> <dx> <tl> <tr> <bridge> <curl> <lift> <wide>`: faceTraits of every default
+ *     expression and of a few made-up glyphs;
+ *   `acc <frame> <dt> <glyph> <faceRotY> <mouth> <dy> <s> <rot> <dx> <tl> <tr> <bridge> <mdy> <angle> <wide> <sway>`:
+ *     the springs through a scripted face (its inputs on the row, its pose after the step);
+ *   `pose <the eleven of acc> <lx> <rx> <ey>`, then `part <id> <index> <a> <b> <c> <d> <e> <f>`: each
+ *     accessory's parts at that pose and look, and
+ *   `cord <x0> <y0> … <bx> <by>`: the monocle cord's dots and bead at a swing.
  */
 
 export const PARITY_SEED = 20261210;
@@ -112,5 +126,62 @@ export function renderMotionParity(): string {
     lines.push(`shape ${id} ${AVATAR_SHAPES.indexOf(id)}`);
     renderRun(lines, PARITY_SEED + 1 + i, PARITY_SHAPE_FRAMES, PARITY_SHAPE_EVENTS, id);
   });
+  renderAccessories(lines);
   return `${lines.join('\n')}\n`;
+}
+
+// ── The face accessories ──────────────────────────────────────────────────────────────────────
+
+/** Glyphs past the defaults that test a rule the defaults do not: accents, whole-eye brows, no parts. */
+export const PARITY_TRAIT_EXTRAS: readonly string[] = ['ò_ó', 'ᗒ_ᗕ', '◣_◢', '>_<', 'O_o', 'hola', '•\u0300ᴗ•\u0301'];
+
+export const PARITY_ACC_FRAMES = 420;
+/** The scripted face: a glyph per stretch of frames. */
+const ACC_GLYPHS: ReadonlyArray<readonly [from: number, glyph: string]> = [
+  [0, '•ᴗ•'], [40, 'ᵔᗜᵔ'], [90, 'x_x'], [150, '•\u0300︵•\u0301'], [210, '-o-'], [260, 'O_O'], [320, 'ಠ_ಠ'], [370, '•ᴗ•'],
+];
+/** The face's turn (drawn deg) and the mouth (MF's scaleY) at a frame: slow sways, a quick look aside, talking. */
+function accInputs(f: number): { rotY: number; mouth: number; dt: number } {
+  const rotY = Math.round((9 * Math.sin(f * 0.05) + (f >= 120 && f < 135 ? (f - 120) * 1.6 : f >= 135 && f < 180 ? 24 : 0)) * 1e4) / 1e4;
+  const mouth = f >= 200 && f < 300 ? Math.round((1 + 0.45 * Math.sin(f * 0.6)) * 1e4) / 1e4 : 1;
+  return { rotY, mouth, dt: f === 250 ? 80 : 16 };
+}
+
+const traitNumbers = (t: FaceTraits): number[] => [
+  t.glasses.dy, t.glasses.s, t.glasses.rot, t.glasses.dx, t.glasses.tl, t.glasses.tr, t.glasses.bridge,
+  t.moustache.curl, t.moustache.lift, t.moustache.wide,
+];
+const poseNumbers = (p: FaceAccessoryPose): number[] => [
+  p.glasses.dy, p.glasses.s, p.glasses.rot, p.glasses.dx, p.glasses.tl, p.glasses.tr, p.glasses.bridge,
+  p.moustache.dy, p.moustache.angle, p.moustache.wide, p.sway,
+];
+
+/** The fixed pose and look the parts are compared at. */
+export const PARITY_PART_POSE: FaceAccessoryPose = {
+  glasses: { dy: 1.5, s: 1.04, rot: 0.12, dx: -0.8, tl: 0.1, tr: -0.07, bridge: 0.6 },
+  moustache: { dy: -0.7, angle: 0.15, wide: 0.93 }, sway: 0.55,
+};
+export const PARITY_PART_LOOK = { lx: 3.2, rx: -1.4, ey: 2.1 } as const;
+
+function renderAccessories(lines: string[]): void {
+  lines.push('accessories');
+  for (const glyph of [...DEFAULT_EXPRESSIONS.map((e) => e.glyph), ...PARITY_TRAIT_EXTRAS]) {
+    lines.push(['traits', glyph, ...traitNumbers(faceTraits(glyph)).map(f6)].join(' '));
+  }
+  const motion = new FaceAccessoryMotion();
+  for (let f = 0; f < PARITY_ACC_FRAMES; f++) {
+    const glyph = [...ACC_GLYPHS].reverse().find(([from]) => f >= from)![1];
+    const { rotY, mouth, dt } = accInputs(f);
+    const pose = motion.step(faceTraits(glyph), dt, rotY, mouth);
+    lines.push(['acc', f, dt, glyph, rotY, mouth, ...poseNumbers(pose).map(f6)].join(' '));
+  }
+  const look = PARITY_PART_LOOK;
+  lines.push(['pose', ...poseNumbers(PARITY_PART_POSE), look.lx, look.rx, look.ey].join(' '));
+  for (const id of FACE_ACCESSORIES) {
+    faceAccessoryParts(id, PARITY_PART_POSE, PARITY_PART_LOOK).forEach((part, i) => {
+      lines.push(['part', id, i, ...part.matrix.map(f6)].join(' '));
+    });
+  }
+  const { dots, bead } = cordPoints(lensCentres(PARITY_PART_LOOK).R, PARITY_PART_POSE.sway);
+  lines.push(['cord', ...[...dots, bead].flat().map(f6)].join(' '));
 }

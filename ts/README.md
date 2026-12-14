@@ -149,7 +149,7 @@ way the page fetches the same 177 KB. `Face` (`mind-faces/react`) uses `mind-fac
 | `mind-faces/avatar/meshes/<shape>` | One shape's baked mesh (`MESH`), for the lean loader; `…/meshes/topology` is the shared triangles (`TOPOLOGY`) | nothing |
 | `mind-faces/catalogue` | The 79 default expressions (`DEFAULT_EXPRESSIONS`: name, glyph, family), the state faces (`STATE_FACES`), glyph helpers (`faceParts`, `graphemes`), the `EXPRESSIONS.md` parser and the scanner that finds expressions in text (`findEmotions`, `EmotionScanner`) | nothing: runs on a server too |
 | `mind-faces/core` | The pure logic: the states (`FaceState`, `FACE_STATES`), which emotion to draw (`stateEmotion`, `resolveGlyph`), the emotion on show (`emotionStore`), the motion (`FaceMotion`), the mouth (`Mouth`, `charDuration`), the text driver (`TextEmotionDriver`), an avatar's accessories (`AVATAR_ACCESSORIES`, `parseAvatarAccessories`, `accessoryColours`) and an avatar's colours (`derivePalette`, `DEFAULT_PALETTE`, `NEUTRAL_TOKENS`, `harmonise`, `PASTELS`, `rollNewEntityAvatar`, `contrastReport`) | nothing: no DOM |
-| `mind-faces/cube` | The browser half of the motion: the roll and the spin (`CubeRoll`, `CubeSpin`), the rig, the painted face layer (`FacePlane`), the one shared animation loop (`faceLoop()`) and the reader of the page's state (`notifyFaceState`, `currentFaceState`). The body is `mind-faces/avatar`'s | the DOM |
+| `mind-faces/cube` | The browser half of the motion: the roll and the spin (`CubeRoll`, `CubeSpin`), the rig, the painted face layer (`FacePlane`) and its accessories (`faceAccessoryParts`, `FaceAccessoryMotion`), the one shared animation loop (`faceLoop()`) and the reader of the page's state (`notifyFaceState`, `currentFaceState`). The body is `mind-faces/avatar`'s | the DOM |
 | `mind-faces/react` | `Face`, the face as a React component (Mind's cube by default), `preloadAvatarView()` and `MindMoodContext` | React 19 (peer dependency) |
 | `mind-faces/face.css` | The face's box and the avatar's layers | import it once, globally |
 | `mind-faces/package.json` | The manifest, for tools that read the version | nothing |
@@ -201,6 +201,15 @@ variable a page sets, on an ancestor, to size the `xl` face; without it `xl` is 
 The body's colours are its palette's: `Face` with no `shape` and no `palette` is Mind's cube in Mind's
 colours (`DEFAULT_PALETTE`, the cube's pastels). `<Face shape="nube" palette={derivePalette(…)} />` draws
 another avatar.
+
+Accessories: `<Face accessories={{ eyes: { id: 'gafas' }, face: { id: 'manillar', colour: '#5b3d2e' } }} />`
+dresses the face (an `AvatarAccessories` value from `mind-faces/core`; compared by value, so a new object
+with the same picks changes nothing). The eyes and face slots are drawn on the face plane: `gafas`,
+`gafasdesol` (they hide the eyes but the brows) and `monoculo`; `manillar`, `morsa` and `bigotito` (the
+mouth moves down under them). They react to the expression and to talking, in their own colours or, with
+`tint: true`, the body's. The head and neck slots are stored and not drawn yet. Without React, pass
+`accessories` in `AvatarView`'s options or call `view.setAccessories(…)`. The parts themselves are
+`mind-faces/cube`'s (`faceAccessoryParts`, `faceTraits`, `FaceAccessoryMotion`).
 
 The motion blur is configurable: `<Face shutterMs={…} />` sets how long, in ms, each frame of a turn or of
 the thinking spin is exposed. Without it the face uses the library's default, `SHUTTER_MS` from

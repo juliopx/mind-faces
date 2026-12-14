@@ -310,4 +310,65 @@ uint32_t mc_frame_wake(uint32_t now, uint32_t wake, uint32_t period);
 /** Decodes one UTF-8 code point; returns bytes consumed (0 at the end). */
 int mc_utf8_next(const char *s, uint32_t *cp);
 
+/** A grapheme: a base character and its combining marks (the first four kept). mc_graphemes splits a
+ *  UTF-8 string into up to `cap` of them and returns how many there are (more than cap included). */
+typedef struct {
+    uint32_t base;
+    int nmarks;
+    uint32_t marks[4];
+} mc_grapheme_t;
+int mc_graphemes(const char *s, mc_grapheme_t *out, int cap);
+bool mc_grapheme_has_mark(const mc_grapheme_t *g, uint32_t m);
+
+/* ── The face accessories (mc_accface.c, cube/accessoryFace.ts) ───────────────────────────── */
+
+/** What a glyph does to the glasses and the moustache (faceTraits): the glasses' seven (as the dress's
+ *  `glasses`), then the moustache's curl, lift and width. Neutral for a glyph that is not three
+ *  graphemes. */
+#define MC_FACE_TRAITS 10
+void mc_face_traits(const char *glyph, float traits[MC_FACE_TRAITS]);
+/** The springs (FaceAccessoryMotion): eleven positions and velocities (the traits', then the cord's), the
+ *  face's turn last seen and whether there was one. At rest: neutral, the cord still. */
+#define MC_ACCESSORY_SPRINGS 11
+void mc_accessory_springs_reset(float spring[MC_ACCESSORY_SPRINGS][2], uint8_t *seen);
+/** One frame of the springs towards `traits`: `face_y` the face plane's turn (deg, drawn), `mouth` MF's
+ *  scaleY (1 at rest), `quiet` lands each spring once within MF_ACCESSORY_LAND_*. Writes the dress's
+ *  glasses, moustache and sway. */
+void mc_accessory_springs_step(float spring[MC_ACCESSORY_SPRINGS][2], float *last_y, uint8_t *seen,
+                               const float traits[MC_FACE_TRAITS], float dt, float face_y, float mouth, bool quiet,
+                               mind_cubo_dress_t *out);
+
+/** What a shape of an accessory is painted with: its main colour, or white at MF_ACCESSORY_ALPHA_*. */
+enum { MC_PAINT_MAIN = 0, MC_PAINT_LENS, MC_PAINT_GLARE, MC_PAINT_SHINE };
+#define MC_ACC_PARTS 5        /* the most parts at once: a pair's three and a moustache's two halves */
+#define MC_ACC_PART_SHAPES 3
+typedef struct {
+    mind_cubo_shape_t shape; /* a path's segments are segs[shape.seg0 ..] */
+    const mind_cubo_seg_t *segs;
+    uint8_t paint;           /* MC_PAINT_* */
+    uint8_t slot;            /* whose main colour: MIND_CUBO_SLOT_EYES or MIND_CUBO_SLOT_FACE */
+} mc_acc_shape_t;
+typedef struct {
+    float m[6];              /* part units -> face units, SVG's matrix(a, b, c, d, e, f) */
+    int nshapes;
+    mc_acc_shape_t shapes[MC_ACC_PART_SHAPES];
+} mc_acc_part_t;
+/** The parts of what a dress wears, in drawing order (the moustache, then the eyewear), with the eyes
+ *  looking by look_l and look_r (eye units: the scene's); faceAccessoryParts. Returns how many. The
+ *  frame's and the cord's segments live in this file's scratch until the next call. */
+int mc_accface_parts(const mind_cubo_dress_t *dress, const float look_l[2], const float look_r[2],
+                     mc_acc_part_t out[MC_ACC_PARTS]);
+/** The last prepared frame's pools (mc_render.c): edges, tiles, tile index entries and shapes used, and
+ *  which ran out (MC_POOL_* bits; 0: none). */
+enum { MC_POOL_EDGES = 1, MC_POOL_TILES = 2, MC_POOL_INDEX = 4, MC_POOL_PREPS = 8 };
+void mc_pool_usage(int *edges, int *tiles, int *index, int *preps);
+int mc_pool_full(void);
+/** The pools' sizes in this build (MC_EDGE_POOL, MC_TILE_POOL, MC_TILE_INDEX_POOL, MC_MAX_PREP). */
+void mc_pool_sizes(int *edges, int *tiles, int *index, int *preps);
+
+/** Whether the dress hides the eyes but their brows (sunglasses). */
+bool mc_dress_hides_eyes(const mind_cubo_dress_t *dress);
+/** Whether it wears a moustache (the mouth moves down under it). */
+bool mc_dress_has_moustache(const mind_cubo_dress_t *dress);
+
 #endif

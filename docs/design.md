@@ -55,10 +55,32 @@ with a CSS 3D transform over the GPU canvas, so it is crisp at any size and work
 shape has a face layout (scale, drop, depth) that places the plane. The C renderer draws the face itself with
 the same layout.
 
+The face accessories (the `eyes` and `face` slots) are drawn on the same plane, in front of the features:
+glasses, sunglasses and a monocle; the handlebar, walrus and pencil moustaches (`cube/accessoryFace.ts`, in C
+`mc_accface.c`). Each is a few parts, a matrix and its shapes in face units, so they ride the plane's every turn:
+
+- **They react to the face.** `faceTraits(glyph)` reads the expression: dazed eyes knock the glasses askew,
+  sleepy and low eyes let them slide down, big and happy eyes lift them, and each lens tilts under its brow;
+  a smile curls a moustache up, a frown down, an open mouth lifts and narrows it. Springs (k 240, c 17, two
+  half steps, the frame clamped to 50 ms) ease the pose there, and talking pulls the moustache down with the
+  mouth. The monocle's cord is a third spring kicked by the face's turn, drawn as seven evenly spaced dots.
+  Another eyewear or moustache starts the springs at rest; a new colour, the tint or a body accessory keeps
+  them. In the C engine's quiet mode each spring lands on its target once it is close and slow (the cord
+  sooner, once its swing is invisible), so a dressed face's frames repeat as a bare one's do.
+- **They change the face.** Sunglasses hide the eyes but their brows (the shapes tagged `brow`); a bar eye
+  loses its bar. A moustache lowers the mouth under it (to 7 face units from −4).
+- **Colour.** Each is painted in its main colour (`accessoryColours`, the slot's `--cube-acc` on the web); a
+  lens is tinted white at 13 %, its glare at 55 %, the sunglasses' shine at 34 %.
+- **The same in C.** The anim keeps the springs and fills the scene's `dress` each frame; the renderer folds
+  each part's matrix into the plane's map and draws its shapes after the features (the mouth is composited
+  first). No random numbers are drawn, and the motion parity table replays the traits, the springs and the
+  parts.
+
 ## Accessories
 
-An avatar can wear accessories: hats, glasses, moustaches and neckwear. This section is the data model; the
-parts that draw them come in later changes, and until then the catalogue only stores what is worn.
+An avatar can wear accessories: hats, glasses, moustaches and neckwear. This section is the data model. The
+face accessories are drawn (see "The face layer"); the head and neck accessories are stored and coloured,
+and drawn by a later change.
 
 - **The catalogue** is `AVATAR_ACCESSORIES` in `core/avatarAccessories.ts`: 14 ids, Spanish single nouns like
   the shapes (`copa`, `gorro`, `boina`, `corona`, `lazo`, `brote`, `gafas`, `gafasdesol`, `monoculo`,

@@ -1,3 +1,4 @@
+import type { AvatarAccessories } from '../../src/core/avatarAccessories.js';
 import { createAvatarGpu, type AvatarBackend, type AvatarGpu, type AvatarSurface } from '../../src/avatar/avatarGpu.js';
 import type { BodyFrame } from '../../src/avatar/avatarShading.js';
 import { AvatarView, type AvatarViewEnv } from '../../src/avatar/avatarView.js';
@@ -88,6 +89,7 @@ export interface SetupOptions {
   box?: number;
   /** The motion blur's shutter (ms); the library's by default. */
   shutterMs?: number;
+  accessories?: AvatarAccessories;
 }
 
 export function setup(options: SetupOptions = {}) {
@@ -112,7 +114,7 @@ export function setup(options: SetupOptions = {}) {
   const view = new AvatarView(root, {
     shape: options.shape ?? 'bola', state: options.state ?? 'idle', glyph: options.glyph ?? '•ᴗ•', size: options.size ?? 'lg',
     palette: options.palette ?? DEFAULT_PALETTE, random: seededRandom(options.seed ?? 4), env,
-    shutterMs: options.shutterMs,
+    shutterMs: options.shutterMs, accessories: options.accessories,
   });
   return { view, root, frames: counting?.frames ?? [], counting, meshes, gpu, page };
 }

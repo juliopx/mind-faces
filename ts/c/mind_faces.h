@@ -511,6 +511,141 @@
   X("pajarita", NECK, 0xd4485au, 0xd4485au) \
   X("bufanda", NECK, 0xe5604cu, 0xf6e8d3u)
 
+/* ── The face accessories (cube/accessoryFace.ts) ── */
+
+#define MF_ACCESSORY_MOUTH_Y_MOUSTACHE (7.0f) /* MOUTH_Y_MOUSTACHE: face units: the mouth under a moustache */
+#define MF_ACCESSORY_MOUSTACHE_Y (0.6f) /* MOUSTACHE_Y: face units, down */
+#define MF_ACCESSORY_MOUSTACHE_SCALE (1.2f) /* MOUSTACHE_SCALE */
+/* MOUSTACHE_PATHS.manillar: the right half, filled; mirrored for the left */
+/* X(op, p0, p1, p2, p3, p4, p5) */
+#define MF_ACCESSORY_PATH_MANILLAR(X) \
+  X(M, 0.0f, -3.6f, 0.0f, 0.0f, 0.0f, 0.0f) \
+  X(C, 3.2f, -5.0f, 7.4f, -4.6f, 10.2f, -2.9f) \
+  X(C, 11.9f, -1.9f, 13.2f, -2.4f, 13.6f, -3.8f) \
+  X(C, 13.9f, -4.9f, 13.2f, -5.7f, 12.4f, -5.6f) \
+  X(C, 12.6f, -7.3f, 14.6f, -8.0f, 15.9f, -6.8f) \
+  X(C, 17.4f, -5.3f, 16.8f, -2.3f, 14.8f, -0.4f) \
+  X(C, 12.9f, 1.4f, 10.4f, 2.0f, 7.8f, 2.4f) \
+  X(C, 4.8f, 2.9f, 2.0f, 2.6f, 0.0f, 1.6f) \
+  X(Z, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f)
+/* MOUSTACHE_PATHS.morsa: the right half, filled */
+/* X(op, p0, p1, p2, p3, p4, p5) */
+#define MF_ACCESSORY_PATH_MORSA(X) \
+  X(M, 0.0f, -4.4f, 0.0f, 0.0f, 0.0f, 0.0f) \
+  X(C, 5.0f, -5.0f, 10.6f, -4.2f, 13.6f, -1.6f) \
+  X(C, 15.4f, 0.0f, 15.6f, 2.8f, 14.3f, 4.8f) \
+  X(Q, 12.9f, 2.9f, 11.3f, 4.6f, 0.0f, 0.0f) \
+  X(Q, 9.9f, 2.5f, 8.3f, 4.2f, 0.0f, 0.0f) \
+  X(Q, 6.9f, 2.3f, 5.3f, 3.8f, 0.0f, 0.0f) \
+  X(Q, 3.7f, 1.9f, 2.1f, 3.4f, 0.0f, 0.0f) \
+  X(Q, 1.0f, 2.3f, 0.0f, 2.8f, 0.0f, 0.0f) \
+  X(Z, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f)
+/* MOUSTACHE_PATHS.bigotito: the right half, filled */
+/* X(op, p0, p1, p2, p3, p4, p5) */
+#define MF_ACCESSORY_PATH_BIGOTITO(X) \
+  X(M, 1.4f, -0.9f, 0.0f, 0.0f, 0.0f, 0.0f) \
+  X(C, 3.0f, -3.1f, 7.4f, -3.6f, 11.2f, -3.0f) \
+  X(C, 13.4f, -2.7f, 15.0f, -3.3f, 16.4f, -5.2f) \
+  X(C, 16.3f, -2.4f, 14.2f, -1.1f, 11.2f, -1.0f) \
+  X(C, 7.4f, -0.9f, 3.8f, 0.5f, 1.4f, 0.9f) \
+  X(Z, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f)
+/* LENS_SUN_PATH: about the eye: filled and rimmed in the main colour */
+/* X(op, p0, p1, p2, p3, p4, p5) */
+#define MF_ACCESSORY_PATH_LENS_SUN(X) \
+  X(M, -15.0f, -7.5f, 0.0f, 0.0f, 0.0f, 0.0f) \
+  X(L, 15.0f, -7.5f, 0.0f, 0.0f, 0.0f, 0.0f) \
+  X(Q, 16.4f, -7.5f, 15.7f, -4.4f, 0.0f, 0.0f) \
+  X(L, 13.6f, 3.6f, 0.0f, 0.0f, 0.0f, 0.0f) \
+  X(Q, 12.3f, 8.6f, 6.8f, 8.6f, 0.0f, 0.0f) \
+  X(L, -6.8f, 8.6f, 0.0f, 0.0f, 0.0f, 0.0f) \
+  X(Q, -12.3f, 8.6f, -13.6f, 3.6f, 0.0f, 0.0f) \
+  X(L, -15.7f, -4.4f, 0.0f, 0.0f, 0.0f, 0.0f) \
+  X(Q, -16.4f, -7.5f, -15.0f, -7.5f, 0.0f, 0.0f) \
+  X(Z, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f)
+/* SUN_SHINE_PATH: stroked, round caps */
+/* X(op, p0, p1, p2, p3, p4, p5) */
+#define MF_ACCESSORY_PATH_SUN_SHINE(X) \
+  X(M, 7.5f, -4.6f, 0.0f, 0.0f, 0.0f, 0.0f) \
+  X(L, 1.5f, 6.5f, 0.0f, 0.0f, 0.0f, 0.0f) \
+  X(M, 11.6f, -4.6f, 0.0f, 0.0f, 0.0f, 0.0f) \
+  X(L, 9.0f, 0.4f, 0.0f, 0.0f, 0.0f, 0.0f)
+/* GLARE_PATH: one cubic through GLARE's arc; stroked, round caps */
+/* X(op, p0, p1, p2, p3, p4, p5) */
+#define MF_ACCESSORY_PATH_GLARE(X) \
+  X(M, 2.7176f, -10.1422f, 0.0f, 0.0f, 0.0f, 0.0f) \
+  X(C, 5.1021f, -9.5033f, 7.1852f, -8.0447f, 8.6011f, -6.0226f)
+#define MF_ACCESSORY_LENS_ROUND_R (14.2f) /* LENS_ROUND_R */
+#define MF_ACCESSORY_STROKE_GAFAS_RIM (2.7f) /* ACCESSORY_STROKES.gafasRim */
+#define MF_ACCESSORY_STROKE_MONOCULO_RIM (2.6f) /* ACCESSORY_STROKES.monoculoRim */
+#define MF_ACCESSORY_STROKE_SUN_RIM (1.6f) /* ACCESSORY_STROKES.sunRim */
+#define MF_ACCESSORY_STROKE_GLARE (1.7f) /* ACCESSORY_STROKES.glare */
+#define MF_ACCESSORY_STROKE_SHINE (2.4f) /* ACCESSORY_STROKES.shine */
+#define MF_ACCESSORY_STROKE_GAFAS_FRAME (2.6f) /* ACCESSORY_STROKES.gafasFrame */
+#define MF_ACCESSORY_STROKE_SUN_FRAME (2.8f) /* ACCESSORY_STROKES.sunFrame */
+#define MF_ACCESSORY_ALPHA_LENS (0.13f) /* ACCESSORY_PAINT_ALPHA.lens: white */
+#define MF_ACCESSORY_ALPHA_GLARE (0.55f) /* ACCESSORY_PAINT_ALPHA.glare: white */
+#define MF_ACCESSORY_ALPHA_SHINE (0.34f) /* ACCESSORY_PAINT_ALPHA.shine: white */
+/* GLASSES_FRAMES: the bridge and the temples off the lenses' centres (accessoryFace.ts FrameGeometry) */
+/* X(id, x, y, rise, arch, arch_rise, x0, y0, x1, y1) */
+#define MF_ACCESSORY_FRAMES(X) \
+  X(GAFAS, 13.6f, -3.5f, 0.0f, -8.0f, 6.0f, 14.0f, -2.0f, 22.5f, -4.5f) \
+  X(GAFASDESOL, 12.0f, -6.2f, 2.5f, -7.6f, 4.0f, 15.4f, -6.0f, 23.0f, -7.5f)
+#define MF_ACCESSORY_GLASSES_LOOK (0.3f) /* GLASSES_LOOK: a share of the eye's translate */
+#define MF_ACCESSORY_CORD_RIM_DEG (52.0f) /* MONOCLE_CORD.rimDeg */
+#define MF_ACCESSORY_CORD_CTL_X (17.0f) /* MONOCLE_CORD.ctlX */
+#define MF_ACCESSORY_CORD_CTL_Y (24.0f) /* MONOCLE_CORD.ctlY */
+#define MF_ACCESSORY_CORD_CTL_SWING (3.0f) /* MONOCLE_CORD.ctlSwing */
+#define MF_ACCESSORY_CORD_END_X (13.0f) /* MONOCLE_CORD.endX */
+#define MF_ACCESSORY_CORD_END_Y (33.0f) /* MONOCLE_CORD.endY */
+#define MF_ACCESSORY_CORD_END_SWING (9.0f) /* MONOCLE_CORD.endSwing */
+#define MF_ACCESSORY_CORD_END_LIFT (2.0f) /* MONOCLE_CORD.endLift */
+#define MF_ACCESSORY_CORD_DOTS (7) /* MONOCLE_CORD.dots */
+#define MF_ACCESSORY_CORD_DOT_R (0.95f) /* MONOCLE_CORD.dotR */
+#define MF_ACCESSORY_CORD_SAMPLES (16) /* MONOCLE_CORD.samples: chords its length is measured over */
+#define MF_ACCESSORY_CORD_BEAD_R (2.1f) /* MONOCLE_CORD.beadR */
+#define MF_ACCESSORY_CORD_BEAD_DROP (1.6f) /* MONOCLE_CORD.beadDrop */
+#define MF_ACCESSORY_TRAIT_DAZED "\x78\x2b\xea\xa9\x9c\xe2\x96\xa3" /* "x+꩜▣": FACE_TRAIT_EYES.dazed: eye base characters */
+#define MF_ACCESSORY_TRAIT_SLEEPY "-u.~" /* FACE_TRAIT_EYES.sleepy */
+#define MF_ACCESSORY_TRAIT_BIG "\x4f\xe2\x97\x8b\xe2\x8a\x99\xca\x98\xe2\x97\x89\xe2\x97\x94\xe2\x9a\x86\xc2\xb0\xe2\x9c\xa6\x2a" /* "O○⊙ʘ◉◔⚆°✦*": FACE_TRAIT_EYES.big */
+#define MF_ACCESSORY_TRAIT_HAPPY "\xe1\xb5\x94\x5e\xcb\x83\xcb\x82\xe1\xb5\x95\xe2\x97\xa1\xe1\xb4\x97\xea\x88\x8d\xcb\x98\xe2\x9c\xa7\xe2\x98\x86\xe2\x99\xa1" /* "ᵔ^˃˂ᵕ◡ᴗꈍ˘✧☆♡": FACE_TRAIT_EYES.happy */
+#define MF_ACCESSORY_TRAIT_LOW "\xe0\xb2\xa0\xe3\x86\x86\xc2\xac\xe2\xa9\x8c\x54\xe3\x85\xa0\xe0\xb2\xa5" /* "ಠㆆ¬⩌Tㅠಥ": FACE_TRAIT_EYES.low */
+#define MF_ACCESSORY_TRAIT_SMILE "\xe1\xb4\x97\xe2\x80\xbf\xe1\x97\x9c\xe2\x96\xbd\xef\xbb\x8c\xe2\xa9\x8a\xe2\x82\x83" /* "ᴗ‿ᗜ▽ﻌ⩊₃": FACE_TRAIT_MOUTHS.smile: whole mouth graphemes */
+#define MF_ACCESSORY_TRAIT_FROWN "\xef\xb8\xb5\xef\xb8\xbf\xef\xb8\xb9\xef\xb9\x8f\xe1\xaf\x85\x7e" /* "︵︿︹﹏ᯅ~": FACE_TRAIT_MOUTHS.frown */
+#define MF_ACCESSORY_TRAIT_OPEN "\x6f\xe1\x97\x9d\x2e" /* "oᗝ.": FACE_TRAIT_MOUTHS.open */
+#define MF_ACCESSORY_BROW_LEFT_DOWN "\xe2\x97\xa3\x3e" /* "◣>": FACE_TRAIT_BROWS.leftDown: whole eye graphemes; a grave accent (or ò) too */
+#define MF_ACCESSORY_BROW_LEFT_UP "\xe1\x97\x92" /* "ᗒ": FACE_TRAIT_BROWS.leftUp: an acute accent (or ó) too */
+#define MF_ACCESSORY_BROW_RIGHT_DOWN "\xe2\x97\xa2\x3c" /* "◢<": FACE_TRAIT_BROWS.rightDown: an acute accent (or ó) too */
+#define MF_ACCESSORY_BROW_RIGHT_UP "\xe1\x97\x95" /* "ᗕ": FACE_TRAIT_BROWS.rightUp: a grave accent (or ò) too */
+#define MF_ACCESSORY_GLASSES_DAZED_DY (2.2f) /* GLASSES_REACTION.dazed.dy */
+#define MF_ACCESSORY_GLASSES_DAZED_ROT (0.17f) /* GLASSES_REACTION.dazed.rot: rad */
+#define MF_ACCESSORY_GLASSES_DAZED_DX (2.4f) /* GLASSES_REACTION.dazed.dx */
+#define MF_ACCESSORY_GLASSES_SLEEPY_DY (2.8f) /* GLASSES_REACTION.sleepy.dy */
+#define MF_ACCESSORY_GLASSES_BIG_DY (-2.6f) /* GLASSES_REACTION.big.dy */
+#define MF_ACCESSORY_GLASSES_BIG_S (1.06f) /* GLASSES_REACTION.big.s */
+#define MF_ACCESSORY_GLASSES_HAPPY_DY (-2.2f) /* GLASSES_REACTION.happy.dy */
+#define MF_ACCESSORY_GLASSES_LOW_DY (1.4f) /* GLASSES_REACTION.low.dy */
+#define MF_ACCESSORY_GLASSES_BROW_TILT (0.14f) /* GLASSES_REACTION.browTilt: rad */
+#define MF_ACCESSORY_MOUSTACHE_SMILE_CURL (0.2f) /* MOUSTACHE_REACTION.smileCurl: rad */
+#define MF_ACCESSORY_MOUSTACHE_FROWN_CURL (-0.22f) /* MOUSTACHE_REACTION.frownCurl */
+#define MF_ACCESSORY_MOUSTACHE_DAZED_CURL (-0.12f) /* MOUSTACHE_REACTION.dazedCurl */
+#define MF_ACCESSORY_MOUSTACHE_OPEN_LIFT (-1.2f) /* MOUSTACHE_REACTION.openLift */
+#define MF_ACCESSORY_MOUSTACHE_OPEN_WIDE (0.9f) /* MOUSTACHE_REACTION.openWide */
+#define MF_ACCESSORY_MOUSTACHE_TALK_DROP (2.4f) /* MOUSTACHE_REACTION.talkDrop */
+#define MF_ACCESSORY_MOUSTACHE_TALK_WIGGLE (0.16f) /* MOUSTACHE_REACTION.talkWiggle */
+#define MF_ACCESSORY_MOUSTACHE_TALK_NARROW (0.06f) /* MOUSTACHE_REACTION.talkNarrow */
+#define MF_ACCESSORY_SPRING_K (240.0f) /* FACE_ACCESSORY_SPRING.k */
+#define MF_ACCESSORY_SPRING_C (17.0f) /* FACE_ACCESSORY_SPRING.c */
+#define MF_ACCESSORY_CORD_SPRING_K (60.0f) /* CORD_SPRING.k */
+#define MF_ACCESSORY_CORD_SPRING_C (4.0f) /* CORD_SPRING.c */
+#define MF_ACCESSORY_SPRING_MAX_DT (50.0f) /* ACCESSORY_SPRING_MAX_DT: ms */
+#define MF_ACCESSORY_SPRING_SUBSTEPS (2) /* ACCESSORY_SPRING_SUBSTEPS */
+#define MF_ACCESSORY_CORD_KICK (18.0f) /* CORD_KICK: per design deg/ms of the face's turn (its drawn rotY over MF_HEAD_GAIN) */
+#define MF_ACCESSORY_CORD_SWING (1.2f) /* ± CORD_SWING_MAX: clamped to [-v, +v] */
+#define MF_ACCESSORY_LAND_X (0.0001f) /* ACCESSORY_LAND.x: quiet mode: a spring this close lands */
+#define MF_ACCESSORY_LAND_V (0.001f) /* ACCESSORY_LAND.v: and this slow (units/s) */
+#define MF_ACCESSORY_CORD_LAND_X (0.002f) /* CORD_LAND.x: the cord lands sooner */
+#define MF_ACCESSORY_CORD_LAND_V (0.02f) /* CORD_LAND.v */
+
 /* ── The default expressions (catalogue/expressions.ts) ── */
 
 #define MF_EXPRESSION_COUNT (79) /* DEFAULT_EXPRESSIONS.length */

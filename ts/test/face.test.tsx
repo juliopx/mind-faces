@@ -63,6 +63,18 @@ describe('Face (Mind\'s cube by default)', () => {
     expect(container.querySelectorAll('.cube-eye ellipse')).toHaveLength(2);
   });
 
+  it('wears its accessories (the face layer\'s glasses and moustache), compared by value', () => {
+    const { container, rerender } = render(<Face emotion="calma" accessories={{ eyes: { id: 'gafas' }, face: { id: 'morsa' } }} />);
+    expect(container.querySelector('.cube-acc-eyes')!.childElementCount).toBe(3);
+    expect(container.querySelector('.cube-acc-face')!.childElementCount).toBe(2);
+    const lens = container.querySelector('.cube-acc-eyes > g');
+    rerender(<Face emotion="calma" accessories={{ eyes: { id: 'gafas' }, face: { id: 'morsa' } }} />);
+    expect(container.querySelector('.cube-acc-eyes > g')).toBe(lens);
+    rerender(<Face emotion="calma" accessories={{ eyes: { id: 'monoculo' } }} />);
+    expect(container.querySelector('.cube-acc-eyes')!.childElementCount).toBe(2);
+    expect(container.querySelector('.cube-acc-face')!.childElementCount).toBe(0);
+  });
+
   it('falls back to text inside the same box for a glyph that is not 3 graphemes', () => {
     const entries: ExpressionEntry[] = [{ name: 'guiño', glyph: '(◕‿◕)', layout: 'whole' }];
     const { container } = render(<Face emotion="guiño" entries={entries} />);

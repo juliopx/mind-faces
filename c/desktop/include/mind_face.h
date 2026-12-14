@@ -134,8 +134,9 @@ int mind_face_set_avatar(mind_face *face, int shape);
 #define MIND_FACE_ACCESSORY_COUNT 14
 /** What the face wears in a slot: an accessory's index (mind_cubo_accessory_index finds it by id), or -1
  *  for none; `rgb` is its main colour 0xRRGGBB, or 0xffffffff for its own. Returns 0, and changes
- *  nothing, for a slot or an index that does not exist or belongs to another slot. Nothing is drawn yet
- *  (the catalogue only). */
+ *  nothing, for a slot or an index that does not exist or belongs to another slot. The eyes and face
+ *  slots are drawn (glasses, sunglasses, a monocle; a moustache, which lowers the mouth) and react to
+ *  the face; the head and neck slots are not drawn yet. */
 int mind_face_set_accessory(mind_face *face, int slot, int index, uint32_t rgb);
 /** Every accessory takes the body's colour instead of its own. */
 void mind_face_set_accessory_tint(mind_face *face, int on);

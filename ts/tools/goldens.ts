@@ -1,14 +1,16 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compareImages, diffImage, parseLayout, type CompareOptions } from './goldenCompare.js';
+import { compareImages, diffImage, parseLayout, type CompareOptions, type GoldenLayout } from './goldenCompare.js';
 import { decodePng, encodePng } from './png.js';
 import { PACKAGE_ROOT } from './avatarBakeOutputs.js';
 
 /*
  * The C renderer's golden images: every avatar shape in every state, at three moments, one sheet per
- * shape in c/host/goldens/ (the frames come from `cubo_host goldens`, built as `cubo_goldens`).
+ * shape in c/host/goldens/; a sheet per face accessory (acc-<id>.png: every shape at rest, mid-turn and
+ * reacting) and combos.png (the prototype's gallery). The frames come from `cubo_host goldens`, built as
+ * `cubo_goldens`; each sheet's grid is in layout.txt, or layout-<name>.txt / layout-<prefix>.txt.
  *
  *   pnpm goldens          renders the frames and compares them with the committed goldens; on a
  *                         mismatch it writes the golden, the frame and their difference side by side
@@ -45,6 +47,14 @@ mkdirSync(frames);
 execFileSync(join(HOST, 'cubo_goldens'), ['goldens', frames], { stdio: ['ignore', 'ignore', 'inherit'] });
 const layout = parseLayout(readFileSync(join(frames, 'layout.txt'), 'utf8'));
 const rendered = pngNames(frames);
+/** A sheet's grid: layout-<its name>.txt, else layout-<its name up to the first dash>.txt, else layout.txt. */
+function layoutOf(name: string): GoldenLayout {
+  const stem = name.replace(/\.png$/, '');
+  for (const file of [`layout-${stem}.txt`, `layout-${stem.split('-')[0]}.txt`]) {
+    if (existsSync(join(frames, file))) return parseLayout(readFileSync(join(frames, file), 'utf8'));
+  }
+  return layout;
+}
 
 if (update) {
   mkdirSync(GOLDENS, { recursive: true });
@@ -59,7 +69,6 @@ if (update) {
   log(`goldens: wrote ${rendered.length} sheets to ${GOLDENS} (${(total / 1024).toFixed(0)} KB); look at them before committing`);
 } else {
   const committed = (() => { try { return statSync(GOLDENS).isDirectory() ? pngNames(GOLDENS) : []; } catch { return []; } })();
-  const options: CompareOptions = { cell: layout.box, ...TOLERANCE };
   const problems: string[] = [];
   const diffs = join(work, 'diff');
   for (const name of committed.filter((golden) => !rendered.includes(golden))) problems.push(`${name}: a golden for a shape the renderer no longer draws`);
@@ -67,13 +76,15 @@ if (update) {
     if (!committed.includes(name)) { problems.push(`${name}: no golden`); continue; }
     const golden = decodePng(readFileSync(join(GOLDENS, name)));
     const actual = decodePng(readFileSync(join(frames, name)));
+    const sheet = layoutOf(name);
+    const options: CompareOptions = { cell: sheet.box, ...TOLERANCE };
     const result = compareImages(golden, actual, options);
     if (!result.sizeMatches) { problems.push(`${name}: ${actual.width} x ${actual.height}, the golden is ${golden.width} x ${golden.height}`); continue; }
     if (result.failingCells.length === 0) continue;
     mkdirSync(diffs, { recursive: true });
     const path = join(diffs, name);
     writeFileSync(path, encodePng(diffImage(golden, actual, options.channelTolerance)));
-    const cells = result.failingCells.map((cell) => `${layout.columns[cell.col] ?? cell.col} at ${layout.rows[cell.row] ?? cell.row} (${cell.pixels} px)`);
+    const cells = result.failingCells.map((cell) => `${sheet.columns[cell.col] ?? cell.col} at ${sheet.rows[cell.row] ?? cell.row} (${cell.pixels} px)`);
     problems.push(`${name}: ${cells.join(', ')}\n    diff (golden | frame | difference): ${path}`);
   }
   if (problems.length > 0) {

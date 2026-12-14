@@ -1,0 +1,63 @@
+# Add an accessory
+
+An accessory is a row of the catalogue (`AVATAR_ACCESSORIES`, `ts/src/core/avatarAccessories.ts`) in one of
+four slots, and the parts that draw it. There are two kinds: **face accessories** (the `eyes` and `face`
+slots: glasses, moustaches) are drawn on the face plane and move with it; **body accessories** (the `head`
+and `neck` slots: hats, neckwear) sit on the body.
+
+The steps are owned by [`CONTRIBUTING.md`](../../CONTRIBUTING.md), "Add an accessory". Follow them in
+order; this page adds what to check at each one and what they do not list.
+
+## Every accessory
+
+| CONTRIBUTING step | Check before going on |
+|---|---|
+| 1. Append the id to `AVATAR_ACCESSORIES` and its row to the table | Appended, never inserted: apps and devices store the index. The id is a Spanish single noun, like the rest; `pnpm vitest run test/avatarAccessories.test.ts` |
+| 2. `c/host/sync_faces.sh` | `MF_AVATAR_ACCESSORIES` has the row; raise `MIND_CUBO_ACCESSORY_COUNT` and `MIND_FACE_ACCESSORY_COUNT` (a compile-time check holds them together), and the id list in `c/desktop/include/mind_face.h` |
+| 3. The drawing, by kind | Below |
+| 4. `pnpm goldens`, then the new sheet | The old sheets match; the new one is looked at, not just written |
+| 5. `pnpm check`, `make -C c/host && c/host/cubo_host test`, `make -C c/desktop test` | All pass, the parity replay included |
+
+## A face accessory (`eyes`, `face`)
+
+Everything lives in `ts/src/cube/accessoryFace.ts` and its C port `c/src/mc_accface.c`.
+
+- **The drawing** is in face units (the face is 100 across; eyes at ±24, −12). A path goes in as an SVG
+  string of absolute `M L Q C Z` commands, which `ts/c/generate.ts` turns into an X-macro segment table
+  (`pathTable`); a number goes in as a named constant read by the generator. Add the id to
+  `FACE_ACCESSORIES`, its shapes to `faceAccessoryParts` (a part is a matrix and its shapes, painted
+  `main`, `lens`, `glare` or `shine`) and the same parts, in the same order, to `mc_accface_parts`.
+- **How it reacts.** `faceTraits` reads the glyph (dazed, sleepy, big, happy or low eyes; the brows; a
+  smiling, frowning or open mouth) and the springs of `FaceAccessoryMotion` ease the pose there. A new
+  reaction is a new constant in `GLASSES_REACTION` or `MOUSTACHE_REACTION`, ported to
+  `mc_face_traits`; the springs and the cord draw no random numbers.
+- **What it does to the face.** Sunglasses hide the eyes but the shapes tagged `brow`
+  (`cubeDrawings.ts asBrow`, `mc_glyph.c as_brow`); a moustache lowers the mouth to
+  `MOUTH_Y_MOUSTACHE`. A new effect of this kind goes into `facePlane.ts` and `mc_render.c` together.
+- **The pools.** A face accessory adds shapes, edges and tiles to the renderer's pools. Two checks draw
+  every expression in every eyewear and moustache pair: the host test at the watch's 500-px box
+  (`test_accessory_pools`: nothing runs out, a fifth of the edges and tiles to spare) and
+  `make -C c/desktop sizing` at 2048 px. `MC_MAX_PREP` counts the most shapes at once.
+- **The parity rows.** `ts/c/parity.ts` writes each accessory's part matrices at a fixed pose (`part`
+  rows) and `c/host/tests.c` replays them: a new accessory is covered once it is in `FACE_ACCESSORIES`.
+- **The golden sheets.** `c/host/main.c` (`ACC_FACE_IDS`) draws `acc-<id>.png`: every shape at rest,
+  mid-turn and reacting. Add the id there, run `pnpm goldens:update` and check in `git status` that only
+  the new sheet was added: the others must come out the same.
+
+## A body accessory (`head`, `neck`)
+
+*This section is filled in by the change that draws the body accessories.* Until then a head or neck
+accessory is stored and coloured but not drawn, on the web and in C.
+
+## When to ask the maintainer
+
+- Removing or renaming an accessory, or moving it to another slot: devices store the index and the slot.
+- An accessory that needs a new paint (another colour than `main`, `lens`, `glare`, `shine`), or one that
+  changes the face itself beyond hiding eyes or lowering the mouth.
+
+## Pitfalls
+
+- Editing `c/src/mind_faces.h` instead of regenerating it.
+- Drawing a part in TypeScript and leaving the C port for later: the parity replay fails, and it should.
+- Running `pnpm goldens:update` past a red old sheet: it rewrites them all. A red old sheet means the
+  change moved something it should not have; find out what first.
