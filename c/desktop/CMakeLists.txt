@@ -20,7 +20,7 @@ option(MIND_FACE_TESTS "Build the tests" ${MIND_FACE_TOP})
 option(MIND_FACE_INSTALL "Install the library and its CMake package (find_package(mind_faces))" ${MIND_FACE_TOP})
 
 set(MIND_CUBO_DIR ${CMAKE_CURRENT_LIST_DIR}/..)
-set(MIND_CUBO_CORE mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_accessory mc_accface mc_mesh_shapes_l4)
+set(MIND_CUBO_CORE mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_accessory mc_accface mc_mesh_shapes_l4 mc_mesh_accessories_l4)
 list(TRANSFORM MIND_CUBO_CORE PREPEND ${MIND_CUBO_DIR}/src/)
 list(TRANSFORM MIND_CUBO_CORE APPEND .c)
 
