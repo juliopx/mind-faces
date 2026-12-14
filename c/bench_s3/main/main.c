@@ -7,8 +7,9 @@
  * Then the avatar shapes (docs/design.md): each shape's state turns, talking and the
  * spin, its work memory in PSRAM (one allocation, every shape swapped into it), and the baked cube
  * against the hand-built one (the plan keeps the hand-built cube unless the baked one is within
- * 1.25x). Repeats every few seconds (read it over the serial port). The LVGL glue is referenced so
- * it links too. */
+ * 1.25x). Then dressed, the worst case: each shape talking in a top hat, a scarf, sunglasses and a
+ * moustache, a state turn every 1.5 s. Repeats every few seconds (read it over the serial port). The
+ * LVGL glue is referenced so it links too. */
 #include <stdio.h>
 #include <string.h>
 #include "esp_heap_caps.h"
@@ -40,9 +41,15 @@ static void second_core(void *arg)
     }
 }
 
-enum { IDLE, QUIET, BREATH, BREATH_PX, TALK, ROLL, WORST, SPIN, TURNS, NSCENES };
+enum { IDLE, QUIET, BREATH, BREATH_PX, TALK, ROLL, WORST, SPIN, TURNS, DRESSED, NSCENES };
 static const char *LABELS[] = {"idle (exact)", "idle (quiet)", "breath only", "breath (px)", "talking", "roll", "$_$ talking", "spinning",
-                               "state turns"};
+                               "state turns", "dressed"};
+
+static void wear(const char *id)
+{
+    const int index = mind_cubo_accessory_index(id);
+    mind_cubo_anim_set_accessory(&anim, mind_cubo_accessory_slot(index), index, MIND_CUBO_DEFAULT_COLOUR);
+}
 
 static void scene(int run)
 {
@@ -50,7 +57,8 @@ static void scene(int run)
     if (avatar >= 0) mind_cubo_set_avatar(&anim, avatar, avatar_work, avatar_n); /* again after every init */
     mind_cubo_anim_set_quiet(&anim, run == QUIET);
     for (int i = 0; i < 60; i++) mind_cubo_anim_tick(&anim, 33); /* settle: 2 s of life */
-    if (run == TALK) mind_cubo_anim_set_state(&anim, MIND_CUBO_SPEAKING);
+    if (run == DRESSED) { wear("copa"); wear("bufanda"); wear("gafasdesol"); wear("manillar"); }
+    if (run == TALK || run == DRESSED) mind_cubo_anim_set_state(&anim, MIND_CUBO_SPEAKING);
     if (run == SPIN) mind_cubo_anim_set_spin(&anim, true); /* the loader's spin: shading every frame, the face's wobble */
     if (run == ROLL) mind_cubo_anim_set_glyph(&anim, "\xE1\xB5\x94\xE1\x97\x9C\xE1\xB5\x94");
     if (run == WORST) {
@@ -58,7 +66,7 @@ static void scene(int run)
         for (int i = 0; i < 60; i++) mind_cubo_anim_tick(&anim, 33);
         mind_cubo_anim_set_state(&anim, MIND_CUBO_SPEAKING);
     }
-    if (run == TALK || run == WORST) for (int i = 0; i < 40; i++) mind_cubo_anim_tick(&anim, 33);
+    if (run == TALK || run == WORST || run == DRESSED) for (int i = 0; i < 40; i++) mind_cubo_anim_tick(&anim, 33);
 }
 
 static void step(int run, int i)
@@ -68,7 +76,8 @@ static void step(int run, int i)
         s->breath = 2.79f * __builtin_sinf((float)i * 0.13f);
         return;
     }
-    if (run == TALK || run == WORST) mind_cubo_anim_set_level(&anim, 0.5f + 0.5f * __builtin_sinf((float)i * 0.9f));
+    if (run == TALK || run == WORST || run == DRESSED) mind_cubo_anim_set_level(&anim, 0.5f + 0.5f * __builtin_sinf((float)i * 0.9f));
+    if (run == DRESSED && i % 45 == 0) mind_cubo_anim_set_state(&anim, (i / 45) % 2 ? MIND_CUBO_LISTENING : MIND_CUBO_SPEAKING);
     if (run == ROLL && i % 35 == 0) mind_cubo_anim_set_glyph(&anim, i % 70 ? "\xE2\x80\xA2\xE1\xB4\x97\xE2\x80\xA2" : "\xE1\xB5\x94\xE1\x97\x9C\xE1\xB5\x94");
     /* a state change every 1.5 s: a spinner goes once round (>= 1.5 s), the cube and cojín roll */
     if (run == TURNS && i % 45 == 0) mind_cubo_anim_set_state(&anim, (i / 45) % 2 ? MIND_CUBO_THINKING : MIND_CUBO_LISTENING);
@@ -190,6 +199,7 @@ void app_main(void)
                 bench(ext, box, where, TURNS, true);
                 bench(ext, box, where, TALK, true);
                 bench(ext, box, where, SPIN, true);
+                bench(ext, box, where, DRESSED, true);
             }
             /* the baked cube (its rounder shape, 642 vertices) against the hand-built one (152): the
              * plan swaps them only within 1.25x */

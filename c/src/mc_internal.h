@@ -3,6 +3,7 @@
 #define MC_INTERNAL_H
 
 #include "mind_cubo.h"
+#include "mc_mesh_accessories.h"
 
 #include <math.h>
 
@@ -285,6 +286,26 @@ bool mc_body_prepare(const float m[3][3], float sx, float sy, float k, float ox,
  *  task (mc_body_work_size). */
 bool mc_body_set_mesh(const mind_cubo_mesh_t *mesh, bool self_hiding, void *work, size_t work_bytes);
 size_t mc_body_work_size(const mind_cubo_mesh_t *mesh, bool self_hiding);
+/** The work memory a mesh needs to wear the body accessories too (any head and neck accessory of this
+ *  build's level of detail): mc_body_set_mesh given that much can dress it (mc_body_dress). */
+size_t mc_body_dressed_work_size(const mind_cubo_mesh_t *mesh);
+bool mc_body_can_dress(void);
+/** This build's body accessories (the level of detail of MC_AVATAR_LEVEL, mc_avatar.c), in
+ *  BODY_ACCESSORIES order. */
+const mc_acc_body_t *mc_acc_bodies(void);
+/** The body accessories of the next frame (before mc_body_prepare): `head` and `neck` (rows of
+ *  mc_acc_bodies, NULL none) on avatar `shape`, riding `frame` (the head times the dress's ride), a
+ *  roll's `track` (-1 none) and phase. A piece's edges are welded again when it changes. False: none is
+ *  drawn (no mesh, or its work memory has no room for them). */
+bool mc_body_dress(const mc_acc_body_t *head, const mc_acc_body_t *neck, int shape, const float frame[3][3], int track, float at);
+/** Whether the frame prepared last wears any. */
+bool mc_body_dressed(void);
+/** A dressed frame's row of materials, beside a row of cells from mc_body_cells_take (NULL: not
+ *  dressed, or cells of a spare task). Per pixel: bits 8-10 the material in front (0 the body; 1-3 the
+ *  head accessory's main, dark, accent; 4-6 the neck's), and with bit 14 set, the cell's cover is
+ *  shared with another surface instead of the black around: bits 11-13 its material and 0-7 its
+ *  fresnel. */
+const uint16_t *mc_body_mix(const uint16_t *cells);
 /** The tests': the band list's length, and whether every array in the work memory is aligned to its
  *  type (4 bytes for the floats and ints, 2 for the 16-bit ones). */
 int mc_body_band_cap(void);
@@ -324,8 +345,6 @@ int mc_graphemes(const char *s, mc_grapheme_t *out, int cap);
 bool mc_grapheme_has_mark(const mc_grapheme_t *g, uint32_t m);
 
 /* ── The body accessories' mounts (mc_accessory.c, cube/accessoryMount.ts) ──────────────────── */
-
-#include "mc_mesh_accessories.h"
 
 /** A mount, decoded: the point (box units), the rotation (a unit quaternion w, x, y, z) and the scale
  *  across and up. */

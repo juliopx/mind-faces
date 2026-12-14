@@ -334,8 +334,10 @@ const mind_cubo_mesh_t *mind_cubo_avatar_baked_mesh(int shape);
 /** Whether a shape hides parts of itself when it turns (cojín, nube, konpeito, tetra konpeito): it is
  *  drawn with a depth per pixel of its row, and that needs a little more work memory. */
 bool mind_cubo_avatar_self_hiding(int shape);
-/** The work memory any shape fits in (the largest mesh with its depth): allocate it once (PSRAM on the
- *  watch) and give it to every mind_cubo_set_avatar. Level 3: 134,084 bytes (the host tests hold it). */
+/** The work memory any shape fits in wearing any body accessories (the largest mesh with its depth, and
+ *  room for the largest head and neck accessories): allocate it once (PSRAM on the watch) and give it
+ *  to every mind_cubo_set_avatar. Level 3: 188,468 bytes (the host tests hold it); 134,084 still draws
+ *  every shape, without its body accessories. */
 size_t mind_cubo_avatar_work_size(void);
 /** The shape the renderer draws (mind_cubo_set_avatar's), or MIND_CUBO_AVATAR_CUSTOM after
  *  mind_cubo_set_mesh with a mesh that is not a cube. */

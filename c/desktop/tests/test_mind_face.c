@@ -502,6 +502,52 @@ static void test_face_accessories(void)
     free(bare);
 }
 
+/* The body accessories through the desktop entry points: every head and neck accessory changes a
+ * mesh body's pixels (the mesh cube's and a shape's, level 4), a head one zooming the face out; the
+ * flat cube shows none; taken off, the bare face again. */
+static mind_face *body_face(int body)
+{
+    mind_face *f = make(256, 7, body ? MIND_FACE_BODY_FLAT : MIND_FACE_BODY_MESH, 0);
+    if (f && body == 1 && !mind_face_set_avatar(f, 1)) { mind_face_destroy(f); return NULL; }
+    return f;
+}
+
+static void test_body_accessories(void)
+{
+    static const int HEAD_NECK[8] = {0, 1, 2, 3, 4, 5, 12, 13};
+    static const char *const BODY[3] = {"the mesh cube", "bola", "the flat cube"};
+    for (int body = 0; body < 3; body++) {
+        mind_face *f = body_face(body);
+        if (!f) { CHECK(0, "a face (%s)", BODY[body]); return; }
+        const size_t bytes = mind_face_row_bytes(f) * (size_t)mind_face_height(f);
+        uint8_t *bare = malloc(bytes);
+        mind_face_advance(f, 500);
+        memcpy(bare, mind_face_pixels(f), bytes);
+        mind_face_destroy(f);
+        int drawn = 0;
+        for (int i = 0; i < 8; i++) {
+            if (!(f = body_face(body))) break;
+            const int slot = i < 6 ? 0 : 3;
+            CHECK(mind_face_set_accessory(f, slot, HEAD_NECK[i], i % 2 ? 0x2266aa : 0xffffffffu), "accessory %d goes on", HEAD_NECK[i]);
+            mind_face_advance(f, 500);
+            long diff = 0;
+            for (size_t k = 0; k < bytes; k++) diff += mind_face_pixels(f)[k] != bare[k];
+            drawn += diff > 1500;
+            mind_face_destroy(f);
+        }
+        if (body < 2) CHECK(drawn == 8, "%s: every head and neck accessory drawn (%d of 8)", BODY[body], drawn);
+        else CHECK(drawn == 0, "the flat cube wears none (%d drawn)", drawn);
+        if ((f = body_face(body))) {
+            mind_face_set_accessory(f, 0, 0, 0xffffffffu);
+            mind_face_set_accessory(f, 0, -1, 0);
+            mind_face_advance(f, 500);
+            CHECK(!memcmp(bare, mind_face_pixels(f), bytes), "%s: taken off, the bare face again", BODY[body]);
+            mind_face_destroy(f);
+        }
+        free(bare);
+    }
+}
+
 /* The avatar shapes: each drawn (level 4) and set again with no stale pixels; refused where it must be;
  * back to the cube draws what a face that never left it draws. */
 static void test_avatars(void)
@@ -567,6 +613,7 @@ int main(void)
     test_dirty_rect(MIND_FACE_BODY_MESH);
     test_accessories();
     test_face_accessories();
+    test_body_accessories();
     test_avatars();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

@@ -4,7 +4,9 @@
  *   rest:      idle, breathing and blinking
  *   talking:   speaking, the mouth from a level that changes every frame
  *   mid-roll:  the cube rolling between states the whole time (the light and shade on)
- *   dressed:   talking in glasses and a moustache (gafas, manillar: the most accessory shapes)
+ *   glasses:   talking in glasses and a moustache (gafas, manillar: the most face accessory shapes)
+ *   dressed:   the worst dressed: bola (the mesh body, level 4) talking in a top hat, a scarf,
+ *              sunglasses and a moustache, a state turn every 960 ms (a mesh body only: up to 640 px)
  *   usage: bench_mind_face [frames] [size ...]
  */
 #define _POSIX_C_SOURCE 200809L /* clock_gettime */
@@ -22,21 +24,28 @@ static double now_ms(void)
     return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6;
 }
 
-enum { REST, TALKING, ROLLING, DRESSED, SCENES };
-static const char *const SCENE_NAMES[SCENES] = {"rest", "talking", "mid-roll", "dressed"};
+enum { REST, TALKING, ROLLING, GLASSES, DRESSED, SCENES };
+static const char *const SCENE_NAMES[SCENES] = {"rest", "talking", "mid-roll", "glasses", "dressed"};
+
+static void wear(mind_face *f, const char *id)
+{
+    const int index = mind_cubo_accessory_index(id);
+    mind_face_set_accessory(f, mind_cubo_accessory_slot(index), index, 0xffffffffu);
+}
 
 static double run(int size, int scene, int blur, int frames)
 {
     mind_face_config c = mind_face_default_config();
     c.size = size;
     c.motion_blur = blur;
-    const int talks = scene == TALKING || scene == DRESSED;
+    const int talks = scene == TALKING || scene == GLASSES || scene == DRESSED;
     c.state = talks ? MIND_FACE_SPEAKING : MIND_FACE_IDLE;
     mind_face *f = mind_face_create(&c);
     if (!f) return -1;
+    if (scene == GLASSES) { wear(f, "gafas"); wear(f, "manillar"); }
     if (scene == DRESSED) {
-        mind_face_set_accessory(f, MIND_CUBO_SLOT_EYES, mind_cubo_accessory_index("gafas"), 0xffffffffu);
-        mind_face_set_accessory(f, MIND_CUBO_SLOT_FACE, mind_cubo_accessory_index("manillar"), 0xffffffffu);
+        if (!mind_face_set_avatar(f, mind_cubo_avatar_index("bola"))) { mind_face_destroy(f); return -1; }
+        wear(f, "copa"); wear(f, "bufanda"); wear(f, "gafasdesol"); wear(f, "manillar");
     }
     for (int i = 0; i < 30; i++) mind_face_advance(f, 16); /* settle */
     static const mind_face_state ROLL[2] = {MIND_FACE_THINKING, MIND_FACE_LISTENING};
@@ -44,6 +53,7 @@ static double run(int size, int scene, int blur, int frames)
     for (int i = 0; i < frames; i++) {
         if (talks) mind_face_set_level(f, 0.5f + 0.5f * (float)((i * 37) % 11) / 10.0f);
         if (scene == ROLLING && i % 20 == 0) mind_face_set_state(f, ROLL[(i / 20) & 1]); /* a roll every 320 ms */
+        if (scene == DRESSED && i % 60 == 0) mind_face_set_state(f, i % 120 ? MIND_FACE_LISTENING : MIND_FACE_SPEAKING);
         const double t0 = now_ms();
         mind_face_advance(f, 16);
         total += now_ms() - t0;

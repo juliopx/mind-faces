@@ -368,6 +368,12 @@ static struct {
     mc_body_colours_t *body;   /* the body's colours (in the mesh's work memory); NULL: to build */
     float body_km;             /* what they were built for: the sheen's share, base colour and format */
     uint8_t body_base[3], body_fmt;
+    /* The body accessories (mc_body_dress): each material's colour (1-3 the head accessory's main, dark
+     * and accent, 4-6 the neck's; 0 the body's, unused) and the sheen's share of the motion (4096 the
+     * whole) their tones are worked out with, pixel by pixel (mat_tone16). */
+    bool dressed;
+    int acc_km;
+    uint8_t mat_rgb[7][3];
 } F;
 
 /* The avatar's face layout, from the cube's (all 0: the cube's face): its scale minus 1, its drop and
@@ -1407,15 +1413,46 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
     F.by1 = F.top + box_px > tg->h ? tg->h : F.top + box_px;
     if (F.bx0 >= F.bx1 || F.by0 >= F.by1) return;
 
-    const float k = (float)box_px / 100.0f;
-    F.k = k;
-    F.ox = (float)F.left + (float)box_px / 2;
-    F.oy = (float)F.top + (float)box_px / 2 + sc->breath * k;
-
     /* The cube: head x orientation. */
     float head[3][3], m[3][3];
     mc_head_matrix(sc->head[0], sc->head[1], sc->head[2], head);
     mind_cubo_mat_mul(head, sc->orient, m);
+
+    /* The body accessories, drawn with a mesh body (mc_body_dress): they ride the head times the
+     * dress's ride. A head accessory zooms the whole view out about the box's centre and lowers it
+     * (HEAD_ACCESSORY_VIEW), the breath on top, unzoomed. */
+    const float k0 = (float)box_px / 100.0f;
+    bool head_on = false;
+    {
+        const mc_acc_body_t *worn[2] = {NULL, NULL};
+        const uint8_t pick[2] = {sc->dress.head, sc->dress.neck};
+        static const int SLOT[2] = {MIND_CUBO_SLOT_HEAD, MIND_CUBO_SLOT_NECK};
+        const mc_acc_body_t *table = mc_acc_bodies();
+        for (int w = 0; w < 2; w++) {
+            const int index = (int)pick[w] - 1;
+            if (index < 0 || mind_cubo_accessory_slot(index) != SLOT[w]) continue;
+            for (int i = 0; i < MC_ACC_BODY_COUNT; i++)
+                if (table[i].accessory == index) worn[w] = &table[i];
+        }
+        float ride[3][3], hr[3][3];
+        bool zero = true;
+        for (int i = 0; i < 9; i++) zero = zero && sc->dress.ride[i / 3][i % 3] == 0;
+        if (zero || !isfinite(sc->dress.ride[0][0])) { static const float I[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}; memcpy(ride, I, sizeof ride); }
+        else memcpy(ride, sc->dress.ride, sizeof ride);
+        mind_cubo_mat_mul(head, ride, hr);
+        const int track = sc->dress.track >= 1 && sc->dress.track <= 3 ? sc->dress.track - 1 : -1;
+        F.dressed = mc_body_dress(worn[0], worn[1], mind_cubo_avatar_drawn(), hr, track, sc->dress.track_at);
+        head_on = F.dressed && worn[0];
+        if (F.dressed)
+            for (int w = 0; w < 2; w++)
+                for (int r = 0; r < 3; r++)
+                    for (int j = 0; j < 3; j++)
+                        F.mat_rgb[1 + 3 * w + r][j] = (uint8_t)to8(w ? sc->dress.neck_rgb[r][j] : sc->dress.head_rgb[r][j]);
+    }
+    const float k = head_on ? k0 * MF_ACCESSORY_VIEW_ZOOM : k0;
+    F.k = k;
+    F.ox = (float)F.left + (float)box_px / 2;
+    F.oy = (float)F.top + (float)box_px / 2 + sc->breath * k0 + (head_on ? MF_ACCESSORY_VIEW_DROP * k0 : 0);
     /* The stretch (a turn's jiggle, the spin's): the body's height x sy and its width x 1/sqrt(sy) on
      * screen, about the box's centre, as the web's CSS scale on the body; the light and shade keep the
      * rotation's normals. ms is m with its x and y rows scaled: the positions. It is applied vertically
@@ -1470,6 +1507,7 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
             F.body = body; F.body_km = km; F.body_fmt = (uint8_t)tg->format;
             memcpy(F.body_base, base, 3);
         }
+        F.acc_km = (int)(km * 4096.0f + 0.5f);
     }
     if (!F.mesh) {
     /* The hull: the inner cube's hull grown by the radius (hullPath). */
@@ -1712,6 +1750,62 @@ MC_NOINLINE static uint32_t mesh_part(const mind_cubo_target_t *tg, const uint8_
     return pack(tg, c);
 }
 
+/* A material's tone at a fresnel, 8.4 fixed point: the body's (its colours' table) or an accessory's,
+ * by the body's rule with its own colour: toward the sheen's tone by 0.04 + fresnel (at most 0.92)
+ * times the motion's share, in 4096ths. */
+static inline void mat_tone16(const uint8_t (*rgb)[3], int mat, int k, int c16[3])
+{
+    if (!mat) { for (int j = 0; j < 3; j++) c16[j] = rgb[k][j] << 4; return; }
+    int t = 164 + ((k * 4112) >> 8); /* (0.04 + k / 255) 4096 */
+    t = ((t > 3768 ? 3768 : t) * F.acc_km + 2048) >> 12;
+    for (int j = 0; j < 3; j++) {
+        const int v = F.mat_rgb[mat][j];
+        c16[j] = (v << 4) + ((((int)MC_SHEEN_TONE - v) * 16 * t + 2048) >> 12);
+    }
+}
+
+/* A dressed pixel (mc_body_mix): its front material's tone, over the surface under it or the black
+ * around by its cover. 8 bits a channel (and the alpha with MC_ALPHA). */
+static void dressed_rgb(const uint8_t (*rgb)[3], uint16_t v, uint16_t mx, int px[MC_CH])
+{
+    int a16[3], b16[3];
+    const int al = (v >> 8) & 127;
+    mat_tone16(rgb, (mx >> 8) & 7, v & 255, a16);
+#ifdef MC_ALPHA
+    px[3] = 255;
+#endif
+    if (al >= 127) { for (int j = 0; j < 3; j++) px[j] = (a16[j] + 8) >> 4; return; }
+    if (mx & 0x4000) {
+        mat_tone16(rgb, (mx >> 11) & 7, mx & 255, b16);
+        for (int j = 0; j < 3; j++) px[j] = ((a16[j] * al + b16[j] * (127 - al)) / 127 + 8) >> 4;
+        return;
+    }
+    for (int j = 0; j < 3; j++) px[j] = (((a16[j] + 8) >> 4) * al + 63) / 127;
+#ifdef MC_ALPHA
+    px[3] = (255 * al + 63) / 127;
+#endif
+}
+
+/* A dressed pixel packed; on a 16-bit target an accessory's whole pixel is dithered as the body's
+ * (its 4 x 4 tile, x and y the pixel's). */
+MC_NOINLINE static uint32_t dressed_px(const mind_cubo_target_t *tg, const uint8_t (*rgb)[3], uint16_t v, uint16_t mx, int x, int y)
+{
+    const bool rgb565 = tg->format == MIND_CUBO_RGB565 || tg->format == MIND_CUBO_RGB565_SWAPPED;
+    if (rgb565 && v >= 0xFF00 && F.acc_km > 0) {
+        static const uint8_t BAYER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+        int c16[3];
+        mat_tone16(rgb, (mx >> 8) & 7, v & 255, c16);
+        const int th = 2 * BAYER[((y & 3) << 2) | (x & 3)] + 1;
+        uint16_t o = (uint16_t)((((c16[0] * 249 + th * 1024) >> 15) << 11) | (((c16[1] * 253 + th * 512) >> 14) << 5)
+                                | ((c16[2] * 249 + th * 1024) >> 15));
+        if (tg->format == MIND_CUBO_RGB565_SWAPPED) o = (uint16_t)((o >> 8) | (o << 8));
+        return o;
+    }
+    int c[MC_CH];
+    dressed_rgb(rgb, v, mx, c);
+    return pack(tg, c);
+}
+
 /* The rows of a mesh body: each pixel's colour from the row's cells (`cov`, by column of the box:
  * its fresnel picks the tone, its cover dims it into the black around), the face in front as in
  * `render_rows`. */
@@ -1728,6 +1822,7 @@ MC_HOT MC_NOINLINE static void rows_mesh(const mind_cubo_target_t *tg, int y0, i
         int oa = 1, ob = 0, blo, bhi;
         PROF_T(tb);
         mc_body_row(ry, cov, &blo, &bhi);
+        const uint16_t *const mix = F.dressed ? mc_body_mix(cov) : NULL; /* dressed: each pixel's materials */
         PROF_ADD(4, tb);
         if (blo <= bhi) { oa = left + blo; ob = left + bhi; }
         int act[MC_MAX_PREP], nact = 0, fx0 = F.bx1, fx1 = F.bx0;
@@ -1770,7 +1865,16 @@ MC_HOT MC_NOINLINE static void rows_mesh(const mind_cubo_target_t *tg, int y0, i
                     if (b > x && b < stop) stop = b;
                 }
                 PROF_T(tr);
-                if (rgb565) {
+                if (mix) {
+                    for (int i = x; i < stop; i++) {
+                        const uint16_t v = cov[i - left], mx = mix[i - left];
+                        uint32_t o;
+                        if (mx & 0x4700) o = dressed_px(tg, rgb, v, mx, i, y);
+                        else if (rgb565) o = v >= 0xFF00 ? tile[((i & 3) << 8) | (v & 255)] : (uint16_t)mesh_part(tg, rgb, v);
+                        else o = v >= 0xFF00 ? body->px[v & 255] : mesh_part(tg, rgb, v);
+                        if (rgb565) out16[i] = (uint16_t)o; else put_run(tg, i, y, 1, o);
+                    }
+                } else if (rgb565) {
                     const uint16_t *c = cov + (x - left);
                     uint16_t *o = out16 + x;
                     for (int i = x; i < stop; i++, c++, o++) {
@@ -1787,9 +1891,9 @@ MC_HOT MC_NOINLINE static void rows_mesh(const mind_cubo_target_t *tg, int y0, i
                 PROF_ADD(3, tr);
                 continue;
             }
-            const uint16_t v = cov[x - left];
+            const uint16_t v = cov[x - left], mx = mix ? mix[x - left] : 0;
             int next = x + 1;
-            while (next <= ob && cov[next - left] == v) next++;
+            while (next <= ob && cov[next - left] == v && (!mix || mix[next - left] == mx)) next++;
             const int al = (v >> 8) & 127;
             const uint8_t *tone = rgb[v & 255];
 #ifdef MC_ALPHA
@@ -1797,7 +1901,8 @@ MC_HOT MC_NOINLINE static void rows_mesh(const mind_cubo_target_t *tg, int y0, i
 #else
             int px[MC_CH] = {tone[0], tone[1], tone[2]};
 #endif
-            if (al < 127) for (int j = 0; j < MC_CH; j++) px[j] = (px[j] * al + 63) / 127;
+            if (mx & 0x4700) dressed_rgb(rgb, v, mx, px);
+            else if (al < 127) for (int j = 0; j < MC_CH; j++) px[j] = (px[j] * al + 63) / 127;
             float u = 0;
             bool bare = true; /* nothing of the face on these pixels */
             for (int j = 0; j < nact; j++) {
@@ -1833,7 +1938,9 @@ MC_HOT MC_NOINLINE static void rows_mesh(const mind_cubo_target_t *tg, int y0, i
             }
             if (u > 0) over(px, &F.layers[LAYER_FEATURE], u);
             if (next <= x) next = x + 1;
-            if (bare && rgb565 && v >= 0xFF00) { /* the body alone: dithered like the rest of it */
+            if (bare && rgb565 && v >= 0xFF00 && (mx & 0x4700)) { /* an accessory alone: dithered too */
+                for (int i = x; i < next; i++) out16[i] = (uint16_t)dressed_px(tg, rgb, v, mx, i, y);
+            } else if (bare && rgb565 && v >= 0xFF00) { /* the body alone: dithered like the rest of it */
                 for (int i = x; i < next; i++) out16[i] = tile[((i & 3) << 8) | (v & 255)];
             } else {
                 put_run(tg, x, y, next - x, pack(tg, px));

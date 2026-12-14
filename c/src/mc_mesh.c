@@ -11,7 +11,15 @@
  * pixel per drawing task, in the work memory): the nearest triangle gives the pixel its fresnel. Its
  * outline's antialiasing goes only where the body meets the background: a silhouette edge with body
  * beyond it (a lobe in front of another) is left sharp, as is a pixel two surfaces cover
- * (body_row_deep). */
+ * (body_row_deep).
+ *
+ * The body accessories (mc_body_dress: a hat, a bow or a sprout on the head; a bow tie or a scarf at
+ * the neck) are drawn in the same pass, as more pieces of the mesh: their vertices and triangles go
+ * after the body's, each triangle with a material (0 the body; 1, 2, 3 the head accessory's main, dark
+ * and accent colours; 4, 5, 6 the neck's), and a dressed frame always keeps depth. Where two materials
+ * meet (a hat's outline over the body, the body's over a scarf, the line where a hat sinks into the
+ * head) the edge is antialiased between the two colours instead of left sharp: the rows then also say,
+ * per pixel, which material is in front and what is under it (mc_body_mix). */
 #include <math.h>
 #include <string.h>
 #include "mc_internal.h"
@@ -39,6 +47,19 @@ typedef struct {
 /* A silhouette edge: one side faces the viewer, the other does not. */
 typedef struct { uint16_t a, b; int16_t y0, y1; float iy, il2; } rim_t; /* 1 / its height, 1 / its length squared */
 
+/* A body accessory drawn as a piece of the mesh (mc_body_dress). */
+typedef struct {
+    const mc_acc_body_t *acc;
+    int shape;               /* the body its adjacency was welded on */
+    uint8_t mat;             /* its main colour's material (its dark one + 1, its accent + 2) */
+    uint16_t *adj;           /* per triangle edge, the triangle across it (0xFFFF: none), welded by position */
+    int adj_cap;             /* triangles room for */
+    float m[3][3], n[3][3], off[3]; /* this frame: box units from its own, its normals, its place */
+    int set_a, set_b;        /* the vertex sets (one built in place: blended), and how far between */
+    float set_t;
+} piece_t;
+#define MC_PIECES 2
+
 static struct {
     const mind_cubo_mesh_t *mesh;
     mc_body_colours_t *colours;
@@ -49,10 +70,18 @@ static struct {
     uint16_t *in_band;       /* the triangles of each band, one band after another */
     uint16_t *rim_in_band;   /* the silhouette edges of each band, the same way */
     uint8_t *vk, *front;     /* each vertex's fresnel; whether each triangle faces the viewer */
-    int ntri, nrim, rim_cap, band_cap;
+    int ntri, nrim, rim_cap, band_cap, rim_band_cap;
     bool bands;              /* false: the lists did not fit, every row looks at every triangle */
     bool rim_bands;          /* false: the edges' lists did not fit, every row looks at every edge */
-    bool deep;               /* the body hides parts of itself: rows with a depth (body_row_deep) */
+    bool deep;               /* this frame keeps a depth per pixel: a body that hides parts of itself, or a dressed one */
+    bool hides;              /* the body hides parts of itself (mc_body_set_mesh) */
+    bool dress_cap;          /* the work memory has room for the body accessories (mc_body_dressed_work_size) */
+    bool dressed;            /* this frame draws some (mc_body_dress) */
+    int npieces;
+    piece_t piece[MC_PIECES];
+    int nverts, ntris;       /* this frame's, the pieces' included */
+    uint8_t *mat;            /* per listed triangle (a dressed frame): its material */
+    uint8_t *rim_mat;        /* per silhouette edge: its triangle's material */
     uint8_t cells_taken[MC_BODY_TASKS];
     uint16_t band_at[BAND_AT]; /* where each band's list starts (here, not in the work memory: read every row) */
     uint16_t rim_band_at[BAND_AT];
@@ -76,6 +105,8 @@ static MC_COLD struct {
     int16_t (*box)[4];       /* per listed triangle: its x from a hair left of its leftmost corner to a
                               * hair right of its rightmost, its top and bottom corners' y (1/16 px) */
     uint8_t *inner;          /* per silhouette edge: whether the body goes on beyond it (EDGE_*) */
+    uint16_t *under;         /* dressed: MC_BODY_TASKS rows, the listed triangle under each pixel's owner */
+    uint16_t *mix;           /* dressed: MC_BODY_TASKS rows, each pixel's materials (mc_body_mix) */
     uint32_t spare_rows;     /* rows drawn without depth by a task beyond MC_BODY_TASKS (a statistic) */
 } D;
 
@@ -87,6 +118,24 @@ static inline int depth_at(int ti, int cy, int x)
     const float *tz = &D.tz[3 * ti];
     const float z = tz[0] + tz[2] * (float)(cy - t->ytop) + tz[1] * ((float)x + 0.5f - (float)t->xtop * (1.0f / 256));
     return z <= 0 ? 0 : (z >= (float)DEPTH_MAX ? DEPTH_MAX : (int)z);
+}
+
+/* The same, unrounded (a dressed frame's edges between two materials). */
+static inline float depth_f(int ti, int cy, int x)
+{
+    const tri_t *t = &B.tri[ti];
+    const float *tz = &D.tz[3 * ti];
+    return tz[0] + tz[2] * (float)(cy - t->ytop) + tz[1] * ((float)x + 0.5f - (float)t->xtop * (1.0f / 256));
+}
+
+/* A listed triangle's fresnel at the centre of pixel x of the row whose centre is cy. */
+static inline int tri_k(int ti, int cy, int x)
+{
+    const tri_t *t = &B.tri[ti];
+    const uint32_t kf = t->k0 + t->gy * (uint32_t)cy + t->dk * (uint32_t)x;
+    if (!(t->dk | t->gy)) return (int)(kf >> 12);
+    const int32_t k = (int32_t)kf;
+    return k < 0 ? 0 : (k >> 12 > 255 ? 255 : k >> 12);
 }
 
 /* A row's pixels as bits, one word per 32 columns. */
@@ -139,12 +188,96 @@ static int band_cap_of(const mind_cubo_mesh_t *mesh)
     return cap < 65535 ? cap : 65535;
 }
 
-/* What a self-hiding body adds: a depth per vertex, a plane per triangle, a row of depths per task. */
+/* What a body accessory needs at most, over those of a slot (MIND_CUBO_SLOT_HEAD or _NECK) in this
+ * build's level of detail: vertices, triangles and room in the band lists (as band_cap_of, at the
+ * largest scale any of its mounts gives it). Worked out once. */
+typedef struct { int nv, nt, band; } acc_need_t;
+static MC_COLD struct { bool ready; acc_need_t slot[2]; } NEED;
+
+static int acc_band_cap(const mc_acc_body_t *acc)
+{
+    float scale = 1;
+    for (int i = 0; acc->mounts && i < MC_AVATAR_SHAPE_COUNT; i++)
+        for (int c = 0; c < 2; c++) {
+            const float v = (float)acc->mounts[i].s[c] / (float)MC_ACC_SCALE_ONE;
+            if (v > scale) scale = v;
+        }
+    for (int i = 0; acc->tracks && i < MC_ACC_TRACK_SHAPE_COUNT * MC_ACC_TRACK_SAMPLES; i++)
+        for (int c = 0; c < 2; c++) {
+            const float v = (float)acc->tracks[i].s[c] / (float)MC_ACC_SCALE_ONE;
+            if (v > scale) scale = v;
+        }
+    const float k = (float)MC_BODY_ROWS / 100.0f * scale / (float)MC_ACC_POS_ONE;
+    const int sets = acc->mounts ? 1 : acc->nsets;
+    int cap = 0;
+    for (int t = 0; t < acc->ntris; t++) {
+        float l2 = 0;
+        for (int set = 0; set < sets; set++) {
+            const int16_t *pos = acc->pos + (size_t)set * acc->nverts * 3;
+            for (int e = 0; e < 3; e++) {
+                const int16_t *p = &pos[3 * acc->tri[3 * t + e]], *q = &pos[3 * acc->tri[3 * t + (e == 2 ? 0 : e + 1)]];
+                const float dx = (float)(p[0] - q[0]), dy = (float)(p[1] - q[1]), dz = (float)(p[2] - q[2]);
+                const float d = dx * dx + dy * dy + dz * dz;
+                if (d > l2) l2 = d;
+            }
+        }
+        const int rows = (int)(sqrtf(l2) * k + 0.125f) + 1, bands = (rows + 6) / BAND + 1;
+        cap += bands < MC_BODY_ROWS / BAND + 1 ? bands : MC_BODY_ROWS / BAND + 1;
+    }
+    return cap;
+}
+
+static const acc_need_t *acc_need(int which) /* 0 the head's, 1 the neck's */
+{
+    if (!NEED.ready) {
+        memset(NEED.slot, 0, sizeof NEED.slot);
+        const mc_acc_body_t *table = mc_acc_bodies();
+        for (int i = 0; i < MC_ACC_BODY_COUNT; i++) {
+            const mc_acc_body_t *acc = &table[i];
+            const int slot = mind_cubo_accessory_slot(acc->accessory);
+            acc_need_t *n = &NEED.slot[slot == MIND_CUBO_SLOT_NECK ? 1 : 0];
+            const int band = acc_band_cap(acc);
+            if (acc->nverts > n->nv) n->nv = acc->nverts;
+            if (acc->ntris > n->nt) n->nt = acc->ntris;
+            if (band > n->band) n->band = band;
+        }
+        NEED.ready = true;
+    }
+    return &NEED.slot[which];
+}
+
+/* The whole frame's, with room for a head and a neck accessory when `dress`. */
+static void totals(const mind_cubo_mesh_t *mesh, bool dress, int *nv, int *nt, int *rims, int *bands, int *rim_bands)
+{
+    *nv = mesh->nverts; *nt = mesh->ntris; *rims = rim_cap_of(mesh); *bands = band_cap_of(mesh);
+    *rim_bands = rim_band_cap_of(mesh);
+    if (!dress) return;
+    for (int w = 0; w < MC_PIECES; w++) {
+        const acc_need_t *n = acc_need(w);
+        *nv += n->nv; *nt += n->nt;
+        const int rc = n->nt / 2 + 16;
+        *rims += rc; *rim_bands += rc * 3; *bands += n->band;
+    }
+    if (*bands > 65535) *bands = 65535;
+}
+
+/* What a self-hiding (or dressed) frame adds: a depth per vertex, a plane per triangle, a row of
+ * depths per task; dressed, the rows of what is under each pixel and of its materials, a material per
+ * triangle and per silhouette edge, and each piece's welded edges. */
+static size_t deep_size_of(int nv, int nt, int rims, bool dress)
+{
+    size_t n = (size_t)nv * 4 + (size_t)nt * 12 + (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2
+        + (size_t)MC_BODY_TASKS * 2 * ROW_WORDS * 4 + (size_t)nt * 8 + align4((size_t)rims);
+    if (dress) {
+        n += (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 4 + align4((size_t)nt) + align4((size_t)rims);
+        for (int w = 0; w < MC_PIECES; w++) n += align4((size_t)acc_need(w)->nt * 6);
+    }
+    return n;
+}
+
 static size_t deep_size(const mind_cubo_mesh_t *mesh)
 {
-    return (size_t)mesh->nverts * 4 + (size_t)mesh->ntris * 12 + (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2
-        + (size_t)MC_BODY_TASKS * 2 * ROW_WORDS * 4
-        + (size_t)mesh->ntris * 8 + align4((size_t)rim_cap_of(mesh));
+    return deep_size_of(mesh->nverts, mesh->ntris, rim_cap_of(mesh), false);
 }
 
 size_t mind_cubo_mesh_work_size(const mind_cubo_mesh_t *mesh)
@@ -160,6 +293,16 @@ size_t mc_body_work_size(const mind_cubo_mesh_t *mesh, bool self_hiding)
     return mesh ? mind_cubo_mesh_work_size(mesh) + (self_hiding ? deep_size(mesh) : 0) : 0;
 }
 
+size_t mc_body_dressed_work_size(const mind_cubo_mesh_t *mesh)
+{
+    if (!mesh) return 0;
+    int nv, nt, rims, bands, rim_bands;
+    totals(mesh, true, &nv, &nt, &rims, &bands, &rim_bands);
+    return sizeof(mc_body_colours_t) + (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2 + (size_t)nv * 8 + (size_t)nt * sizeof(tri_t)
+        + (size_t)rims * sizeof(rim_t) + align4((size_t)bands * 2) + align4((size_t)rim_bands * 2) + align4((size_t)nv + nt)
+        + deep_size_of(nv, nt, rims, true);
+}
+
 void mind_cubo_set_mesh(const mind_cubo_mesh_t *mesh, void *work, size_t work_bytes)
 {
     mc_body_set_mesh(mesh, false, work, work_bytes);
@@ -173,37 +316,66 @@ bool mc_body_set_mesh(const mind_cubo_mesh_t *mesh, bool self_hiding, void *work
     memset(&D, 0, sizeof D);
     mind_cubo_invalidate();
     if (!mesh || !work || work_bytes < mc_body_work_size(mesh, self_hiding)) return false;
+    /* room for the body accessories too: the frame's arrays sized for the body and the largest head
+     * and neck accessories, and always the depth */
+    const bool dress = work_bytes >= mc_body_dressed_work_size(mesh);
+    int nv, nt, rims, bands, rim_bands;
+    totals(mesh, dress, &nv, &nt, &rims, &bands, &rim_bands);
     uint8_t *p = work; /* the 4-byte parts first */
     B.colours = (mc_body_colours_t *)p; p += sizeof(mc_body_colours_t);
     B.cells = (uint16_t *)p; p += (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2;
-    B.vx = (int32_t *)p; p += (size_t)mesh->nverts * 4;
-    B.vy = (int32_t *)p; p += (size_t)mesh->nverts * 4;
-    B.tri = (tri_t *)p; p += (size_t)mesh->ntris * sizeof(tri_t);
-    B.rim_cap = rim_cap_of(mesh);
+    B.vx = (int32_t *)p; p += (size_t)nv * 4;
+    B.vy = (int32_t *)p; p += (size_t)nv * 4;
+    B.tri = (tri_t *)p; p += (size_t)nt * sizeof(tri_t);
+    B.rim_cap = rims;
     B.rim = (rim_t *)p; p += (size_t)B.rim_cap * sizeof(rim_t);
-    B.band_cap = band_cap_of(mesh);
+    B.band_cap = bands;
     B.in_band = (uint16_t *)p; p += align4((size_t)B.band_cap * 2); /* an odd count keeps what follows aligned */
-    B.rim_in_band = (uint16_t *)p; p += align4((size_t)rim_band_cap_of(mesh) * 2);
-    B.vk = p; p += mesh->nverts;
-    B.front = p; p += align4((size_t)mesh->nverts + mesh->ntris) - mesh->nverts;
-    if (self_hiding) {
-        D.vz = (float *)p; p += (size_t)mesh->nverts * 4;
-        D.tz = (float *)p; p += (size_t)mesh->ntris * 12;
+    B.rim_band_cap = rim_bands;
+    B.rim_in_band = (uint16_t *)p; p += align4((size_t)rim_bands * 2);
+    B.vk = p; p += nv;
+    B.front = p; p += align4((size_t)nv + nt) - nv;
+    if (self_hiding || dress) {
+        D.vz = (float *)p; p += (size_t)nv * 4;
+        D.tz = (float *)p; p += (size_t)nt * 12;
         D.bits = (uint32_t *)p; p += (size_t)MC_BODY_TASKS * 2 * ROW_WORDS * 4;
         D.owner = (uint16_t *)p; p += (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2;
-        D.box = (int16_t(*)[4])p; p += (size_t)mesh->ntris * 8;
-        D.inner = p;
-        B.deep = true;
+        if (dress) {
+            D.under = (uint16_t *)p; p += (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2;
+            D.mix = (uint16_t *)p; p += (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2;
+        }
+        D.box = (int16_t(*)[4])p; p += (size_t)nt * 8;
+        D.inner = p; p += align4((size_t)rims);
+        if (dress) {
+            B.mat = p; p += align4((size_t)nt);
+            B.rim_mat = p; p += align4((size_t)rims);
+            for (int w = 0; w < MC_PIECES; w++) {
+                B.piece[w].adj = (uint16_t *)p;
+                B.piece[w].adj_cap = acc_need(w)->nt;
+                p += align4((size_t)acc_need(w)->nt * 6);
+            }
+        }
     }
+    B.hides = B.deep = self_hiding;
+    B.dress_cap = dress;
+    B.nverts = mesh->nverts; B.ntris = mesh->ntris;
     B.mesh = mesh;
     return true;
 }
+
+bool mc_body_can_dress(void) { return B.mesh && B.dress_cap; }
 
 mc_body_colours_t *mc_body_colours(void) { return B.mesh ? B.colours : NULL; }
 
 int mc_body_band_cap(void) { return B.mesh ? B.band_cap : 0; }
 
 uint32_t mc_body_spare_rows(void) { return D.spare_rows; }
+
+const uint16_t *mc_body_mix(const uint16_t *cells)
+{
+    if (!B.mesh || !B.dressed || !D.mix || cells < B.cells || cells >= B.cells + (size_t)MC_BODY_TASKS * MC_BODY_ROWS) return NULL;
+    return D.mix + (size_t)(cells - B.cells);
+}
 
 bool mc_body_aligned(void)
 {
@@ -272,6 +444,221 @@ static uint8_t covered_at(float x, float y)
     return 0;
 }
 
+/* ── The body accessories as pieces of the mesh ──────────────────────────────────────────────── */
+
+/* Whether two of a piece's vertices are at the same place (a seam's two copies). */
+static inline bool same_place(const int16_t *pos, int a, int b)
+{
+    return pos[3 * a] == pos[3 * b] && pos[3 * a + 1] == pos[3 * b + 1] && pos[3 * a + 2] == pos[3 * b + 2];
+}
+
+/* A piece's edges welded: the triangle across each edge, the one with the same two places the other
+ * way round (the meshes are closed, their seams' vertices doubled; the bake checks they close). Once per
+ * accessory and body, not per frame. */
+static void weld(piece_t *pc)
+{
+    const mc_acc_body_t *acc = pc->acc;
+    const int16_t *pos = acc->pos + (acc->mounts ? 0 : (size_t)pc->shape * acc->nverts * 3);
+    const int n = acc->ntris;
+    for (int i = 0; i < 3 * n; i++) pc->adj[i] = 0xFFFF;
+    for (int t = 0; t < n; t++)
+        for (int e = 0; e < 3; e++) {
+            if (pc->adj[3 * t + e] != 0xFFFF) continue;
+            const int a = acc->tri[3 * t + e], b = acc->tri[3 * t + (e == 2 ? 0 : e + 1)];
+            for (int u = t + 1; u < n && pc->adj[3 * t + e] == 0xFFFF; u++)
+                for (int f = 0; f < 3; f++) {
+                    if (pc->adj[3 * u + f] != 0xFFFF) continue;
+                    const int c = acc->tri[3 * u + f], d = acc->tri[3 * u + (f == 2 ? 0 : f + 1)];
+                    if (same_place(pos, c, b) && same_place(pos, d, a)) {
+                        pc->adj[3 * t + e] = (uint16_t)u;
+                        pc->adj[3 * u + f] = (uint16_t)t;
+                        break;
+                    }
+                }
+        }
+}
+
+bool mc_body_dress(const mc_acc_body_t *head, const mc_acc_body_t *neck, int shape, const float frame[3][3], int track, float at)
+{
+    B.dressed = false;
+    B.npieces = 0;
+    if (B.mesh) { B.nverts = B.mesh->nverts; B.ntris = B.mesh->ntris; }
+    B.deep = B.hides;
+    if (!B.mesh || !B.dress_cap || shape < 0 || shape >= MC_AVATAR_SHAPE_COUNT) return false;
+    const mc_acc_body_t *const want[MC_PIECES] = {head, neck};
+    for (int w = 0; w < MC_PIECES; w++) {
+        piece_t *pc = &B.piece[w];
+        const mc_acc_body_t *acc = want[w];
+        if (!acc || acc->ntris > pc->adj_cap || acc->nverts > acc_need(w)->nv) { pc->acc = NULL; continue; }
+        if (pc->acc != acc || pc->shape != shape) {
+            pc->acc = acc;
+            pc->shape = shape;
+            weld(pc);
+        }
+        pc->mat = (uint8_t)(1 + 3 * w);
+        mc_mount_t mount;
+        const bool mounted = mc_acc_mount_at(acc, shape, track, at, &mount);
+        mc_acc_matrices(frame, 1, mounted ? &mount : NULL, pc->m, pc->n, pc->off);
+        if (mounted) { pc->set_a = pc->set_b = 0; pc->set_t = 0; }
+        else mc_acc_sets_at(acc, shape, track, at, &pc->set_a, &pc->set_b, &pc->set_t);
+        B.nverts += acc->nverts;
+        B.ntris += acc->ntris;
+        B.npieces = w + 1;
+        B.dressed = true;
+    }
+    for (int w = B.npieces; w < MC_PIECES; w++) B.piece[w].acc = NULL;
+    if (B.dressed) B.deep = true;
+    return B.dressed;
+}
+
+bool mc_body_dressed(void) { return B.mesh && B.dressed; }
+
+/* A piece's vertices on the box, as the body's (mc_body_prepare): from its int16 positions (a set, or
+ * two blended), its octahedral normals, its matrices. */
+static void piece_vertices(const piece_t *pc, int base, float kx, float ky, float ox, float oy)
+{
+    const mc_acc_body_t *acc = pc->acc;
+    const int16_t *pa = acc->pos + (size_t)pc->set_a * acc->nverts * 3, *pb = acc->pos + (size_t)pc->set_b * acc->nverts * 3;
+    const int8_t *na = acc->nrm + (size_t)pc->set_a * acc->nverts * 2, *nb = acc->nrm + (size_t)pc->set_b * acc->nverts * 2;
+    const float t = pc->set_t, unit = 1.0f / (float)MC_ACC_POS_ONE;
+    for (int i = 0; i < acc->nverts; i++) {
+        float q[3], n[3];
+        for (int c = 0; c < 3; c++) q[c] = ((float)pa[3 * i + c] + ((float)pb[3 * i + c] - (float)pa[3 * i + c]) * t) * unit;
+        for (int set = 0; set < (t > 0 ? 2 : 1); set++) { /* octDecode, then blended */
+            const int8_t *e = set ? nb + 2 * i : na + 2 * i;
+            float x = (float)e[0] / 127.0f, y = (float)e[1] / 127.0f;
+            const float z = 1 - fabsf(x) - fabsf(y);
+            if (z < 0) {
+                const float ox_ = (1 - fabsf(y)) * (x >= 0 ? 1.0f : -1.0f), oy_ = (1 - fabsf(x)) * (y >= 0 ? 1.0f : -1.0f);
+                x = ox_; y = oy_;
+            }
+            if (!set) { n[0] = x; n[1] = y; n[2] = z; }
+            else { n[0] += (x - n[0]) * t; n[1] += (y - n[1]) * t; n[2] += (z - n[2]) * t; }
+        }
+        const float wx = pc->m[0][0] * q[0] + pc->m[0][1] * q[1] + pc->m[0][2] * q[2] + pc->off[0];
+        const float wy = pc->m[1][0] * q[0] + pc->m[1][1] * q[1] + pc->m[1][2] * q[2] + pc->off[1];
+        const float wz = pc->m[2][0] * q[0] + pc->m[2][1] * q[1] + pc->m[2][2] * q[2] + pc->off[2];
+        float tn[3];
+        for (int r = 0; r < 3; r++) tn[r] = pc->n[r][0] * n[0] + pc->n[r][1] * n[1] + pc->n[r][2] * n[2];
+        const float l2 = tn[0] * tn[0] + tn[1] * tn[1] + tn[2] * tn[2];
+        const float nz = l2 > 0 ? tn[2] * mc_rsqrt(l2) : 0;
+        const int v = base + i;
+        B.vx[v] = (int32_t)((ox + wx * kx) * 16.0f + 0.5f);
+        B.vy[v] = (int32_t)((oy - wy * ky) * 16.0f + 0.5f);
+        D.vz[v] = wz * DEPTH_Q + DEPTH_MID;
+        const float f = 1.0f - (nz < 0 ? 0 : (nz > 1 ? 1 : nz));
+        B.vk[v] = (uint8_t)(f * f * f * 255.0f + 0.5f);
+    }
+}
+
+/* One triangle (its corners' vertices a, b, c: counter-clockwise from outside), listed when it faces
+ * the viewer and holds a centre of the clip's rows. */
+static inline __attribute__((always_inline)) void list_triangle(int t, int va, int vb_, int vc_, uint8_t mat, int y0, int y1,
+                                                                 uint16_t *count, int *listed)
+{
+    const int32_t ax = B.vx[va], ay = B.vy[va], bx = B.vx[vc_], by = B.vy[vc_], cx = B.vx[vb_], cy = B.vy[vb_];
+    /* counter-clockwise from outside, on a y-down screen: negative when it faces the viewer;
+     * with two corners swapped, positive */
+    const int32_t area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+    B.front[t] = area > 0;
+    if (area <= 0) return;
+    int r0, r1;
+    /* the corners from the top down (ties: by x, so both triangles at an edge agree) */
+    int32_t px[3] = {ax, bx, cx}, py[3] = {ay, by, cy};
+    int kk[3] = {B.vk[va], B.vk[vc_], B.vk[vb_]};
+    int o0 = 0, o1 = 1, o2 = 2;
+#define BELOW(i, j) (py[i] > py[j] || (py[i] == py[j] && px[i] > px[j]))
+    if (BELOW(o0, o1)) { const int w = o0; o0 = o1; o1 = w; }
+    if (BELOW(o1, o2)) { const int w = o1; o1 = o2; o2 = w; }
+    if (BELOW(o0, o1)) { const int w = o0; o0 = o1; o1 = w; }
+#undef BELOW
+    /* a centre belongs to the rows from an edge's upper end (in) to its lower end (out) */
+    r0 = div_ceil(py[o0] - 8, 16); r1 = div_ceil(py[o2] - 8, 16) - 1;
+    if (r0 < y0) r0 = y0;
+    if (r1 > y1 - 1) r1 = y1 - 1;
+    if (r0 > r1) return;
+    if (B.dressed) B.mat[B.ntri] = mat;
+    tri_t *r = &B.tri[B.ntri++];
+    r->y0 = (int16_t)r0; r->y1 = (int16_t)r1;
+    r->ytop = (int16_t)py[o0]; r->ymid = (int16_t)py[o1];
+    r->xtop = px[o0] * 16; r->xmid = px[o1] * 16;
+    /* each edge's slope, from its two ends alone: the two triangles that share an edge find the
+     * very same crossing on every row, so one's pixels end where the other's begin */
+#define SLOPE(i, j) (py[j] == py[i] ? 0.0f : (float)(px[j] - px[i]) * 16.0f * mc_rcp((float)(py[j] - py[i])))
+    r->s_long = SLOPE(o0, o2); r->s_up = SLOPE(o0, o1); r->s_low = SLOPE(o1, o2);
+#undef SLOPE
+    r->k0 = ((uint32_t)kk[0] << 12) + 2048; r->gy = r->dk = 0;
+    if (kk[0] != kk[1] || kk[1] != kk[2]) {
+        const float ia = 4096.0f * mc_rcp((float)area);
+        const float gx = ((float)(kk[1] - kk[0]) * (float)(cy - ay) - (float)(kk[2] - kk[0]) * (float)(by - ay)) * ia;
+        const float gy = ((float)(kk[2] - kk[0]) * (float)(bx - ax) - (float)(kk[1] - kk[0]) * (float)(cx - ax)) * ia;
+        if (gx > -GX_MAX && gx < GX_MAX && gy > -GY_MAX && gy < GY_MAX) {
+            const uint32_t igx = (uint32_t)(int32_t)gx;
+            r->gy = (uint32_t)(int32_t)gy;
+            r->dk = igx * 16;
+            r->k0 += igx * (uint32_t)(8 - ax) - r->gy * (uint32_t)ay;
+        } else { /* a sliver: its mean, flat */
+            r->k0 = ((uint32_t)(kk[0] + kk[1] + kk[2]) << 12) / 3 + 2048;
+        }
+    }
+    if (B.deep) {
+        /* the depth plane, from its top corner (the anchor keeps a thin triangle's terms small): z =
+         * z_top + gx (X - x_top) + gy (Y - y_top), X and Y in 1/16 px; per pixel across, 16 gx. A
+         * sliver whose depth changes by more than the whole range per pixel takes its mean, flat. */
+        const float za = D.vz[va], zb = D.vz[vc_], zc = D.vz[vb_];
+        const float zs[3] = {za, zb, zc};
+        const float ia = mc_rcp((float)area);
+        float gx = ((zb - za) * (float)(cy - ay) - (zc - za) * (float)(by - ay)) * ia;
+        float gy = ((zc - za) * (float)(bx - ax) - (zb - za) * (float)(cx - ax)) * ia;
+        float *tz = &D.tz[3 * (B.ntri - 1)];
+        int16_t *tb = D.box[B.ntri - 1];
+        tb[0] = (int16_t)((px[0] < px[1] ? (px[0] < px[2] ? px[0] : px[2]) : (px[1] < px[2] ? px[1] : px[2])) - 1);
+        tb[1] = (int16_t)((px[0] > px[1] ? (px[0] > px[2] ? px[0] : px[2]) : (px[1] > px[2] ? px[1] : px[2])) + 1);
+        tb[2] = (int16_t)py[o0];
+        tb[3] = (int16_t)py[o2];
+        if (gx * 16 > -DEPTH_MID && gx * 16 < DEPTH_MID && gy * 16 > -DEPTH_MID && gy * 16 < DEPTH_MID) {
+            tz[0] = zs[o0]; tz[1] = gx * 16; tz[2] = gy;
+        } else {
+            tz[0] = (za + zb + zc) * (1.0f / 3); tz[1] = tz[2] = 0;
+        }
+    }
+    for (int b = r0 / BAND; b <= r1 / BAND; b++) { count[b]++; (*listed)++; }
+}
+
+/* The silhouette edges of one piece (its triangles from `t0` in the frame's, its vertices from `v0`). */
+static void list_rims(const uint16_t *tri, const uint16_t *adj, int ntris, int t0, int v0, uint8_t mat0, const mc_acc_body_t *acc,
+                      int y0, int y1)
+{
+    for (int t = 0; t < ntris; t++) {
+        if (!B.front[t0 + t]) continue;
+        for (int e = 0; e < 3 && B.nrim < B.rim_cap; e++) {
+            const uint16_t o = adj[3 * t + e];
+            if (o != 0xFFFF && B.front[t0 + o]) continue;
+            rim_t *r = &B.rim[B.nrim];
+            r->a = (uint16_t)(v0 + tri[3 * t + e]); r->b = (uint16_t)(v0 + tri[3 * t + (e == 2 ? 0 : e + 1)]);
+            const int ya = B.vy[r->a], yb = B.vy[r->b];
+            const int r0 = div_floor(ya < yb ? ya : yb, 16) - 1, r1 = div_floor(ya > yb ? ya : yb, 16) + 1;
+            if (r1 < y0 || r0 >= y1) continue;
+            r->y0 = (int16_t)r0; r->y1 = (int16_t)r1;
+            const float fx = (float)(B.vx[r->b] - B.vx[r->a]) * 0.0625f, fy = (float)(yb - ya) * 0.0625f, l2 = fx * fx + fy * fy;
+            r->iy = fy > 1e-6f || fy < -1e-6f ? mc_rcp(fy) : 0;
+            r->il2 = l2 > 1e-6f ? mc_rcp(l2) : 0;
+            /* a self-hiding body: whether the body goes on beyond this edge, from a point just out of
+             * its middle (out: where ex qy - ey qx > 0, away from its own triangle) */
+            if (B.deep) { /* 0.6 px out (past the half pixel a pixel's antialiasing reaches) of its ends
+                           * and its middle: all three on body, none, or some (a cusp's edge) */
+                const float il = l2 > 1e-6f ? EDGE_OUT * mc_rsqrt(l2) : 0, nx = -fy * il, ny = fx * il;
+                const float ax = (float)B.vx[r->a] * 0.0625f, ay = (float)ya * 0.0625f;
+                const int on = covered_at(ax + nx, ay + ny) + covered_at(ax + 0.5f * fx + nx, ay + 0.5f * fy + ny)
+                             + covered_at(ax + fx + nx, ay + fy + ny);
+                D.inner[B.nrim] = on == 0 ? EDGE_OUTLINE : on == 3 ? EDGE_INNER : EDGE_MIXED;
+            }
+            if (B.dressed) B.rim_mat[B.nrim] = acc ? (uint8_t)(mat0 + acc->parts[acc->part[tri[3 * t]]].role) : 0;
+            B.nrim++;
+        }
+    }
+}
+
 bool mc_body_prepare(const float m[3][3], float sx, float sy, float k, float ox, float oy, int box, int x0, int y0, int x1, int y1)
 {
     const float kx = k * sx, ky = k * sy;
@@ -292,6 +679,15 @@ bool mc_body_prepare(const float m[3][3], float sx, float sy, float k, float ox,
         const float f = 1.0f - (nz < 0 ? 0 : (nz > 1 ? 1 : nz));
         B.vk[i] = (uint8_t)(f * f * f * 255.0f + 0.5f);
     }
+    /* the body accessories: their vertices after the body's (mc_body_dress placed them) */
+    int vbase[MC_PIECES], tbase[MC_PIECES];
+    for (int w = 0, v = mesh->nverts, t = mesh->ntris; w < B.npieces; w++) {
+        vbase[w] = v; tbase[w] = t;
+        if (!B.piece[w].acc) continue;
+        piece_vertices(&B.piece[w], v, kx, ky, ox, oy);
+        v += B.piece[w].acc->nverts;
+        t += B.piece[w].acc->ntris;
+    }
     PROF_ADD(8, tv);
     PROF_T(tt);
     const int nbands = (box + BAND - 1) / BAND;
@@ -301,72 +697,17 @@ bool mc_body_prepare(const float m[3][3], float sx, float sy, float k, float ox,
     B.ntri = 0;
     for (int t = 0; t < mesh->ntris; t++) {
         const uint16_t *v = &mesh->tri[3 * t];
-        const int32_t ax = B.vx[v[0]], ay = B.vy[v[0]], bx = B.vx[v[2]], by = B.vy[v[2]], cx = B.vx[v[1]], cy = B.vy[v[1]];
-        /* counter-clockwise from outside, on a y-down screen: negative when it faces the viewer;
-         * with two corners swapped, positive */
-        const int32_t area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
-        B.front[t] = area > 0;
-        if (area <= 0) continue;
-        int r0, r1;
-        /* the corners from the top down (ties: by x, so both triangles at an edge agree) */
-        int32_t px[3] = {ax, bx, cx}, py[3] = {ay, by, cy};
-        int kk[3] = {B.vk[v[0]], B.vk[v[2]], B.vk[v[1]]};
-        int o0 = 0, o1 = 1, o2 = 2;
-#define BELOW(i, j) (py[i] > py[j] || (py[i] == py[j] && px[i] > px[j]))
-        if (BELOW(o0, o1)) { const int w = o0; o0 = o1; o1 = w; }
-        if (BELOW(o1, o2)) { const int w = o1; o1 = o2; o2 = w; }
-        if (BELOW(o0, o1)) { const int w = o0; o0 = o1; o1 = w; }
-#undef BELOW
-        /* a centre belongs to the rows from an edge's upper end (in) to its lower end (out) */
-        r0 = div_ceil(py[o0] - 8, 16); r1 = div_ceil(py[o2] - 8, 16) - 1;
-        if (r0 < y0) r0 = y0;
-        if (r1 > y1 - 1) r1 = y1 - 1;
-        if (r0 > r1) continue;
-        tri_t *r = &B.tri[B.ntri++];
-        r->y0 = (int16_t)r0; r->y1 = (int16_t)r1;
-        r->ytop = (int16_t)py[o0]; r->ymid = (int16_t)py[o1];
-        r->xtop = px[o0] * 16; r->xmid = px[o1] * 16;
-        /* each edge's slope, from its two ends alone: the two triangles that share an edge find the
-         * very same crossing on every row, so one's pixels end where the other's begin */
-#define SLOPE(i, j) (py[j] == py[i] ? 0.0f : (float)(px[j] - px[i]) * 16.0f * mc_rcp((float)(py[j] - py[i])))
-        r->s_long = SLOPE(o0, o2); r->s_up = SLOPE(o0, o1); r->s_low = SLOPE(o1, o2);
-#undef SLOPE
-        r->k0 = ((uint32_t)kk[0] << 12) + 2048; r->gy = r->dk = 0;
-        if (kk[0] != kk[1] || kk[1] != kk[2]) {
-            const float ia = 4096.0f * mc_rcp((float)area);
-            const float gx = ((float)(kk[1] - kk[0]) * (float)(cy - ay) - (float)(kk[2] - kk[0]) * (float)(by - ay)) * ia;
-            const float gy = ((float)(kk[2] - kk[0]) * (float)(bx - ax) - (float)(kk[1] - kk[0]) * (float)(cx - ax)) * ia;
-            if (gx > -GX_MAX && gx < GX_MAX && gy > -GY_MAX && gy < GY_MAX) {
-                const uint32_t igx = (uint32_t)(int32_t)gx;
-                r->gy = (uint32_t)(int32_t)gy;
-                r->dk = igx * 16;
-                r->k0 += igx * (uint32_t)(8 - ax) - r->gy * (uint32_t)ay;
-            } else { /* a sliver: its mean, flat */
-                r->k0 = ((uint32_t)(kk[0] + kk[1] + kk[2]) << 12) / 3 + 2048;
-            }
+        list_triangle(t, v[0], v[1], v[2], 0, y0, y1, count, &listed);
+    }
+    for (int w = 0; w < B.npieces; w++) {
+        const piece_t *pc = &B.piece[w];
+        if (!pc->acc) continue;
+        const mc_acc_body_t *acc = pc->acc;
+        for (int t = 0; t < acc->ntris; t++) {
+            const uint16_t *v = &acc->tri[3 * t];
+            list_triangle(tbase[w] + t, vbase[w] + v[0], vbase[w] + v[1], vbase[w] + v[2],
+                          (uint8_t)(pc->mat + acc->parts[acc->part[v[0]]].role), y0, y1, count, &listed);
         }
-        if (B.deep) {
-            /* the depth plane, from its top corner (the anchor keeps a thin triangle's terms small): z =
-             * z_top + gx (X - x_top) + gy (Y - y_top), X and Y in 1/16 px; per pixel across, 16 gx. A
-             * sliver whose depth changes by more than the whole range per pixel takes its mean, flat. */
-            const float za = D.vz[v[0]], zb = D.vz[v[2]], zc = D.vz[v[1]];
-            const float zs[3] = {za, zb, zc};
-            const float ia = mc_rcp((float)area);
-            float gx = ((zb - za) * (float)(cy - ay) - (zc - za) * (float)(by - ay)) * ia;
-            float gy = ((zc - za) * (float)(bx - ax) - (zb - za) * (float)(cx - ax)) * ia;
-            float *tz = &D.tz[3 * (B.ntri - 1)];
-            int16_t *tb = D.box[B.ntri - 1];
-            tb[0] = (int16_t)((px[0] < px[1] ? (px[0] < px[2] ? px[0] : px[2]) : (px[1] < px[2] ? px[1] : px[2])) - 1);
-            tb[1] = (int16_t)((px[0] > px[1] ? (px[0] > px[2] ? px[0] : px[2]) : (px[1] > px[2] ? px[1] : px[2])) + 1);
-            tb[2] = (int16_t)py[o0];
-            tb[3] = (int16_t)py[o2];
-            if (gx * 16 > -DEPTH_MID && gx * 16 < DEPTH_MID && gy * 16 > -DEPTH_MID && gy * 16 < DEPTH_MID) {
-                tz[0] = zs[o0]; tz[1] = gx * 16; tz[2] = gy;
-            } else {
-                tz[0] = (za + zb + zc) * (1.0f / 3); tz[1] = tz[2] = 0;
-            }
-        }
-        for (int b = r0 / BAND; b <= r1 / BAND; b++) { count[b]++; listed++; }
     }
     /* the triangles of each band */
     B.bands = listed <= B.band_cap;
@@ -381,33 +722,9 @@ bool mc_body_prepare(const float m[3][3], float sx, float sy, float k, float ox,
     PROF_T(ts);
     /* the silhouette */
     B.nrim = 0;
-    for (int t = 0; t < mesh->ntris; t++) {
-        if (!B.front[t]) continue;
-        for (int e = 0; e < 3 && B.nrim < B.rim_cap; e++) {
-            const uint16_t o = mesh->adj[3 * t + e];
-            if (o != 0xFFFF && B.front[o]) continue;
-            rim_t *r = &B.rim[B.nrim];
-            r->a = mesh->tri[3 * t + e]; r->b = mesh->tri[3 * t + (e == 2 ? 0 : e + 1)];
-            const int ya = B.vy[r->a], yb = B.vy[r->b];
-            const int r0 = div_floor(ya < yb ? ya : yb, 16) - 1, r1 = div_floor(ya > yb ? ya : yb, 16) + 1;
-            if (r1 < y0 || r0 >= y1) continue;
-            r->y0 = (int16_t)r0; r->y1 = (int16_t)r1;
-            const float fx = (float)(B.vx[r->b] - B.vx[r->a]) * 0.0625f, fy = (float)(yb - ya) * 0.0625f, l2 = fx * fx + fy * fy;
-            r->iy = fy > 1e-6f || fy < -1e-6f ? mc_rcp(fy) : 0;
-            r->il2 = l2 > 1e-6f ? mc_rcp(l2) : 0;
-            /* a self-hiding body: whether the body goes on beyond this edge, from a point just out of
-             * its middle (out: where ex qy - ey qx > 0, away from its own triangle) */
-            if (B.deep) { /* 0.6 px out (past the half pixel a pixel's antialiasing reaches) of its ends
-                           * and its middle: all three on body, none, or some (a cusp's edge) */
-                const float il = l2 > 1e-6f ? EDGE_OUT * mc_rsqrt(l2) : 0, nx = -fy * il, ny = fx * il;
-                const float ax = (float)B.vx[r->a] * 0.0625f, ay = (float)ya * 0.0625f;
-                const int on = covered_at(ax + nx, ay + ny) + covered_at(ax + 0.5f * fx + nx, ay + 0.5f * fy + ny)
-                             + covered_at(ax + fx + nx, ay + fy + ny);
-                D.inner[B.nrim] = on == 0 ? EDGE_OUTLINE : on == 3 ? EDGE_INNER : EDGE_MIXED;
-            }
-            B.nrim++;
-        }
-    }
+    list_rims(mesh->tri, mesh->adj, mesh->ntris, 0, 0, 0, NULL, y0, y1);
+    for (int w = 0; w < B.npieces; w++)
+        if (B.piece[w].acc) list_rims(B.piece[w].acc->tri, B.piece[w].adj, B.piece[w].acc->ntris, tbase[w], vbase[w], B.piece[w].mat, B.piece[w].acc, y0, y1);
     /* the edges of each band (their rows clipped to the box's) */
     memset(count, 0, sizeof count);
     listed = 0;
@@ -415,7 +732,7 @@ bool mc_body_prepare(const float m[3][3], float sx, float sy, float k, float ox,
         const int r0 = B.rim[i].y0 < y0 ? y0 : B.rim[i].y0, r1 = B.rim[i].y1 > y1 - 1 ? y1 - 1 : B.rim[i].y1;
         for (int b = r0 / BAND; b <= r1 / BAND; b++) { count[b]++; listed++; }
     }
-    B.rim_bands = listed <= rim_band_cap_of(mesh);
+    B.rim_bands = listed <= B.rim_band_cap;
     if (B.rim_bands) {
         int at = 0;
         for (int b = 0; b <= nbands; b++) { B.rim_band_at[b] = (uint16_t)at; at += b < nbands ? count[b] : 0; }
@@ -464,6 +781,65 @@ static inline __attribute__((always_inline)) void tri_cells(const tri_t *t, int 
     }
 }
 
+/* Dressed: where a surface of one material lies over one of another (a hat sunk into the head, a scarf
+ * behind the body), the line where they cross is antialiased: the front one covers the pixel by 1/2
+ * plus its distance (px) to that line, the depths' difference over its gradient, and the rest shows the
+ * one under it (mc_body_mix). Out of the hot code: only a dressed row's pixels two surfaces cover. */
+__attribute__((noinline)) static void dressed_crossings(int cy, int lo, int hi, uint16_t *cov, const uint16_t *owner,
+                                                        const uint16_t *under, const uint32_t *twice, uint16_t *mix)
+{
+    for (int w = lo >> 5; w <= hi >> 5; w++)
+        for (uint32_t bits = twice[w]; bits; bits &= bits - 1) {
+            const int x = (w << 5) + __builtin_ctz(bits);
+            if (x < lo || x > hi) continue;
+            const int o = owner[x], u = under[x], mo = B.mat[o], mu = B.mat[u];
+            if (mo == mu) continue;
+            const float dz = depth_f(o, cy, x) - depth_f(u, cy, x);
+            const float gx = D.tz[3 * o + 1] - D.tz[3 * u + 1], gy = (D.tz[3 * o + 2] - D.tz[3 * u + 2]) * 16;
+            const float g2 = gx * gx + gy * gy;
+            if (!(g2 > 0) || dz * dz >= 0.25f * g2) continue;
+            const int al = (int)((0.5f + dz * mc_rsqrt(g2)) * 127.0f + 0.5f);
+            const int v = cov[x];
+            if (al >= ((v >> 8) & 127)) continue;
+            cov[x] = (uint16_t)(0x8000 | (al << 8) | (v & 255));
+            mix[x] = (uint16_t)(0x4000 | (mu << 11) | (mo << 8) | tri_k(u, cy, x));
+        }
+}
+
+/* Dressed: a silhouette edge (of material `me`, its ends a and b, `s` along it) at a covered pixel
+ * `d2` (its distance squared) from it. On the edge's own side, over a surface of another material under
+ * it, the pixel is shared with that one; beyond the edge, over a surface of another material farther
+ * than the edge, the edge's surface covers its share of it. Returns false where neither applies (two
+ * surfaces of one material, or an edge hidden behind its own: the rules of mc_body_row). */
+__attribute__((noinline)) static bool dressed_edge(const rim_t *r, int me, int ka, int kb, float s, float d2, float cr, float il2,
+                                                   int cy, int px, uint16_t *cov, const uint16_t *owner, const uint16_t *under,
+                                                   const uint32_t *twice, uint16_t *mix)
+{
+    const int v = cov[px], old = (v >> 8) & 127;
+    const bool beyond = cr > 0 && cr * cr * il2 > 1.0f / 1024;
+    const int o = owner[px], mo = B.mat[o];
+    /* the edge's depth here, against the surface the pixel shows: an edge hidden behind a surface of
+     * its own material (a brim's back behind the crown) is no edge between two */
+    const float ze = D.vz[r->a] + s * (D.vz[r->b] - D.vz[r->a]), zo = depth_f(o, cy, px);
+    const float slack = fabsf(D.tz[3 * o + 1]) + 16 * fabsf(D.tz[3 * o + 2]) + 8;
+    if (!beyond && mo == me && ze >= zo - slack && ((twice[px >> 5] >> (px & 31)) & 1) && B.mat[under[px]] != me) {
+        const int al = (int)((0.5f + mc_sqrt(d2)) * 127.0f + 0.5f);
+        if (al < old) {
+            cov[px] = (uint16_t)(0x8000 | (al << 8) | (v & 255));
+            mix[px] = (uint16_t)(0x4000 | (B.mat[under[px]] << 11) | (me << 8) | tri_k(under[px], cy, px));
+        }
+        return true;
+    }
+    if (!beyond || mo == me) return false;
+    if (ze <= zo) return true; /* the edge is behind what the pixel shows */
+    const int al = (int)((0.5f - mc_sqrt(d2)) * 127.0f + 0.5f), mx = mix[px];
+    /* already shared with an edge: the larger share of that edge's surface stays */
+    if (al <= 0 || ((mx & 0x4000) && 127 - old >= al)) return true;
+    cov[px] = (uint16_t)(0x8000 | ((127 - al) << 8) | (v & 255));
+    mix[px] = (uint16_t)(0x4000 | (me << 11) | (mo << 8) | (int)((float)ka + s * (float)(kb - ka) + 0.5f));
+    return true;
+}
+
 /* One row of the body: the cells of the pixels whose centres a triangle holds (an edge shared by
  * two triangles gives its pixels to one of them, so the surface has no gaps and no pixel twice),
  * each with its fresnel; then the pixels within half a pixel of the silhouette get the share of
@@ -495,6 +871,9 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
     }
     const size_t task = deep ? (size_t)(cov - B.cells) / MC_BODY_ROWS : 0;
     uint16_t *const owner = deep ? D.owner + task * MC_BODY_ROWS : NULL;
+    /* dressed: what is under each pixel's owner, and the materials (mc_body_mix) */
+    const bool dressed = deep && B.dressed;
+    uint16_t *const under = dressed ? D.under + task * MC_BODY_ROWS : NULL, *const mix = dressed ? D.mix + task * MC_BODY_ROWS : NULL;
     uint32_t *const seen = deep ? D.bits + task * 2 * ROW_WORDS : NULL, *const twice = deep ? seen + ROW_WORDS : NULL;
     const int c0 = B.clip[0], c1 = B.clip[2];
     int lo = c1, hi = c0 - 1;
@@ -503,6 +882,7 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
         const size_t words = (size_t)(((c1 - 1) >> 5) - (c0 >> 5) + 1) * 4;
         memset(seen + (c0 >> 5), 0, words);
         memset(twice + (c0 >> 5), 0, words);
+        if (dressed) memset(mix + c0, 0, (size_t)(c1 - c0) * 2);
     }
     const int cy = py * 16 + 8;
     const int i0 = B.bands ? B.band_at[py / BAND] : 0, i1 = B.bands ? B.band_at[py / BAND + 1] : B.ntri;
@@ -518,6 +898,10 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
             if (deep) {
                 for (int x = a; x <= b; x++) owner[x] = (uint16_t)ti;
                 bits_set(seen, a, b);
+                if (dressed) {
+                    const uint16_t m = (uint16_t)(B.mat[ti] << 8);
+                    for (int x = a; x <= b; x++) mix[x] = m;
+                }
             }
             continue;
         }
@@ -529,16 +913,24 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
             const uint16_t v = (uint16_t)(0xFF00 | (!(dk | t->gy) ? (int)(kf >> 12) : (k < 0 ? 0 : (k >> 12 > 255 ? 255 : k >> 12))));
             const uint32_t bit = 1u << (x & 31);
             if (seen[x >> 5] & bit) {
+                const bool third = (twice[x >> 5] & bit) != 0;
                 twice[x >> 5] |= bit;
-                if (depth_at(ti, cy, x) <= depth_at(owner[x], cy, x)) continue;
+                if (depth_at(ti, cy, x) <= depth_at(owner[x], cy, x)) {
+                    /* behind: dressed, it may be the surface under the owner */
+                    if (dressed && (!third || depth_at(ti, cy, x) > depth_at(under[x], cy, x))) under[x] = (uint16_t)ti;
+                    continue;
+                }
+                if (dressed) under[x] = owner[x];
             } else {
                 seen[x >> 5] |= bit;
             }
             cov[x] = v;
             owner[x] = (uint16_t)ti;
+            if (dressed) mix[x] = (uint16_t)(B.mat[ti] << 8);
         }
     }
     PROF_T(tr);
+    if (dressed && lo <= hi) dressed_crossings(cy, lo, hi, cov, owner, under, twice, mix);
     const int j0 = B.rim_bands ? B.rim_band_at[py / BAND] : 0, j1 = B.rim_bands ? B.rim_band_at[py / BAND + 1] : B.nrim;
     for (int j = j0; j < j1; j++) {
         const int i = B.rim_bands ? B.rim_in_band[j] : j;
@@ -566,6 +958,7 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
         const int ka = B.vk[r->a], kb = B.vk[r->b];
         const float qy = (float)py + 0.5f - ay;
         const uint8_t inner = deep ? D.inner[i] : EDGE_OUTLINE;
+        const int me = dressed ? B.rim_mat[i] : 0;
         for (int px = p0; px <= p1; px++) {
             const float qx = (float)px + 0.5f - ax;
             float s = (qx * ex + qy * ey) * il2;
@@ -573,6 +966,8 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
             const float rx = qx - s * ex, ry = qy - s * ey, d2 = rx * rx + ry * ry;
             if (d2 >= 0.25f) continue;
             const int v = cov[px], old = (v >> 8) & 127;
+            if (dressed && (v & 0x8000)
+                && dressed_edge(r, me, ka, kb, s, d2, ex * qy - ey * qx, il2, cy, px, cov, owner, under, twice, mix)) continue;
             if (v & 0x8000) {
                 if (deep) {
                     /* the edge's own triangle lies where ex qy - ey qx < 0 (it faces the viewer:
@@ -592,6 +987,7 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
                 const int al = (int)((0.5f - mc_sqrt(d2)) * 127.0f + 0.5f);
                 if (al <= old) continue;
                 cov[px] = (uint16_t)((al << 8) | (int)((float)ka + s * (float)(kb - ka) + 0.5f));
+                if (dressed) mix[px] = (uint16_t)(me << 8);
                 if (px < lo) lo = px;
                 if (px > hi) hi = px;
             }

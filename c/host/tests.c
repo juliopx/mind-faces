@@ -2124,44 +2124,180 @@ static void parity_mounts(FILE *f, char *line, size_t cap)
  * the anim fills the scene's dress from what it wears, its springs at rest when it is put on. */
 /* The watch's pools (the default sizes) at its 500-px box hold every expression in every eyewear and
  * moustache pair, head turned and eyes aside: no shape dropped or drawn unbinned, and a fifth of the
- * edges and the tiles to spare (the tile index has 18%: a full index only draws a shape unbinned). */
+ * edges and the tiles to spare (the tile index has 18%: a full index only draws a shape unbinned). Then
+ * the same dressed: the cube's mesh wearing each head and neck accessory too (the view zoomed out), its
+ * band lists never overflowing. */
 static void test_accessory_pools(void)
 {
     enum { BOX = 500 };
     static uint8_t buf[BOX * BOX * 3];
     mind_cubo_target_t t = {buf, BOX, BOX, BOX, MIND_CUBO_RGB888};
     static const char *const EYES[] = {"gafas", "gafasdesol", "monoculo"}, *const FACE[] = {"manillar", "morsa", "bigotito"};
+    static const char *const HEAD[] = {"copa", "gorro", "boina", "corona", "lazo", "brote"}, *const NECK[] = {"pajarita", "bufanda"};
     static mind_cubo_glyph_t g;
-    int most[4] = {0, 0, 0, 0}, full = 0, frames = 0;
-    for (size_t i = 0; i < sizeof ALL / sizeof ALL[0]; i++) {
-        if (!mind_cubo_glyph_set(&g, ALL[i])) continue;
-        for (int pair = 0; pair < 9; pair++) {
-            mind_cubo_scene_t s;
-            mind_cubo_scene_rest(&s, MIND_CUBO_IDLE);
-            const int v = (int)(i + (size_t)pair) % 6;
-            const mind_cubo_pose_t p = {(float)v * 3 - 6, (float)v * 4 - 9, 0, 1, v & 1 ? 1.0f : -1.0f, 0.5f,
-                                        (float)(v % 3) * 0.45f, (float)v / 5 * 2 - 1, 1};
-            mind_cubo_scene_pose(&s, &p);
-            s.dress.eyes = (uint8_t)(mind_cubo_accessory_index(EYES[pair % 3]) + 1);
-            s.dress.face = (uint8_t)(mind_cubo_accessory_index(FACE[pair / 3]) + 1);
-            s.dress.glasses[1] = 1; s.dress.moustache[2] = 1;
-            mind_cubo_invalidate();
-            mind_cubo_render(&s, &g, &t, BOX, BOX / 2, BOX / 2);
-            int now[4];
-            mc_pool_usage(&now[0], &now[1], &now[2], &now[3]);
-            full |= mc_pool_full();
-            for (int k = 0; k < 4; k++) if (now[k] > most[k]) most[k] = now[k];
-            frames++;
+    const bool was_on = mc_body_colours() != NULL;
+    const size_t need = mind_cubo_avatar_work_size();
+    void *work = mesh_alloc(need);
+    for (int dressed = 0; dressed < 2; dressed++) {
+        int most[4] = {0, 0, 0, 0}, full = 0, frames = 0, unbanded = 0, undressed = 0;
+        if (dressed) mind_cubo_set_avatar(NULL, 0, work, need);
+        for (size_t i = 0; i < sizeof ALL / sizeof ALL[0]; i++) {
+            if (!mind_cubo_glyph_set(&g, ALL[i])) continue;
+            for (int pair = 0; pair < 9; pair++) {
+                mind_cubo_scene_t s;
+                mind_cubo_scene_rest(&s, MIND_CUBO_IDLE);
+                const int v = (int)(i + (size_t)pair) % 6;
+                const mind_cubo_pose_t p = {(float)v * 3 - 6, (float)v * 4 - 9, 0, 1, v & 1 ? 1.0f : -1.0f, 0.5f,
+                                            (float)(v % 3) * 0.45f, (float)v / 5 * 2 - 1, 1};
+                mind_cubo_scene_pose(&s, &p);
+                s.dress.eyes = (uint8_t)(mind_cubo_accessory_index(EYES[pair % 3]) + 1);
+                s.dress.face = (uint8_t)(mind_cubo_accessory_index(FACE[pair / 3]) + 1);
+                s.dress.glasses[1] = 1; s.dress.moustache[2] = 1;
+                if (dressed) {
+                    s.dress.head = (uint8_t)(mind_cubo_accessory_index(HEAD[(i + (size_t)pair) % 6]) + 1);
+                    s.dress.neck = (uint8_t)(mind_cubo_accessory_index(NECK[(i + (size_t)pair / 2) % 2]) + 1);
+                    for (int r = 0; r < 3; r++)
+                        for (int c = 0; c < 3; c++) { s.dress.head_rgb[r][c] = 60.0f + 60 * r; s.dress.neck_rgb[r][c] = 200.0f - 50 * r; }
+                    s.motion = (float)v / 5; /* some sheen */
+                }
+                mind_cubo_invalidate();
+                mind_cubo_render(&s, &g, &t, BOX, BOX / 2, BOX / 2);
+                int now[4];
+                mc_pool_usage(&now[0], &now[1], &now[2], &now[3]);
+                full |= mc_pool_full();
+                if (dressed) { unbanded += !mc_body_banded(); undressed += !mc_body_dressed(); }
+                for (int k = 0; k < 4; k++) if (now[k] > most[k]) most[k] = now[k];
+                frames++;
+            }
+        }
+        printf("   accessory pools at %d px%s: edges %d, tiles %d, tile index %d, shapes %d (%d frames)\n", BOX,
+               dressed ? ", dressed" : "", most[0], most[1], most[2], most[3], frames);
+        CHECK(frames > 600 && full == 0, "%s, no pool runs out at the watch's box (full 0x%x)", dressed ? "body accessories too" : "the face accessories on", full);
+        CHECK(unbanded == 0 && undressed == 0, "wearing the body accessories, the mesh draws them with its band lists (%d unbanded, %d undressed)",
+              unbanded, undressed);
+        int size[4];
+        mc_pool_sizes(&size[0], &size[1], &size[2], &size[3]);
+        CHECK(most[0] * 5 <= size[0] * 4 && most[1] * 5 <= size[1] * 4 && most[2] < size[2] && most[3] <= size[3],
+              "a fifth of the edges and the tiles to spare: edges %d of %d, tiles %d of %d, index %d of %d, shapes %d of %d", most[0], size[0],
+              most[1], size[1], most[2], size[2], most[3], size[3]);
+    }
+    if (was_on) {
+        size_t n = mind_cubo_mesh_work_size(mind_cubo_mesh_cube());
+        mind_cubo_set_mesh(mind_cubo_mesh_cube(), malloc(n), n);
+    } else {
+        mind_cubo_set_mesh(NULL, NULL, 0);
+    }
+    free(work);
+}
+
+/* The body accessories drawn with the mesh (mc_mesh.c, mc_body_dress): every one on every shape is
+ * drawn (its colours on screen, the band lists fitting); an undressed frame is the same with the larger
+ * work memory as without; with too little for them the dress is not drawn, nor the view zoomed; a head
+ * accessory zooms the view to MF_ACCESSORY_VIEW_ZOOM and lowers it by MF_ACCESSORY_VIEW_DROP; and where
+ * a hat meets the body the pixels are shared between the two colours. */
+static void test_body_accessories(void)
+{
+    const bool was_on = mc_body_colours() != NULL;
+    const size_t need = mind_cubo_avatar_work_size();
+    void *work = mesh_alloc(need);
+    uint8_t *a = mesh_alloc(MB_PX * 3), *b = mesh_alloc(MB_PX * 3);
+    mind_cubo_glyph_t gl;
+    mind_cubo_glyph_set(&gl, MESH_GLYPH);
+    static const float RGB[3][3] = {{230, 40, 40}, {40, 40, 230}, {40, 230, 40}}; /* main, dark, accent: far from the body's */
+    int missing = 0, unbanded = 0, unaligned = 0, differs = 0, dressed_small = 0, total = 0, least = 1 << 30;
+    for (int s = 0; s < MIND_CUBO_AVATAR_COUNT; s++) {
+        const mind_cubo_mesh_t *mesh = mind_cubo_avatar_mesh(s);
+        mind_cubo_scene_t sc;
+        mind_cubo_scene_rest(&sc, MIND_CUBO_IDLE);
+        mc_avatar_rest(s, sc.orient);
+        memcpy(sc.colour, MESH_BASE, sizeof sc.colour);
+        mind_cubo_scene_t turned = sc;
+        float r[3][3];
+        static const float AXIS[3] = {0.3f, 0.9f, 0.3f};
+        mind_cubo_rot_axis(AXIS, 0.7f, r);
+        mind_cubo_mat_mul(r, sc.orient, turned.orient);
+        turned.motion = 0.6f;
+        /* undressed: the same frame with the room for the accessories as without */
+        for (int pose = 0; pose < 2; pose++) {
+            const mind_cubo_scene_t *x = pose ? &turned : &sc;
+            CHECK(mind_cubo_set_avatar(NULL, s, work, need), "shape %d set", s);
+            mesh_render(x, &gl, a, MIND_CUBO_RGB888);
+            CHECK(mind_cubo_set_avatar(NULL, s, work, mc_body_work_size(mesh, mind_cubo_avatar_self_hiding(s))), "shape %d, less memory", s);
+            mesh_render(x, &gl, b, MIND_CUBO_RGB888);
+            differs += memcmp(a, b, MB_PX * 3) != 0;
+        }
+        /* every accessory, on that shape */
+        for (int i = 0; i < MC_ACC_BODY_COUNT; i++) {
+            const int index = mc_acc_bodies()[i].accessory, slot = mind_cubo_accessory_slot(index);
+            mind_cubo_scene_t d = i % 2 ? turned : sc;
+            if (slot == MIND_CUBO_SLOT_HEAD) { d.dress.head = (uint8_t)(index + 1); memcpy(d.dress.head_rgb, RGB, sizeof RGB); }
+            else { d.dress.neck = (uint8_t)(index + 1); memcpy(d.dress.neck_rgb, RGB, sizeof RGB); }
+            CHECK(mind_cubo_set_avatar(NULL, s, work, need), "shape %d set", s);
+            mesh_render(&d, &gl, a, MIND_CUBO_RGB888);
+            unbanded += !mc_body_banded() || !mc_body_dressed();
+            unaligned += !mc_body_aligned();
+            int n = 0;
+            for (size_t p = 0; p < MB_PX; p++) {
+                const uint8_t *c = a + 3 * p;
+                for (int k = 0; k < 3; k++)
+                    if (abs(c[0] - (int)RGB[k][0]) + abs(c[1] - (int)RGB[k][1]) + abs(c[2] - (int)RGB[k][2]) < 60) { n++; break; }
+            }
+            if (n < least) least = n;
+            missing += n < 40;
+            if (n < 40) printf("   %s on %s: %d px of its colours\n", mind_cubo_accessory_name(index), mind_cubo_avatar_name(s), n);
+            /* too little memory for them: undressed, not zoomed */
+            CHECK(mind_cubo_set_avatar(NULL, s, work, mc_body_work_size(mesh, mind_cubo_avatar_self_hiding(s))), "shape %d, less memory", s);
+            mesh_render(&d, &gl, b, MIND_CUBO_RGB888);
+            mind_cubo_scene_t plain = d;
+            memset(&plain.dress, 0, sizeof plain.dress);
+            mesh_render(&plain, &gl, a, MIND_CUBO_RGB888);
+            dressed_small += memcmp(a, b, MB_PX * 3) != 0 || mc_body_dressed();
+            total++;
         }
     }
-    printf("   accessory pools at %d px: edges %d, tiles %d, tile index %d, shapes %d (%d frames)\n", BOX, most[0], most[1],
-           most[2], most[3], frames);
-    CHECK(frames > 600 && full == 0, "dressed, no pool runs out at the watch's box (full 0x%x)", full);
-    int size[4];
-    mc_pool_sizes(&size[0], &size[1], &size[2], &size[3]);
-    CHECK(most[0] * 5 <= size[0] * 4 && most[1] * 5 <= size[1] * 4 && most[2] < size[2] && most[3] <= size[3],
-          "a fifth of the edges and the tiles to spare: edges %d of %d, tiles %d of %d, index %d of %d, shapes %d of %d", most[0], size[0],
-          most[1], size[1], most[2], size[2], most[3], size[3]);
+    CHECK(missing == 0 && unbanded == 0 && unaligned == 0, "each body accessory drawn on each shape (%d of %d missing, the fewest %d px; %d unbanded, %d unaligned)",
+          missing, total, least, unbanded, unaligned);
+    CHECK(differs == 0, "an undressed frame does not change with the room for the accessories (%d differ)", differs);
+    CHECK(dressed_small == 0, "without the room for them, the body accessories are not drawn nor the view zoomed (%d drawn)", dressed_small);
+
+    /* the zoom: the cube's lowest pixel at rest, bare and with a hat (its bottom corner: c + h, and
+     * c + drop + zoom h) */
+    {
+        mind_cubo_scene_t sc;
+        mind_cubo_scene_rest(&sc, MIND_CUBO_IDLE);
+        memcpy(sc.colour, MESH_BASE, sizeof sc.colour);
+        mind_cubo_set_avatar(NULL, 0, work, need);
+        int low[2] = {0, 0};
+        for (int hat = 0; hat < 2; hat++) {
+            if (hat) { sc.dress.head = (uint8_t)(mind_cubo_accessory_index("boina") + 1); memcpy(sc.dress.head_rgb, RGB, sizeof RGB); }
+            mesh_render(&sc, &gl, a, MIND_CUBO_RGB888);
+            for (int y = 0; y < MB; y++)
+                for (int x = 0; x < MB; x++) if (a[3 * ((size_t)y * MB + x) + 2] > 100) low[hat] = y;
+        }
+        const float c = MB / 2.0f, k = MB / 100.0f, want = c + MF_ACCESSORY_VIEW_DROP * k + MF_ACCESSORY_VIEW_ZOOM * ((float)low[0] + 0.5f - c);
+        CHECK(fabsf((float)low[1] + 0.5f - want) < 1.5f, "a hat zooms the view out and lowers it: the bottom at %d px, %.1f wanted (bare %d)",
+              low[1], want, low[0]);
+        /* where the beret meets the body, pixels shared between them (mc_body_mix) */
+        uint16_t *cells = mc_body_cells_take();
+        int shared = 0;
+        for (int y = 0; y < MB && cells; y++) {
+            int lo, hi;
+            mc_body_row(y, cells, &lo, &hi);
+            const uint16_t *mix = mc_body_mix(cells);
+            for (int x = lo; mix && x <= hi; x++) shared += (mix[x] & 0x4000) && ((mix[x] >> 8) & 7) != ((mix[x] >> 11) & 7);
+        }
+        if (cells) mc_body_cells_give(cells);
+        CHECK(shared > 40, "the beret's edge over the body is antialiased between the two (%d px shared)", shared);
+        printf("   body accessories: %d drawn, the fewest %d px of their colours; a hat's zoom puts the bottom at %d px (%.1f); %d px shared\n",
+               total, least, low[1], want, shared);
+    }
+    free(a); free(b); free(work);
+    if (was_on) {
+        size_t n = mind_cubo_mesh_work_size(mind_cubo_mesh_cube());
+        mind_cubo_set_mesh(mind_cubo_mesh_cube(), malloc(n), n);
+    } else {
+        mind_cubo_set_mesh(NULL, NULL, 0);
+    }
 }
 
 /* The anim's wiring of the face accessories (mind_cubo_anim_tick): a moustache moves with the talking
@@ -2774,7 +2910,7 @@ static void test_avatars(void)
         CHECK(odd > 0, "an odd band list was found (%d triangles)", odd);
         mind_cubo_set_avatar(NULL, 0, NULL, 0);
     }
-    CHECK(need == 134084, "the level 3 work memory is the header's 134,084 bytes (%zu)", need);
+    CHECK(need == 188468, "the level 3 work memory is the header's 188,468 bytes (%zu)", need);
     printf("   avatars: work memory %zu bytes (level %d)\n", need, MC_AVATAR_LEVEL_SHOWN);
     free(buf);
     free(work);
@@ -2995,6 +3131,7 @@ int cubo_tests(void)
     test_avatars();
     test_avatar_anim();
     test_avatar_face();
+    test_body_accessories();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

@@ -110,8 +110,9 @@ mind_face *mind_face_create(const mind_face_config *config)
     f->blur = 1;
     f->mesh_body = config->body == MIND_FACE_BODY_MESH;
     if (f->mesh_body) {
+        /* room for the body accessories too (mind_face_set_accessory's head and neck) */
         const mind_cubo_mesh_t *mesh = mind_cubo_mesh_cube();
-        const size_t need = mind_cubo_mesh_work_size(mesh);
+        const size_t need = mc_body_dressed_work_size(mesh);
         f->mesh_work = malloc(need);
         if (f->mesh_work) mind_cubo_set_mesh(mesh, f->mesh_work, need);
     } else {
@@ -212,7 +213,7 @@ int mind_face_set_avatar(mind_face *f, int shape)
     if (shape < 0 || shape >= MIND_CUBO_AVATAR_COUNT) shape = 0; /* as the engine: a newer server's shape is the cube */
     if (shape == 0) {
         /* the cube as created: flat, or the hand-built mesh in its own work memory (and its face) */
-        return f->mesh_body ? mind_cubo_set_avatar(&f->anim, 0, f->mesh_work, mind_cubo_mesh_work_size(mind_cubo_mesh_cube()))
+        return f->mesh_body ? mind_cubo_set_avatar(&f->anim, 0, f->mesh_work, mc_body_dressed_work_size(mind_cubo_mesh_cube()))
                             : mind_cubo_set_avatar(&f->anim, 0, NULL, 0);
     }
     if (f->size > MIND_FACE_MAX_MESH_SIZE) return 0;

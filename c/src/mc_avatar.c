@@ -19,8 +19,10 @@
 #endif
 #if MC_AVATAR_LEVEL == 4
 #define MC_AVATAR_MESHES mc_avatar_meshes_l4
+#define MC_ACC_BODIES mc_acc_bodies_l4
 #elif MC_AVATAR_LEVEL == 3
 #define MC_AVATAR_MESHES mc_avatar_meshes_l3
+#define MC_ACC_BODIES mc_acc_bodies_l3
 #else
 #error "MC_AVATAR_LEVEL is 3 (the watch) or 4 (the desktop library)"
 #endif
@@ -89,11 +91,15 @@ bool mind_cubo_avatar_self_hiding(int shape)
     return shape >= 0 && shape < MF_AVATAR_SHAPE_COUNT && MC_AVATAR_MESHES[shape].self_hiding;
 }
 
+const mc_acc_body_t *mc_acc_bodies(void) { return MC_ACC_BODIES; }
+
+/* Every shape, wearing any head and neck accessory (with less, mind_cubo_set_avatar still draws the
+ * shape, undressed). */
 size_t mind_cubo_avatar_work_size(void)
 {
     size_t most = 0;
     for (int i = 0; i < MF_AVATAR_SHAPE_COUNT; i++) {
-        const size_t n = mc_body_work_size(mind_cubo_avatar_mesh(i), mind_cubo_avatar_self_hiding(i));
+        const size_t n = mc_body_dressed_work_size(mind_cubo_avatar_mesh(i));
         if (n > most) most = n;
     }
     return most;
