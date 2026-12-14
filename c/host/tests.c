@@ -816,6 +816,7 @@ static void test_breath_and_cache(void)
     mind_cubo_anim_set_quiet(&an, true);
     mind_cubo_anim_set_accessory(&an, MIND_CUBO_SLOT_EYES, mind_cubo_accessory_index("monoculo"), MIND_CUBO_DEFAULT_COLOUR);
     mind_cubo_anim_set_accessory(&an, MIND_CUBO_SLOT_FACE, mind_cubo_accessory_index("morsa"), MIND_CUBO_DEFAULT_COLOUR);
+    mind_cubo_anim_set_accessory(&an, MIND_CUBO_SLOT_HEAD, mind_cubo_accessory_index("gorro"), MIND_CUBO_DEFAULT_COLOUR); /* its sway lands too */
     for (int i = 0; i < 120; i++) mind_cubo_anim_tick(&an, 33);
     int dressed = 0;
     for (int i = 0; i < 300; i++) {
@@ -1913,6 +1914,7 @@ static void parity_run_done(const parity_run_t *r)
  * few made-up glyphs, the springs through a scripted face (its inputs on each row, free of random
  * numbers), each accessory's part matrices at a fixed pose and look, and the monocle cord's dots. */
 static void parity_mounts(FILE *f, char *line, size_t cap);
+static void parity_motion(FILE *f, char *line, size_t cap);
 
 static void parity_accessories(FILE *f, char *line, size_t cap)
 {
@@ -2025,6 +2027,7 @@ static void parity_mounts(FILE *f, char *line, size_t cap)
     int npaths = 0, nrides = 0, nplaces = 0, bad_rides = 0, bad_places = 0, first_bad = -1, tracked = 0, frames = 0, expect = 0;
     float dt = 16, height = 1, frame[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, at = 0;
     int track = -1, path_shape = -1, blended[2] = {0, 0}; /* placed between two different samples: cubo, cojín */
+    bool motion = false;
     double worst[3] = {0, 0, 0}; /* ride, track phase, placed */
     static const double TOL[3] = {5e-5, 2e-4, 2e-4};
 #define DIFF(i, g, w) do { const double d_ = fabs((double)(g) - (double)(w)); if (d_ > worst[i]) worst[i] = d_; if (!(d_ <= TOL[i])) ok = false; } while (0)
@@ -2103,13 +2106,16 @@ static void parity_mounts(FILE *f, char *line, size_t cap)
                 const int ts = mc_acc_track_shape(path_shape);
                 if (ts >= 0 && t > 0.05f && t < 0.95f && memcmp(&ia, &ib, sizeof ia)) blended[ts]++;
                 float M[3][3], N[3][3], o[3];
-                mc_acc_matrices(frame, height, &m, M, N, o);
+                mc_acc_matrices(frame, height, &m, 0, M, N, o);
                 for (int i = 0; i < 9; i++) DIFF(2, M[i / 3][i % 3], v[19 + i]);
                 for (int i = 0; i < 9; i++) DIFF(2, N[i / 3][i % 3], v[28 + i]);
                 for (int i = 0; i < 3; i++) DIFF(2, o[i], v[37 + i]);
             }
             if (!ok) { bad_places++; printf("   placed differently: %s\n", id ? id : "?"); }
             nplaces++;
+        } else if (!strcmp(tok, "motion")) {
+            motion = true;
+            break;
         } else {
             CHECK(0, "an unknown row among the mounts: %s", tok);
         }
@@ -2121,6 +2127,137 @@ static void parity_mounts(FILE *f, char *line, size_t cap)
     CHECK(blended[0] >= 6 && blended[1] >= 6, "the rolls place between two different samples of their tracks (cubo %d, cojin %d)", blended[0], blended[1]);
     printf("   parity (mounts): %d paths, %d frames, %d placed; worst |C - TS|: ride %.2g, track %.2g, placed %.2g\n",
            npaths, nrides, nplaces, worst[0], worst[1], worst[2]);
+    CHECK(motion, "the table has the body accessories' secondary motion");
+    if (motion) parity_motion(f, line, cap);
+}
+
+/* The body accessories' secondary motion (after `motion`, ts/c/parity.ts renderSecondaryMotion): scripted
+ * turns under a scripted head, a head accessory worn. Each frame the motion itself (mc_anim_body, the
+ * turn put in place) gives the ride and the hat's lagging stretch; the sway is stepped from the hat's
+ * anchor under the row's head (mc_acc_sway_*, as the anim's dress does); and on some frames the hat is
+ * placed with its own stretch and each of this build's parts bent at the sway. */
+static void parity_motion(FILE *f, char *line, size_t cap)
+{
+    static mind_cubo_anim_t a;
+    int npaths = 0, nframes = 0, nlags = 0, nbends = 0, bad = 0, first_bad = -1, expect = 0, frames = 0, swung = 0, rang = 0;
+    float dt = 16, height = 1, hat = 1, ride[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, sway[2] = {0, 0};
+    float spring[2][2] = {{0, 0}, {0, 0}}, hist[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+    uint8_t n = 0;
+    const mc_acc_body_t *acc = NULL;
+    mc_mount_t mount;
+    bool have_mount = false;
+    double worst[4] = {0, 0, 0, 0}; /* hat stretch, sway, lag placed, bends */
+    static const double TOL[4] = {5e-5, 1e-4, 2e-4, 1e-4};
+#define DIFF(i, g, w) do { const double d_ = fabs((double)(g) - (double)(w)); if (d_ > worst[i]) worst[i] = d_; if (!(d_ <= TOL[i])) ok = false; } while (0)
+    while (fgets(line, (int)cap, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char *save = NULL, *tok = strtok_r(line, " ", &save);
+        if (!tok) continue;
+        float v[64];
+        int nv = 0;
+        bool ok = true;
+        if (!strcmp(tok, "swaypath")) {
+            const char *shape_id = strtok_r(NULL, " ", &save);
+            const int shape = atoi(strtok_r(NULL, " ", &save));
+            const char *id = strtok_r(NULL, " ", &save);
+            for (char *x; nv < 64 && (x = strtok_r(NULL, " ", &save)); ) v[nv++] = strtof(x, NULL);
+            const int index = id ? mind_cubo_accessory_index(id) : -1;
+            acc = index >= 0 ? mc_acc_body_of(index) : NULL;
+            CHECK(shape_id && mind_cubo_avatar_index(shape_id) == shape && acc && nv == 5 + 4 + 9 + 9,
+                  "a scripted head path of a known shape and hat (%s, %s, %d numbers)", shape_id ? shape_id : "?", id ? id : "?", nv);
+            if (!acc || nv != 27) break;
+            mind_cubo_anim_init(&a, MIND_CUBO_IDLE, 1);
+            mc_anim_set_avatar(&a, shape);
+            if (v[0] != 0) mind_cubo_anim_set_spin(&a, true);
+            dt = v[2];
+            frames = (int)v[3] + (int)v[4];
+            for (int i = 0; i < 3; i++) a.turn_axis[i] = v[5 + i];
+            a.turn_angle = v[8];
+            const mc_avatar_shape_t *sh = mc_avatar_shape(shape);
+            mc_turn_variation(&v[9], !sh->rolls && a.turn_angle == 0, &a.turn_var);
+            for (int i = 0; i < 9; i++) a.base[i / 3][i % 3] = v[18 + i];
+            a.turning = 1;
+            a.turn_start = 0;
+            a.clock = 0;
+            a.turn_ms = v[1];
+            a.turn_has_face = 0;
+            memcpy(a.turn_from, a.colour, sizeof a.colour);
+            memcpy(a.turn_to, a.colour, sizeof a.colour);
+            mc_acc_sway_reset(spring, &n);
+            expect = 0;
+            npaths++;
+            continue;
+        } else if (!strcmp(tok, "sway")) {
+            const int fr = atoi(strtok_r(NULL, " ", &save));
+            for (char *x; nv < 64 && (x = strtok_r(NULL, " ", &save)); ) v[nv++] = strtof(x, NULL);
+            ok = acc && nv == 3 + 9 + 9 + 1 + 3 && fr == expect && fr < frames;
+            expect++;
+            if (ok) {
+                a.clock += dt;
+                mc_body_t b;
+                mc_anim_body(&a, dt, &b);
+                DIFF(0, 1 + b.hat_m1, v[22]);
+                memcpy(ride, b.ride, sizeof ride);
+                height = 1 + b.stretch_m1;
+                hat = 1 + b.hat_m1;
+                mc_acc_mount_t ia, ib;
+                for (int i = 0; i < 3; i++) { ia.p[i] = (int16_t)v[3 + i]; ib.p[i] = (int16_t)v[12 + i]; }
+                for (int i = 0; i < 4; i++) { ia.q[i] = (int16_t)v[6 + i]; ib.q[i] = (int16_t)v[15 + i]; }
+                for (int i = 0; i < 2; i++) { ia.s[i] = (int16_t)v[10 + i]; ib.s[i] = (int16_t)v[19 + i]; }
+                mc_mount_t ma, mb;
+                mc_acc_mount_of(&ia, &ma);
+                mc_acc_mount_of(&ib, &mb);
+                float t = 0;
+                if (b.track >= 0) { const float k = floorf(b.track_at); t = b.track_at - (k > MC_ACC_TRACK_STEPS - 1 ? MC_ACC_TRACK_STEPS - 1 : k); }
+                mc_acc_mount_blend(&ma, &mb, t, &mount);
+                have_mount = true;
+                float head[3][3], carry[3][3], anchor[3], frame[3][3];
+                mc_head_matrix(v[0], v[1], v[2], head);
+                mind_cubo_mat_mul(head, b.ride, carry);
+                mc_acc_sway_anchor(carry, &mount, anchor, frame);
+                mc_acc_sway_step(spring, hist, &n, anchor, frame, dt, false, sway);
+                DIFF(1, sway[0], v[23]);
+                DIFF(1, sway[1], v[24]);
+                if (fabsf(sway[0]) + fabsf(sway[1]) > 0.01f) swung++;
+                if (b.track < 0 && fr >= frames - 10 && fabsf(sway[0]) + fabsf(sway[1]) > 1e-4f) rang++;
+            }
+            nframes++;
+        } else if (!strcmp(tok, "lag")) {
+            strtok_r(NULL, " ", &save);
+            for (char *x; nv < 64 && (x = strtok_r(NULL, " ", &save)); ) v[nv++] = strtof(x, NULL);
+            ok = have_mount && nv == 21;
+            if (ok) {
+                float M[3][3], N[3][3], o[3];
+                mc_acc_matrices(ride, height, &mount, hat, M, N, o);
+                for (int i = 0; i < 9; i++) DIFF(2, M[i / 3][i % 3], v[i]);
+                for (int i = 0; i < 9; i++) DIFF(2, N[i / 3][i % 3], v[9 + i]);
+                for (int i = 0; i < 3; i++) DIFF(2, o[i], v[18 + i]);
+            }
+            nlags++;
+        } else if (!strcmp(tok, "bend")) {
+            strtok_r(NULL, " ", &save);
+            const int k = atoi(strtok_r(NULL, " ", &save));
+            for (char *x; nv < 64 && (x = strtok_r(NULL, " ", &save)); ) v[nv++] = strtof(x, NULL);
+            ok = acc && k >= 0 && k < acc->nparts && nv == 12;
+            if (ok) {
+                float A[3][3], B[3];
+                mc_acc_baked_flex(sway, &acc->parts[k], A, B);
+                for (int i = 0; i < 9; i++) DIFF(3, A[i / 3][i % 3], v[i]);
+                for (int i = 0; i < 3; i++) DIFF(3, B[i], v[9 + i]);
+            }
+            nbends++;
+        } else {
+            CHECK(0, "an unknown row in the secondary motion: %s", tok);
+            continue;
+        }
+        if (!ok) { bad++; if (first_bad < 0) first_bad = nframes + nlags + nbends; }
+    }
+#undef DIFF
+    CHECK(npaths >= 3 && nframes >= 250 && nlags >= 50 && nbends >= 120 && bad == 0,
+          "the secondary motion agrees: %d paths, %d frames, %d placed, %d bends, %d rows differ (first %d)", npaths, nframes, nlags, nbends, bad, first_bad);
+    CHECK(swung >= 40, "the hats sway on the scripted paths (%d frames past 0.01 rad)", swung);
+    printf("   parity (secondary motion): %d paths, %d frames, %d placed, %d bends; worst |C - TS|: hat %.2g, sway %.2g, placed %.2g, bends %.2g (%d frames still ringing at the end)\n",
+           npaths, nframes, nlags, nbends, worst[0], worst[1], worst[2], worst[3], rang);
 }
 
 /* The face accessories beyond the parity table: an accented eye's brow is tagged (the one shape
@@ -2296,6 +2433,143 @@ static void test_body_accessories(void)
                total, least, low[1], want, shared);
     }
     free(a); free(b); free(work);
+    if (was_on) {
+        size_t n = mind_cubo_mesh_work_size(mind_cubo_mesh_cube());
+        mind_cubo_set_mesh(mind_cubo_mesh_cube(), malloc(n), n);
+    } else {
+        mind_cubo_set_mesh(NULL, NULL, 0);
+    }
+}
+
+/* The body accessories' secondary motion (accessoryMotion.ts; the parity table replays its numbers):
+ * through the anim a turn swings a hat and lags its jiggle, it settles at rest and lands in quiet mode
+ * (the dress repeats byte for byte), another hat or another body starts it over; drawn, a sway bends the
+ * parts that flex (the pompom more than the crown, the bow tie a little, the scarf not at all) and the
+ * hat's own stretch is drawn instead of the body's. */
+static int px_differ(const uint8_t *a, const uint8_t *b)
+{
+    int n = 0;
+    for (size_t p = 0; p < MB_PX; p++) n += memcmp(a + 3 * p, b + 3 * p, 3) != 0;
+    return n;
+}
+
+static void test_accessory_motion(void)
+{
+    static mind_cubo_anim_t a;
+    const int gorro = mind_cubo_accessory_index("gorro");
+    for (int i = 0; i < MC_ACC_BODY_COUNT; i++)
+        CHECK(mc_acc_bodies()[i].nparts <= 8, "%s: its parts fit the pieces' maps (%d)", mind_cubo_accessory_name(mc_acc_bodies()[i].accessory),
+              mc_acc_bodies()[i].nparts);
+    /* a spin swings the hat and lags its jiggle */
+    mind_cubo_anim_init(&a, MIND_CUBO_IDLE, 7);
+    mc_anim_set_avatar(&a, mind_cubo_avatar_index("bola"));
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_HEAD, gorro, MIND_CUBO_DEFAULT_COLOUR);
+    for (int i = 0; i < 30; i++) mind_cubo_anim_tick(&a, 16);
+    mind_cubo_anim_set_state(&a, MIND_CUBO_THINKING);
+    float most = 0;
+    int lagging = 0, frames = 0;
+    for (int i = 0; i < 120 && (i < 2 || a.turning); i++, frames++) {
+        mind_cubo_anim_tick(&a, 16);
+        const mind_cubo_dress_t *d = &a.scene.dress;
+        most = fmaxf(most, fabsf(d->hat_sway[0]) + fabsf(d->hat_sway[1]));
+        lagging += fabsf(d->hat_stretch_m1 - a.scene.stretch_m1) > 1e-3f;
+    }
+    CHECK(most > 0.02f, "a spin swings the hat (%.3f rad at most)", most);
+    CHECK(lagging > frames / 3, "the hat's jiggle lags the body's (%d of %d frames differ)", lagging, frames);
+    CHECK(!a.turning && a.scene.dress.hat_stretch_m1 == 0, "landed, the hat's stretch is the body's at rest (%g)", a.scene.dress.hat_stretch_m1);
+    /* another hat starts its sway over; none leaves it at 0 */
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_HEAD, mind_cubo_accessory_index("copa"), MIND_CUBO_DEFAULT_COLOUR);
+    CHECK(a.sway_n == 0 && a.sway_spring[0][0] == 0 && a.sway_spring[1][1] == 0, "another hat: the sway at rest");
+    mind_cubo_anim_tick(&a, 16);
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_HEAD, -1, MIND_CUBO_DEFAULT_COLOUR);
+    mind_cubo_anim_tick(&a, 16);
+    CHECK(a.scene.dress.hat_sway[0] == 0 && a.scene.dress.hat_sway[1] == 0 && a.sway_n == 0, "no hat: no sway");
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_HEAD, gorro, MIND_CUBO_DEFAULT_COLOUR);
+    for (int i = 0; i < 5; i++) mind_cubo_anim_tick(&a, 16);
+    mc_anim_set_avatar(&a, 0);
+    CHECK(a.sway_n == 0, "another body: the hat's anchor starts over");
+
+    /* quiet: after a turn the springs land and the dress repeats */
+    mind_cubo_anim_init(&a, MIND_CUBO_IDLE, 3);
+    mind_cubo_anim_set_quiet(&a, true);
+    mc_anim_set_avatar(&a, mind_cubo_avatar_index("bola"));
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_HEAD, gorro, MIND_CUBO_DEFAULT_COLOUR);
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_NECK, mind_cubo_accessory_index("pajarita"), MIND_CUBO_DEFAULT_COLOUR);
+    for (int i = 0; i < 30; i++) mind_cubo_anim_tick(&a, 33);
+    mind_cubo_anim_set_state(&a, MIND_CUBO_LISTENING);
+    for (int i = 0; i < 90; i++) mind_cubo_anim_tick(&a, 33);
+    int held = 0, landed = 0;
+    mind_cubo_dress_t last = a.scene.dress;
+    for (int i = 0; i < 300; i++) {
+        mind_cubo_anim_tick(&a, 33);
+        held += !memcmp(&last, &a.scene.dress, sizeof last);
+        landed += a.scene.dress.hat_sway[0] == 0 && a.scene.dress.hat_sway[1] == 0;
+        last = a.scene.dress;
+    }
+    printf("   quiet, in a hat: the dress held on %d of 300 frames, the sway exactly 0 on %d\n", held, landed);
+    CHECK(held > 150 && landed > 150, "quiet, a hat's sway lands and the dress repeats (%d held, %d landed of 300)", held, landed);
+
+    /* drawn: the bends and the hat's own stretch */
+    const bool was_on = mc_body_colours() != NULL;
+    const size_t need = mind_cubo_avatar_work_size();
+    void *work = mesh_alloc(need);
+    uint8_t *x = mesh_alloc(MB_PX * 3), *y = mesh_alloc(MB_PX * 3);
+    mind_cubo_glyph_t gl;
+    mind_cubo_glyph_set(&gl, MESH_GLYPH);
+    static const float RGB[3][3] = {{230, 40, 40}, {40, 40, 230}, {40, 230, 40}}; /* main, dark, accent */
+    mind_cubo_scene_t sc;
+    mind_cubo_scene_rest(&sc, MIND_CUBO_IDLE);
+    const int bola = mind_cubo_avatar_index("bola");
+    mc_avatar_rest(bola, sc.orient);
+    memcpy(sc.colour, MESH_BASE, sizeof sc.colour);
+    CHECK(mind_cubo_set_avatar(NULL, bola, work, need), "bola set");
+    sc.dress.head = (uint8_t)(gorro + 1);
+    memcpy(sc.dress.head_rgb, RGB, sizeof RGB);
+    mesh_render(&sc, &gl, x, MIND_CUBO_RGB888);
+    mind_cubo_scene_t bent = sc;
+    bent.dress.hat_sway[0] = 0.15f; bent.dress.hat_sway[1] = -0.25f;
+    mesh_render(&bent, &gl, y, MIND_CUBO_RGB888);
+    /* the pompom (accent) moves further than the crown: count each colour's moved pixels */
+    int moved[3] = {0, 0, 0};
+    for (size_t p = 0; p < MB_PX; p++) {
+        const uint8_t *c0 = x + 3 * p, *c1 = y + 3 * p;
+        for (int k = 0; k < 3; k++) {
+            const bool in0 = abs(c0[0] - (int)RGB[k][0]) + abs(c0[1] - (int)RGB[k][1]) + abs(c0[2] - (int)RGB[k][2]) < 60;
+            const bool in1 = abs(c1[0] - (int)RGB[k][0]) + abs(c1[1] - (int)RGB[k][1]) + abs(c1[2] - (int)RGB[k][2]) < 60;
+            moved[k] += in0 != in1;
+        }
+    }
+    const int bend_px = px_differ(x, y);
+    CHECK(bend_px > 200 && moved[2] > 40 && moved[0] > 40, "a sway bends the beanie and its pompom (%d px; main %d, dark %d, accent %d moved)",
+          bend_px, moved[0], moved[1], moved[2]);
+    /* the bow tie bends a little with it; the scarf not at all */
+    mind_cubo_scene_t neck = sc;
+    neck.dress.head = 0;
+    neck.dress.neck = (uint8_t)(mind_cubo_accessory_index("pajarita") + 1);
+    memcpy(neck.dress.neck_rgb, RGB, sizeof RGB);
+    mesh_render(&neck, &gl, x, MIND_CUBO_RGB888);
+    neck.dress.hat_sway[0] = 0.15f; neck.dress.hat_sway[1] = -0.25f;
+    mesh_render(&neck, &gl, y, MIND_CUBO_RGB888);
+    const int tie_px = px_differ(x, y);
+    neck.dress.neck = (uint8_t)(mind_cubo_accessory_index("bufanda") + 1);
+    neck.dress.hat_sway[0] = neck.dress.hat_sway[1] = 0;
+    mesh_render(&neck, &gl, x, MIND_CUBO_RGB888);
+    neck.dress.hat_sway[0] = 0.15f; neck.dress.hat_sway[1] = -0.25f;
+    mesh_render(&neck, &gl, y, MIND_CUBO_RGB888);
+    const int scarf_px = px_differ(x, y);
+    CHECK(tie_px > 0 && tie_px < bend_px && scarf_px == 0, "the bow tie bends a little (%d px), the scarf not at all (%d px)", tie_px, scarf_px);
+    /* the hat's own stretch: the body stretched and the hat not, or both */
+    mind_cubo_scene_t tall = sc;
+    tall.stretch_m1 = 0.12f;
+    tall.dress.hat_stretch_m1 = 0;
+    mesh_render(&tall, &gl, x, MIND_CUBO_RGB888);
+    tall.dress.hat_stretch_m1 = 0.12f;
+    mesh_render(&tall, &gl, y, MIND_CUBO_RGB888);
+    const int own_px = px_differ(x, y);
+    CHECK(own_px > 100, "the hat stretches by its own height scale, not the body's (%d px differ)", own_px);
+    printf("   accessory motion: a spin sways the hat %.3f rad; drawn bends %d px (pompom %d), bow tie %d, scarf %d; own stretch %d px\n",
+           most, bend_px, moved[2], tie_px, scarf_px, own_px);
+    free(x); free(y); free(work);
     if (was_on) {
         size_t n = mind_cubo_mesh_work_size(mind_cubo_mesh_cube());
         mind_cubo_set_mesh(mind_cubo_mesh_cube(), malloc(n), n);
@@ -3192,8 +3466,9 @@ static void test_avatar_anim(void)
     }
     CHECK(bad == 0 && spins >= 12 * 5 && hops >= 24, "every shape lands at rest (or on a rest pose of its own): %d wrong, %d spins, %d hops", bad, spins, hops);
     /* 11316 with the avatars; the face accessories add 228: their springs, the scene's dress and the
-     * shapes' brow flag; the body accessories 116: the dress's six colours, the ride and the track */
-    CHECK(sizeof(mind_cubo_anim_t) <= 11660, "the motion's state is no bigger than with the body accessories (%zu bytes)", sizeof(mind_cubo_anim_t));
+     * shapes' brow flag; the body accessories 116: the dress's six colours, the ride and the track; their
+     * secondary motion 68: the sway's springs and anchors, and the dress's sway and hat stretch */
+    CHECK(sizeof(mind_cubo_anim_t) <= 11728, "the motion's state is no bigger than with the body accessories' motion (%zu bytes)", sizeof(mind_cubo_anim_t));
 }
 
 /* A feature pixel on idle's pastel: some blue (not the black around) and darker than the body (sum
@@ -3319,6 +3594,7 @@ int cubo_tests(void)
     test_body_accessories();
     test_accessory_tones();
     test_accessory_adjacency();
+    test_accessory_motion();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

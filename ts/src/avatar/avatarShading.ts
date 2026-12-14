@@ -1,5 +1,6 @@
 import type { AvatarShapeId } from '../core/avatarShapes.js';
 import { ANGULAR_MOTION_MAX, apply, mul, type Mat3, type Vec3 } from '../cube/cubeGeometry.js';
+import { NO_FLEX, type PartFlex } from '../cube/accessoryMotion.js';
 import type { Rgb } from '../cube/cubePalette.js';
 import type { LoadedAccessoryMesh } from './accessoryLoader.js';
 import type { BodyAccessoryId } from './accessoryWear.js';
@@ -186,13 +187,15 @@ export interface AccessoryPose {
   readonly t: number;
 }
 
-/** A body accessory in a frame: its mesh, each part's colour (sRGB, 0-255) and its pose in each of the
- *  frame's exposures (the same moments, the same order). */
+/** A body accessory in a frame: its mesh, each part's colour (sRGB, 0-255), its pose in each of the
+ *  frame's exposures (the same moments, the same order) and each part's bend with the sway now (the same
+ *  in every exposure; none: no part bends). */
 export interface AccessoryFrame {
   readonly id: BodyAccessoryId;
   readonly mesh: LoadedAccessoryMesh;
   readonly colours: readonly Rgb[];
   readonly poses: readonly AccessoryPose[];
+  readonly flex?: readonly PartFlex[];
 }
 
 /** The view's framing (`accessoryView`): the whole picture drawn at `zoom` about the box's centre and
@@ -286,16 +289,20 @@ function clipShift(frame: BodyFrame, e: number): [number, number] {
 /** The most parts an accessory's colours are packed for (the scarf has 5). */
 export const ACCESSORY_PARTS_MAX = 8;
 /** Floats per accessory per exposure in its uniform block: M (12), N (12), the offset and the sets'
- *  blend (4), the shift in clip, the weight and the motion (4), and a colour per part (8 × 4): 256 bytes,
- *  one uniform slot. */
-export const ACCESSORY_FLOATS = 64;
+ *  blend (4), the shift in clip, the weight and the motion (4), a colour per part (8 × 4), and a bend per
+ *  part (8 × 12: its matrix's three rows, each with its offset's component in w): 640 bytes. */
+export const ACCESSORY_FLOATS = 160;
+/** Where the parts' bends start in the block (floats), after the colours. */
+export const ACCESSORY_FLEX_AT = 64;
 /** Box units at a vertex position of ±32767 (accessoryCodec.ts ACCESSORY_POS_ONE: 512 to a unit). */
 export const ACCESSORY_EXTENT = 32767 / 512;
 
 /**
  * Accessory k of a frame in exposure e as the shaders' uniform block (`Acc` in both backends), at
  * `out[at…]`: M's and N's columns (M at the view's zoom), the offset (zoomed) and the sets' blend t, the
- * exposure's shift in clip, its weight and the frame's motion, and each part's colour (0-1).
+ * exposure's shift in clip, its weight and the frame's motion, each part's colour (0-1) and each part's
+ * bend (accessoryMotion.ts `partFlex`: rows [m00 m01 m02 o0] [m10 m11 m12 o1] [m20 m21 m22 o2], the
+ * identity for a part that does not bend or is not there).
  */
 export function packAccessory(frame: BodyFrame, k: number, e: number, out: Float32Array, at: number): void {
   const accessory = frame.accessories![k]!;
@@ -319,6 +326,17 @@ export function packAccessory(frame: BodyFrame, k: number, e: number, out: Float
     out[at + 34 + 4 * i] = c[2] / 255;
     out[at + 35 + 4 * i] = 1;
   });
+  for (let i = 0; i < ACCESSORY_PARTS_MAX; i++) {
+    const { matrix, offset } = accessory.flex?.[i] ?? NO_FLEX;
+    for (let r = 0; r < 3; r++) {
+      const o = at + ACCESSORY_FLEX_AT + 12 * i + 4 * r;
+      const row = matrix[r]!;
+      out[o] = row[0];
+      out[o + 1] = row[1];
+      out[o + 2] = row[2];
+      out[o + 3] = offset[r]!;
+    }
+  }
 }
 
 /** Bytes of the targets one face size takes: the exposures' sum (RGBA16F, 8 bytes a pixel) and its

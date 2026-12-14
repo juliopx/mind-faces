@@ -52,10 +52,11 @@ void main() {
 }`;
 
 /** A body accessory's shaders: its vertex sets a and b (12 bytes a vertex, accessoryCodec.ts) blended
- *  by t, placed by its matrix and offset, each part in its own colour with the body's sheen. */
+ *  by t, each part bent by its own flex (the sway), placed by the matrix and offset, each part in its own
+ *  colour with the body's sheen. */
 export const ACC_VERT = `#version 300 es
 precision highp float;
-layout(std140) uniform Acc { vec4 m0; vec4 m1; vec4 m2; vec4 n0; vec4 n1; vec4 n2; vec4 offset; vec4 extra; vec4 part[8]; };
+layout(std140) uniform Acc { vec4 m0; vec4 m1; vec4 m2; vec4 n0; vec4 n1; vec4 n2; vec4 offset; vec4 extra; vec4 part[8]; vec4 flex[24]; };
 layout(location = 0) in vec3 a_position;
 layout(location = 1) in vec2 a_normal;
 layout(location = 2) in uint a_part;
@@ -70,16 +71,21 @@ vec3 octDecode(vec2 e) {
   return normalize(n);
 }
 void main() {
-  vec3 q = mix(a_position, b_position, offset.w) * (32767.0 / 512.0);
+  // the part's bend (accessoryMotion.ts partFlex): three rows, the offset in w
+  uint k = min(a_part, 7u) * 3u;
+  vec4 f0 = flex[k], f1 = flex[k + 1u], f2 = flex[k + 2u];
+  vec3 q0 = mix(a_position, b_position, offset.w) * (32767.0 / 512.0);
+  vec3 q = vec3(dot(f0.xyz, q0) + f0.w, dot(f1.xyz, q0) + f1.w, dot(f2.xyz, q0) + f2.w);
   vec3 p = mat3(m0.xyz, m1.xyz, m2.xyz) * q + offset.xyz;
-  v_normal = mat3(n0.xyz, n1.xyz, n2.xyz) * mix(octDecode(a_normal), octDecode(b_normal), offset.w);
+  vec3 n0_ = mix(octDecode(a_normal), octDecode(b_normal), offset.w);
+  v_normal = mat3(n0.xyz, n1.xyz, n2.xyz) * vec3(dot(f0.xyz, n0_), dot(f1.xyz, n0_), dot(f2.xyz, n0_));
   v_part = a_part;
   gl_Position = vec4(p.xy / 50.0 + extra.xy, -p.z / 100.0, 1.0);
 }`;
 
 export const ACC_FRAG = `#version 300 es
 precision highp float;
-layout(std140) uniform Acc { vec4 m0; vec4 m1; vec4 m2; vec4 n0; vec4 n1; vec4 n2; vec4 offset; vec4 extra; vec4 part[8]; };
+layout(std140) uniform Acc { vec4 m0; vec4 m1; vec4 m2; vec4 n0; vec4 n1; vec4 n2; vec4 offset; vec4 extra; vec4 part[8]; vec4 flex[24]; };
 in vec3 v_normal;
 flat in uint v_part;
 out vec4 o;
@@ -218,7 +224,9 @@ export class WebGl2Backend implements AvatarBackend {
     gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo);
     gl.bufferData(gl.UNIFORM_BUFFER, this.slot * UNIFORM_SLOTS, gl.DYNAMIC_DRAW);
     this.staging = new Float32Array((this.slot / 4) * UNIFORM_SLOTS);
-    this.accSlot = Math.max(ACCESSORY_FLOATS * 4, gl.getParameter(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT) as number);
+    // A range bound from the block must start at a multiple of the alignment: the slot is rounded up to it.
+    const align = gl.getParameter(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT) as number;
+    this.accSlot = Math.ceil((ACCESSORY_FLOATS * 4) / align) * align;
     this.accUbo = gl.createBuffer()!;
     gl.bindBuffer(gl.UNIFORM_BUFFER, this.accUbo);
     gl.bufferData(gl.UNIFORM_BUFFER, this.accSlot * ACCESSORY_SLOTS, gl.DYNAMIC_DRAW);

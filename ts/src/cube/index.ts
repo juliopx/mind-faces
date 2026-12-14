@@ -12,6 +12,11 @@ export {
   quaternionMatrix, rollTrackPhase, trackSamples,
   type AccessoryExposure, type AccessoryMountLike, type AccessoryRide, type AccessoryTrackPhase, type RiddenTurn,
 } from './accessoryMount.js';
+export {
+  AccessorySway, HAT_LAG, HAT_LAG_GAIN, NO_FLEX, NO_SWAY, SWAY_ANCHOR_UP, SWAY_GAIN, SWAY_LAND, SWAY_MAX, SWAY_MIN_DT, SWAY_SPRING,
+  hatLagProgress, hatStretch, partFlex, swayAnchor, swayFrame,
+  type AccessorySwayPose, type FlexingPart, type PartFlex,
+} from './accessoryMotion.js';
 export * from './cubeDrawings.js';
 export * from './cubeGeometry.js';
 export * from './cubeMouth.js';

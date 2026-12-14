@@ -221,6 +221,8 @@ float mc_spin_stretch(float phase);
 typedef struct {
     float orient[3][3], stretch_m1, face_turn[4], face_spin[3], motion, colour[3], face_opacity;
     float ride[3][3];   /* what the body accessories ride before the head: the spin · the turn's ride */
+    float hat_m1;       /* the head accessory's own height scale minus 1 (accessoryMotion.ts hatStretch:
+                         * the turn's HAT_LAG earlier, its change x HAT_LAG_GAIN, times the spin's) */
     float track_at;     /* a roll's place on its track (0 <= at < MC_ACC_TRACK_STEPS) */
     int8_t track;       /* the track (an axis of the rest frame), -1 none */
     bool woke;
@@ -328,9 +330,14 @@ bool mc_body_can_dress(void);
 const mc_acc_body_t *mc_acc_bodies(void);
 /** The body accessories of the next frame (before mc_body_prepare): `head` and `neck` (rows of
  *  mc_acc_bodies, NULL none) on avatar `shape`, riding `frame` (the head times the dress's ride), a
- *  roll's `track` (-1 none) and phase. False: none is drawn (no mesh, or its work memory has no room
- *  for them). */
-bool mc_body_dress(const mc_acc_body_t *head, const mc_acc_body_t *neck, int shape, const float frame[3][3], int track, float at);
+ *  roll's `track` (-1 none) and phase, the body's stretch `height` (the frame's, put on screen by
+ *  mc_body_prepare), the head accessory's own `hat` (its lagging stretch, a height scale) and the
+ *  head accessory's `sway` (x, z: each part bends with it). False: none is drawn (no mesh, or its work
+ *  memory has no room for them). */
+bool mc_body_dress(const mc_acc_body_t *head, const mc_acc_body_t *neck, int shape, const float frame[3][3], int track, float at,
+                   float height, float hat, const float sway[2]);
+/** This build's body accessory for an index of AVATAR_ACCESSORIES, NULL for one that is not. */
+const mc_acc_body_t *mc_acc_body_of(int accessory);
 /** Whether the frame prepared last wears any. */
 bool mc_body_dressed(void);
 /** Which it wears: bit 0 the head accessory, bit 1 the neck's. */
@@ -403,8 +410,39 @@ void mc_acc_sets_at(const mc_acc_body_t *acc, int shape, int track, float at, in
 int mc_acc_track_shape(int shape);
 /** accessoryMatrices: S · frame · R · diag(sx, sy, sx), its normals' S⁻¹ · frame · R · diag(1/sx, 1/sy,
  *  1/sx) and the offset S · frame · p, S the stretch (height `height`, width 1/√ of it). `mount` NULL: a
- *  mesh built in place (S · frame, no offset). */
-void mc_acc_matrices(const float frame[3][3], float height, const mc_mount_t *mount, float m[3][3], float n[3][3], float off[3]);
+ *  mesh built in place (S · frame, no offset). `own` > 0 (a mounted head accessory's own, lagging
+ *  stretch): frame · R · diag(sx, sy, sx) · L and frame · R · diag(1/sx, 1/sy, 1/sx) · L⁻¹, L =
+ *  diag(1/√own, own, 1/√own), the offset still S · frame · p; 0 or less, or not a number: none. */
+void mc_acc_matrices(const float frame[3][3], float height, const mc_mount_t *mount, float own, float m[3][3], float n[3][3],
+                     float off[3]);
+
+/* ── The body accessories' secondary motion (mc_accessory.c, cube/accessoryMotion.ts) ───────── */
+
+/** springStep (mc_accface.c): one step of a spring (position, velocity) towards `target`,
+ *  semi-implicit Euler in MF_ACCESSORY_SPRING_SUBSTEPS half steps, dt clamped to
+ *  MF_ACCESSORY_SPRING_MAX_DT; and quiet mode's landing (close and slow enough: on the target). */
+float mc_spring_step(float s[2], float target, float dt, float k, float c);
+float mc_spring_land(float s[2], float target, float near_x, float near_v);
+
+/* The sway's state lives in the anim: the springs ([0] about x, [1] about z: position, velocity) and the
+ * anchor's last three places (`n` of them, the newest last). */
+/** swayAnchor and swayFrame: the point MF_ACCESSORY_SWAY_ANCHOR_UP up a mount's axis where `carry`
+ *  (head · spin · ride) puts it, and the frame its acceleration is read in (carry · R(q)). */
+void mc_acc_sway_anchor(const float carry[3][3], const mc_mount_t *mount, float anchor[3], float frame[3][3]);
+/** AccessorySway.step: the anchor's acceleration (a three-point difference over max(dt,
+ *  MF_ACCESSORY_SWAY_MIN_DT)) in `frame` drives the springs, z then x; `quiet` lands them. A dt that is
+ *  not positive moves nothing; an anchor that is not finite starts over. Writes the sway (x, z). */
+void mc_acc_sway_step(float spring[2][2], float hist[3][3], uint8_t *n, const float anchor[3], const float frame[3][3],
+                      float dt, bool quiet, float out[2]);
+/** AccessorySway.reset. */
+void mc_acc_sway_reset(float spring[2][2], uint8_t *n);
+/** partFlex: a part's bend at sway (x, z): q → a · q + b in the accessory's frame (box units). The
+ *  identity for a part with no flex, or no sway. */
+void mc_acc_part_flex(const float sway[2], float flex, float flex2, const float pivot[3], float a[3][3], float b[3]);
+/** The same for a baked part (its flex in hundredths, its pivot × MC_ACC_POS_ONE). */
+void mc_acc_baked_flex(const float sway[2], const mc_acc_part_t *part, float a[3][3], float b[3]);
+/** hatStretch, as height scales minus 1: 1 + (lagged turn's) × MF_ACCESSORY_HAT_LAG_GAIN, times the spin's. */
+float mc_acc_hat_stretch_m1(float lagged_m1, float spin_m1);
 
 /* ── The face accessories (mc_accface.c, cube/accessoryFace.ts) ───────────────────────────── */
 

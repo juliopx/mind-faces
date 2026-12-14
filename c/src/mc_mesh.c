@@ -51,11 +51,16 @@ typedef struct { uint16_t a, b; int16_t y0, y1; float iy, il2; } rim_t; /* 1 / i
 typedef struct {
     const mc_acc_body_t *acc;
     uint8_t mat;             /* its main colour's material (its dark one + 1, its accent + 2) */
-    float m[3][3], n[3][3], off[3]; /* this frame: box units from its own, its normals, its place */
     int set_a, set_b;        /* the vertex sets (one built in place: blended), and how far between */
     float set_t;
 } piece_t;
 #define MC_PIECES 2
+/* The most parts a piece is drawn with (accessorySilhouettes' ACCESSORY_PARTS_MAX; the scarf has 5). */
+#define MC_PIECE_PARTS 8
+/* Each piece's parts this frame (mc_body_dress): box units from the part's own (its bend with the sway,
+ * then the accessory's matrix), its normals and its place. Read once per vertex: in PSRAM on the watch. */
+typedef struct { float m[3][3], n[3][3], off[3]; } part_map_t;
+static MC_COLD part_map_t PART_MAP[MC_PIECES][MC_PIECE_PARTS];
 
 static struct {
     const mind_cubo_mesh_t *mesh;
@@ -440,7 +445,8 @@ static uint8_t covered_at(float x, float y)
 
 /* ── The body accessories as pieces of the mesh ──────────────────────────────────────────────── */
 
-bool mc_body_dress(const mc_acc_body_t *head, const mc_acc_body_t *neck, int shape, const float frame[3][3], int track, float at)
+bool mc_body_dress(const mc_acc_body_t *head, const mc_acc_body_t *neck, int shape, const float frame[3][3], int track, float at,
+                   float height, float hat, const float sway[2])
 {
     B.dressed = false;
     B.npieces = 0;
@@ -451,12 +457,39 @@ bool mc_body_dress(const mc_acc_body_t *head, const mc_acc_body_t *neck, int sha
     for (int w = 0; w < MC_PIECES; w++) {
         piece_t *pc = &B.piece[w];
         const mc_acc_body_t *acc = want[w];
-        if (!acc || !acc->adj || acc->ntris > acc_need(w)->nt || acc->nverts > acc_need(w)->nv) { pc->acc = NULL; continue; }
+        if (!acc || !acc->adj || acc->ntris > acc_need(w)->nt || acc->nverts > acc_need(w)->nv || acc->nparts > MC_PIECE_PARTS) {
+            pc->acc = NULL;
+            continue;
+        }
         pc->acc = acc;
         pc->mat = (uint8_t)(1 + 3 * w);
         mc_mount_t mount;
         const bool mounted = mc_acc_mount_at(acc, shape, track, at, &mount);
-        mc_acc_matrices(frame, 1, mounted ? &mount : NULL, pc->m, pc->n, pc->off);
+        float m[3][3], n[3][3], off[3];
+        if (w == 0 && mounted) {
+            /* the head accessory: its own, lagging stretch in its own frame (accessoryMatrices' `own`);
+             * its place on the body's. mc_body_prepare puts the body's stretch on screen after it all, so
+             * the rows are taken back by it here (the depth too: the body's is unstretched) */
+            const float h = height > 0 && isfinite(height) ? height : 1, sw = sqrtf(h);
+            const float back[3] = {sw, 1 / h, sw};
+            mc_acc_matrices(frame, h, &mount, hat > 0 && isfinite(hat) ? hat : 1, m, n, off);
+            for (int i = 0; i < 3; i++) {
+                for (int c = 0; c < 3; c++) m[i][c] *= back[i];
+                off[i] *= back[i];
+            }
+        } else {
+            mc_acc_matrices(frame, 1, mounted ? &mount : NULL, 0, m, n, off);
+        }
+        /* each part: its bend with the head accessory's sway (partFlex), then the accessory's matrices */
+        for (int k = 0; k < acc->nparts; k++) {
+            part_map_t *pm = &PART_MAP[w][k];
+            float a[3][3], b[3];
+            mc_acc_baked_flex(sway, &acc->parts[k], a, b);
+            mind_cubo_mat_mul(m, a, pm->m);
+            mind_cubo_mat_mul(n, a, pm->n);
+            mc_mat_apply(m, b, pm->off);
+            for (int i = 0; i < 3; i++) pm->off[i] += off[i];
+        }
         if (mounted) { pc->set_a = pc->set_b = 0; pc->set_t = 0; }
         else mc_acc_sets_at(acc, shape, track, at, &pc->set_a, &pc->set_b, &pc->set_t);
         B.nverts += acc->nverts;
@@ -482,7 +515,7 @@ uint32_t *mc_body_acc_tones(void) { return B.mesh && B.dress_cap ? D.acc_tones :
 
 /* A piece's vertices on the box, as the body's (mc_body_prepare): from its int16 positions (a set, or
  * two blended), its octahedral normals, its matrices. */
-static void piece_vertices(const piece_t *pc, int base, float kx, float ky, float ox, float oy)
+static void piece_vertices(const piece_t *pc, const part_map_t *parts, int base, float kx, float ky, float ox, float oy)
 {
     const mc_acc_body_t *acc = pc->acc;
     const int16_t *pa = acc->pos + (size_t)pc->set_a * acc->nverts * 3, *pb = acc->pos + (size_t)pc->set_b * acc->nverts * 3;
@@ -502,11 +535,12 @@ static void piece_vertices(const piece_t *pc, int base, float kx, float ky, floa
             if (!set) { n[0] = x; n[1] = y; n[2] = z; }
             else { n[0] += (x - n[0]) * t; n[1] += (y - n[1]) * t; n[2] += (z - n[2]) * t; }
         }
-        const float wx = pc->m[0][0] * q[0] + pc->m[0][1] * q[1] + pc->m[0][2] * q[2] + pc->off[0];
-        const float wy = pc->m[1][0] * q[0] + pc->m[1][1] * q[1] + pc->m[1][2] * q[2] + pc->off[1];
-        const float wz = pc->m[2][0] * q[0] + pc->m[2][1] * q[1] + pc->m[2][2] * q[2] + pc->off[2];
+        const part_map_t *pm = &parts[acc->part[i] < acc->nparts ? acc->part[i] : 0];
+        const float wx = pm->m[0][0] * q[0] + pm->m[0][1] * q[1] + pm->m[0][2] * q[2] + pm->off[0];
+        const float wy = pm->m[1][0] * q[0] + pm->m[1][1] * q[1] + pm->m[1][2] * q[2] + pm->off[1];
+        const float wz = pm->m[2][0] * q[0] + pm->m[2][1] * q[1] + pm->m[2][2] * q[2] + pm->off[2];
         float tn[3];
-        for (int r = 0; r < 3; r++) tn[r] = pc->n[r][0] * n[0] + pc->n[r][1] * n[1] + pc->n[r][2] * n[2];
+        for (int r = 0; r < 3; r++) tn[r] = pm->n[r][0] * n[0] + pm->n[r][1] * n[1] + pm->n[r][2] * n[2];
         const float l2 = tn[0] * tn[0] + tn[1] * tn[1] + tn[2] * tn[2];
         const float nz = l2 > 0 ? tn[2] * mc_rsqrt(l2) : 0;
         const int v = base + i;
@@ -651,7 +685,7 @@ bool mc_body_prepare(const float m[3][3], float sx, float sy, float k, float ox,
     for (int w = 0, v = mesh->nverts, t = mesh->ntris; w < B.npieces; w++) {
         vbase[w] = v; tbase[w] = t;
         if (!B.piece[w].acc) continue;
-        piece_vertices(&B.piece[w], v, kx, ky, ox, oy);
+        piece_vertices(&B.piece[w], PART_MAP[w], v, kx, ky, ox, oy);
         v += B.piece[w].acc->nverts;
         t += B.piece[w].acc->ntris;
     }

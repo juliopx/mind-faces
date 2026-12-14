@@ -162,17 +162,31 @@ const diag = (x: number, y: number, z: number): Mat3 => [[x, 0, 0], [0, y, 0], [
  * `mount` where it sits (null: a mesh built in place, view space at rest, as the scarf). The matrix is
  * S · frame · R · diag(sx, sy, sx), its normals' (M⁻¹)ᵀ = S⁻¹ · frame · R · diag(1/sx, 1/sy, 1/sx), the
  * offset S · frame · p. A height of 0 or less (or not a number) is 1; so is a scale that is not positive.
+ *
+ * `own` (a mounted head accessory, accessoryMotion.ts `hatStretch`): the accessory stretches by its own
+ * height scale in its own frame instead of the body's on screen, while its place still rides the body's:
+ * the matrix frame · R · diag(sx, sy, sx) · L, L = diag(1/√own, own, 1/√own), its normals' frame · R ·
+ * diag(1/sx, 1/sy, 1/sx) · L⁻¹, the offset S · frame · p. Null, 0 or less, or not a number: none.
  */
-export function accessoryMatrices(frame: Mat3, height: number, mount: AccessoryMountLike | null): AccessoryExposure {
+export function accessoryMatrices(frame: Mat3, height: number, mount: AccessoryMountLike | null, own: number | null = null): AccessoryExposure {
   const h = height > 0 && Number.isFinite(height) ? height : 1;
   const w = 1 / Math.sqrt(h);
   const S = diag(w, h, w), Si = diag(1 / w, 1 / h, 1 / w);
   if (!mount) return { matrix: mul(S, frame), normal: mul(Si, frame), offset: [0, 0, 0] };
   const sx = mount.s[0] > 0 ? mount.s[0] : 1, sy = mount.s[1] > 0 ? mount.s[1] : 1;
   const placed = mul(frame, quaternionMatrix(mount.q));
+  const offset = apply(mul(S, frame), [mount.p[0], mount.p[1], mount.p[2]]);
+  if (own !== null && own > 0 && Number.isFinite(own)) {
+    const lw = 1 / Math.sqrt(own);
+    return {
+      matrix: mul(placed, diag(sx * lw, sy * own, sx * lw)),
+      normal: mul(placed, diag(1 / (sx * lw), 1 / (sy * own), 1 / (sx * lw))),
+      offset,
+    };
+  }
   return {
     matrix: mul(mul(S, placed), diag(sx, sy, sx)),
     normal: mul(mul(Si, placed), diag(1 / sx, 1 / sy, 1 / sx)),
-    offset: apply(mul(S, frame), [mount.p[0], mount.p[1], mount.p[2]]),
+    offset,
   };
 }

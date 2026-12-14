@@ -63,7 +63,8 @@ fn octDecode(e: vec2f) -> vec3f {
 `;
 
 /** A body accessory's shaders: its vertex sets a and b (accessoryCodec.ts) blended by t, placed by its
- *  matrix and offset, each part in its own colour with the body's sheen (webgl2Backend.ts ACC_VERT). */
+ *  matrix and offset, each part bent by its own flex and in its own colour with the body's sheen
+ *  (webgl2Backend.ts ACC_VERT). */
 export const ACCESSORY_WGSL = /* wgsl */ `
 struct Acc {
   m0: vec4f, m1: vec4f, m2: vec4f,
@@ -71,6 +72,7 @@ struct Acc {
   offset: vec4f,
   extra: vec4f,
   part: array<vec4f, 8>,
+  flex: array<vec4f, 24>,
 };
 @group(0) @binding(0) var<uniform> acc: Acc;
 
@@ -91,11 +93,18 @@ fn octDecode(e: vec2f) -> vec3f {
 
 @vertex fn vs(@location(0) a: vec4f, @location(1) an: vec2f, @location(2) part: vec4u,
               @location(3) b: vec4f, @location(4) bn: vec2f) -> Varyings {
-  let q = mix(a.xyz, b.xyz, acc.offset.w) * (32767.0 / 512.0);
+  // the part's bend (accessoryMotion.ts partFlex): three rows, the offset in w
+  let k = min(part.x, 7u) * 3u;
+  let f0 = acc.flex[k];
+  let f1 = acc.flex[k + 1u];
+  let f2 = acc.flex[k + 2u];
+  let q0 = mix(a.xyz, b.xyz, acc.offset.w) * (32767.0 / 512.0);
+  let q = vec3f(dot(f0.xyz, q0) + f0.w, dot(f1.xyz, q0) + f1.w, dot(f2.xyz, q0) + f2.w);
   let p = mat3x3f(acc.m0.xyz, acc.m1.xyz, acc.m2.xyz) * q + acc.offset.xyz;
   var v: Varyings;
   v.position = vec4f(p.xy / 50.0 + acc.extra.xy, 0.5 - p.z / 200.0, 1.0);
-  v.normal = mat3x3f(acc.n0.xyz, acc.n1.xyz, acc.n2.xyz) * mix(octDecode(an), octDecode(bn), acc.offset.w);
+  let n = mix(octDecode(an), octDecode(bn), acc.offset.w);
+  v.normal = mat3x3f(acc.n0.xyz, acc.n1.xyz, acc.n2.xyz) * vec3f(dot(f0.xyz, n), dot(f1.xyz, n), dot(f2.xyz, n));
   v.part = min(part.x, 7u);
   return v;
 }

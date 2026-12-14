@@ -9,6 +9,10 @@ import { mountOfInts, type AccessoryBakeData } from '../src/avatar/accessoryCode
 import { ACCESSORY as COPA } from '../src/avatar/accessories/copa.js';
 import { ACCESSORY as CORONA } from '../src/avatar/accessories/corona.js';
 import { ACCESSORY as LAZO } from '../src/avatar/accessories/lazo.js';
+import { ACCESSORY as GORRO } from '../src/avatar/accessories/gorro.js';
+import { ACCESSORY as BROTE } from '../src/avatar/accessories/brote.js';
+import { AccessorySway, hatLagProgress, hatStretch, partFlex, swayAnchor, swayFrame } from '../src/cube/accessoryMotion.js';
+import { headMatrix } from '../src/cube/cubeGeometry.js';
 import type { CubeState } from '../src/cube/cubePalette.js';
 import { CubeRoll, CubeSpin } from '../src/cube/cubeRoll.js';
 import { DEFAULT_EXPRESSIONS } from '../src/catalogue/expressions.js';
@@ -60,6 +64,18 @@ import {
  *   `place <frame> <id> <a 9> <b 9> <t> <m 9> <n 9> <o 3>`: an accessory placed on that frame: its mount
  *     blended from two baked mounts (their integers; the same at rest), its matrix, its normals' and its
  *     offset (accessoryMatrices).
+ *
+ * Then the body accessories' secondary motion (cube/accessoryMotion.ts), after a line `motion`, free of
+ * random numbers: scripted turns as the mounts' (their draws written out) under a scripted head, a head
+ * accessory worn, and some frames at rest after the turn lands, the springs ringing out:
+ *   `swaypath <shape> <index> <id> <spin 0|1> <ms> <dt> <frames> <rest> <ax> <ay> <az> <angle> <u0> … <u8> <base 9>`:
+ *     the turn (frames of it, then `rest` frames after it has landed);
+ *   `sway <frame> <rotX> <rotY> <rotZ> <a 9> <b 9> <t> <hat> <x> <z>`: the drawn head that frame (deg), the
+ *     hat's mount (as `place`), its own lagging stretch (hatStretch of the turn's 0.07 earlier and the
+ *     spin's) and the sway after the step (AccessorySway, its anchor under head · spin · ride);
+ *   `lag <frame> <m 9> <n 9> <o 3>`: the hat placed with its own stretch (accessoryMatrices' `own`), on the
+ *     frame spin · ride and the body's height scale;
+ *   `bend <frame> <part> <a 9> <b 3>`: each of its parts' bend at that sway (partFlex).
  */
 
 export const PARITY_SEED = 20261210;
@@ -147,6 +163,7 @@ export function renderMotionParity(): string {
   });
   renderAccessories(lines);
   renderMounts(lines);
+  renderSecondaryMotion(lines);
   return `${lines.join('\n')}\n`;
 }
 
@@ -282,6 +299,79 @@ function renderMounts(lines: string[]): void {
         lines.push(['place', f, id, ...a, ...b, f6(t), ...placed.matrix.flat().map(f6), ...placed.normal.flat().map(f6),
           ...placed.offset.map(f6)].join(' '));
       }
+    }
+  }
+}
+
+// ── The body accessories' secondary motion ────────────────────────────────────────────────────
+
+/** A head path: a scripted turn as PARITY_MOUNT_PATHS', a head accessory, and frames at rest after it. */
+interface MotionPath extends MountPath {
+  readonly id: 'gorro' | 'lazo' | 'brote';
+  readonly rest: number;
+}
+
+const MOTION_DATA: Readonly<Record<MotionPath['id'], AccessoryBakeData>> = { gorro: GORRO, lazo: LAZO, brote: BROTE };
+
+/** A bola spin in a beanie (the pompom bends twice), a cubo roll in the bow (its track moves the anchor
+ *  over the body) and a gota hop under the thinking spin in the sprout. */
+export const PARITY_MOTION_PATHS: readonly MotionPath[] = [
+  { shape: 'bola', id: 'gorro', axis: norm3([0.15, 0.97, -0.2]), angle: -2 * Math.PI, ms: 1500, u: [0.7, 0.2, 0.5, 0.4, 0.75, 0.3, 0.8, 0.45, 0.5], spin: false, turned: I3, rest: 60 },
+  { shape: 'cubo', id: 'lazo', axis: [0, 0, 1], angle: Math.PI / 2, ms: 1100, u: [0.4, 0.8, 0.6, 0.2, 0.35, 0.7, 0.15, 0.6, 0.4], spin: false, turned: I3, rest: 40 },
+  { shape: 'gota', id: 'brote', axis: [0, 1, 0], angle: 0, ms: 650, u: [0.2, 0.3, 0.9, 0.55, 0.65, 0.4, 0.6, 0.3, 0.7], spin: true, turned: I3, rest: 40 },
+];
+export const PARITY_MOTION_DT = 16;
+/** Every this many frames the hat is placed with its stretch and its parts' bends written. */
+export const PARITY_BEND_EVERY = 4;
+
+/** The drawn head of the motion paths at frame f (deg): slow sways, so its acceleration moves the hat too. */
+export function parityHead(f: number): [number, number, number] {
+  return [6 * Math.sin(f * 0.11), 14 * Math.sin(f * 0.07) + 5 * Math.sin(f * 0.23), 3 * Math.sin(f * 0.05)];
+}
+
+function renderSecondaryMotion(lines: string[]): void {
+  lines.push('motion');
+  for (const path of PARITY_MOTION_PATHS) {
+    const body = avatarShape(path.shape), index = AVATAR_SHAPES.indexOf(path.shape), data = MOTION_DATA[path.id];
+    const base = mul(body.rest, path.turned);
+    const kind = body.turns.kind === 'roll' ? 'roll' as const : path.angle === 0 ? 'hop' as const : 'spin' as const;
+    let draw = 0;
+    const variation = drawTurnVariation(() => path.u[draw++]!, kind === 'hop');
+    const turn = { kind, axis: path.axis, angle: path.angle, variation };
+    const frames = Math.ceil(path.ms / PARITY_MOTION_DT) - 1;
+    const turnStretch = (q: number) => jiggleStretch(variation, q) * (kind === 'spin' ? spinTurnStretch(q) : kind === 'hop' ? hopStretch(q) : 1);
+    lines.push(['swaypath', path.shape, index, path.id, path.spin ? 1 : 0, path.ms, PARITY_MOTION_DT, frames, path.rest,
+      ...path.axis.map(f6), f6(path.angle), ...path.u, ...base.flat().map(f6)].join(' '));
+    const spin = new CubeSpin();
+    if (path.spin) spin.set(true);
+    const sway = new AccessorySway();
+    for (let f = 0; f < frames + path.rest; f++) {
+      const p = ((f + 1) * PARITY_MOTION_DT) / path.ms;
+      const s = spin.step(PARITY_MOTION_DT);
+      // Through the turn its ride and stretch; landed (a roll on a rest pose of its body), at rest.
+      const turning = f < frames;
+      const { ride, track } = turning ? accessoryRide(turn, base, body.rest, p) : { ride: I3, track: null };
+      const frame = mul(s.matrix, ride);
+      const height = (turning ? turnStretch(p) : 1) * s.stretch;
+      const hat = hatStretch(turning ? turnStretch(hatLagProgress(p)) : 1, s.stretch);
+      const rest = mountInts16(data, 'mounts').slice(index * 9, index * 9 + 9);
+      let a = rest, b = rest, t = 0;
+      if (track && (path.shape === 'cubo' || path.shape === 'cojin')) {
+        const all = mountInts16(data, path.shape), at = trackSamples(track);
+        a = all.slice(at.a * 9, at.a * 9 + 9); b = all.slice(at.b * 9, at.b * 9 + 9); t = at.t;
+      }
+      const mount = blendAccessoryMounts(mountOfInts(a), mountOfInts(b), t);
+      const head = parityHead(f);
+      const carry = mul(headMatrix(head[0], head[1], head[2]), frame);
+      const now = sway.step(swayAnchor(carry, mount), swayFrame(carry, mount), PARITY_MOTION_DT);
+      lines.push(['sway', f, ...head.map(f6), ...a, ...b, f6(t), f6(hat), f6(now.x), f6(now.z)].join(' '));
+      if (f % PARITY_BEND_EVERY !== 0) continue;
+      const placed = accessoryMatrices(frame, height, mount, hat);
+      lines.push(['lag', f, ...placed.matrix.flat().map(f6), ...placed.normal.flat().map(f6), ...placed.offset.map(f6)].join(' '));
+      data.parts.forEach((part, k) => {
+        const bent = partFlex(now, part);
+        lines.push(['bend', f, k, ...bent.matrix.flat().map(f6), ...bent.offset.map(f6)].join(' '));
+      });
     }
   }
 }

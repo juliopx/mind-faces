@@ -57,6 +57,14 @@ goldens.
   there) for both levels of detail: the web's, as drawn, and the watch's, within its budget
   (`TRIANGLE_BUDGET`: head 200 triangles, neck 250). Every part must be closed: a ribbon or a leaf is a
   thin slab, never a single-sided sheet. Name its parts with their colour role (`main`, `dark`, `accent`).
+- **The motion.** Each part's `PartSpec` says how it moves with the hat's sway («Motion» in
+  `docs/design.md`): `flex`, the share of the sway it bends by about the accessory's origin (0 for a part
+  that holds still, as the scarf's; about 0.3–0.4 for a hat's crown; 0.12 for a bow tie); `flex2`, a second
+  bend about its own `pivot` (stage units, the accessory's own frame), for a part that dangles or sticks out
+  (the pompom 1.3 about its base, the sprout's leaves, the beret's stalk). The bake writes all three (the C
+  tables in hundredths and 1/512 units); the motion parity table and `acc-<id>.png`'s mid-turn and thinking
+  rows show them. The bake's eye check sees the accessory unbent, so keep large bends to parts well above
+  the eyes.
 - **The seat.** Add the id to `BODY_ACCESSORIES` (`ts/src/avatar/accessoryWear.ts`, in catalogue order),
   its entry in `BUILDERS` (`ts/tools/accessoryBuild.ts`) and its `SEAT_SPECS` row
   (`ts/tools/accessorySeat.ts`): a hat with its
