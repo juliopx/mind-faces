@@ -1,4 +1,6 @@
 import type { AvatarAccessories } from '../../src/core/avatarAccessories.js';
+import { AVATAR_ACCESSORY_IMPORTERS, createAccessoryMeshLoader, type AccessoryMeshLoader } from '../../src/avatar/accessoryMeshes.js';
+import type { BodyAccessoryId } from '../../src/avatar/accessoryWear.js';
 import { createAvatarGpu, type AvatarBackend, type AvatarGpu, type AvatarSurface } from '../../src/avatar/avatarGpu.js';
 import type { BodyFrame } from '../../src/avatar/avatarShading.js';
 import { AvatarView, type AvatarViewEnv } from '../../src/avatar/avatarView.js';
@@ -54,6 +56,15 @@ export function meshLoader() {
   return { loader: createAvatarMeshLoader(importers, async () => ({ TOPOLOGY })), fetched };
 }
 
+/** The body accessories' loader over the baked modules, recording what it fetched; `only` limits it. */
+export function accessoryLoader(only?: readonly BodyAccessoryId[]) {
+  const fetched: BodyAccessoryId[] = [];
+  const importers = Object.fromEntries(Object.entries(AVATAR_ACCESSORY_IMPORTERS)
+    .filter(([id]) => !only || only.includes(id as BodyAccessoryId))
+    .map(([id, load]) => [id, () => { fetched.push(id as BodyAccessoryId); return load(); }]));
+  return { loader: createAccessoryMeshLoader(importers), fetched };
+}
+
 /** The page's visibility, as a test turns it: `set(true)` hides the page and tells the listeners. */
 export function pageVisibility() {
   let hidden = false;
@@ -90,6 +101,8 @@ export interface SetupOptions {
   /** The motion blur's shutter (ms); the library's by default. */
   shutterMs?: number;
   accessories?: AvatarAccessories;
+  /** The body accessories' loader: every accessory by default, null for none. */
+  accessoryLoader?: AccessoryMeshLoader | null;
 }
 
 export function setup(options: SetupOptions = {}) {
@@ -98,9 +111,10 @@ export function setup(options: SetupOptions = {}) {
     webgpu: async () => null, webgl2: async () => counting?.backend ?? null, now: () => 0,
   }, counting ? 'webgl2' : 'none');
   const meshes = meshLoader();
+  const dress = accessoryLoader();
   const page = pageVisibility();
   const env: Partial<AvatarViewEnv> = {
-    gpu, meshes: meshes.loader, hidden: page.hidden, observeVisibility: page.observeVisibility,
+    gpu, meshes: meshes.loader, accessories: options.accessoryLoader === undefined ? dress.loader : options.accessoryLoader, hidden: page.hidden, observeVisibility: page.observeVisibility,
     reducedMotion: () => options.reduced ?? false,
     forcedColors: () => options.forced ?? false,
     pixelRatio: () => 2,
@@ -116,5 +130,5 @@ export function setup(options: SetupOptions = {}) {
     palette: options.palette ?? DEFAULT_PALETTE, random: seededRandom(options.seed ?? 4), env,
     shutterMs: options.shutterMs, accessories: options.accessories,
   });
-  return { view, root, frames: counting?.frames ?? [], counting, meshes, gpu, page };
+  return { view, root, frames: counting?.frames ?? [], counting, meshes, dress, gpu, page };
 }

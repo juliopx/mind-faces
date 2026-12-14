@@ -513,7 +513,10 @@ const concat = (parts: readonly Uint8Array[]): Uint8Array => {
   return out;
 };
 
-export function silhouettesModule(rows: ReadonlyMap<AvatarShapeId, ReadonlyMap<BodyAccessoryId, string[]>>, hash: string): string {
+export function silhouettesModule(
+  rows: ReadonlyMap<AvatarShapeId, ReadonlyMap<BodyAccessoryId, string[]>>, roles: ReadonlyMap<BodyAccessoryId, readonly string[]>, hash: string,
+): string {
+  const roleRows = BODY_ACCESSORIES.map((a) => `  ${a}: [${roles.get(a)!.map((r) => `'${r}'`).join(', ')}],`).join('\n');
   const body = AVATAR_SHAPES.map((s) => `  ${s}: {\n${BODY_ACCESSORIES.map((a) => `    ${a}: [${rows.get(s)!.get(a)!.map((p) => `'${p}'`).join(', ')}],`).join('\n')}\n  },`).join('\n');
   return `${generatedBy(hash, '/*')} */
 import type { AvatarShapeId } from '../core/avatarShapes.js';
@@ -529,6 +532,12 @@ import type { BodyAccessoryId } from './accessoryWear.js';
  */
 export const ACCESSORY_SILHOUETTES: Readonly<Record<AvatarShapeId, Readonly<Record<BodyAccessoryId, readonly string[]>>>> = {
 ${body}
+};
+
+/** Each body accessory's parts' roles, in the order of its outlines: the colour each one takes
+ *  (\`accessoryColours\`), so the fallback needs no mesh. */
+export const ACCESSORY_SILHOUETTE_ROLES: Readonly<Record<BodyAccessoryId, readonly ('main' | 'dark' | 'accent')[]>> = {
+${roleRows}
 };
 `;
 }
@@ -705,7 +714,8 @@ export function renderOutputs(accs: readonly BakedAccessory[], hash: string): { 
     }
     rows.set(shape, row);
   }
-  outputs.set(ACCESSORY_OUTPUT_PATHS.silhouettes, silhouettesModule(rows, hash));
+  const roles = new Map(accs.map((acc) => [acc.id, acc.meshes.web.parts.map((part) => part.role)] as const));
+  outputs.set(ACCESSORY_OUTPUT_PATHS.silhouettes, silhouettesModule(rows, roles, hash));
   const sizes = {} as Record<Lod, CSize>;
   for (const lod of LODS) { const c = cSource(accs, hash, lod); outputs.set(ACCESSORY_OUTPUT_PATHS.c(lod), c.text); sizes[lod] = c.size; }
   outputs.set(ACCESSORY_OUTPUT_PATHS.cHeader, cHeader(hash));

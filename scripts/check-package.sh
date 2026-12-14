@@ -45,6 +45,7 @@ unwanted=$(grep -E '^(src|test|demo|tools|c|node_modules)/|goldens|\.test\.|\.ma
 [ -z "$unwanted" ] || fail "the tarball holds files that are not the package's: $(echo "$unwanted" | tr '\n' ' ')"
 for wanted in package.json README.md LICENSE NOTICE dist/react/face.css \
     dist/avatar/meshes/cubo.js dist/avatar/meshes/cubo.d.ts dist/avatar/meshes/topology.js \
+    dist/avatar/accessories/copa.js dist/avatar/accessories/copa.d.ts \
     dist/avatar/lean.js dist/avatar/lean.d.ts; do
     grep -qx "$wanted" "$WORK/files.txt" || fail "the tarball lacks $wanted"
 done

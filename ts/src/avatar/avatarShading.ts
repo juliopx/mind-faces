@@ -1,6 +1,8 @@
 import type { AvatarShapeId } from '../core/avatarShapes.js';
 import { ANGULAR_MOTION_MAX, apply, mul, type Mat3, type Vec3 } from '../cube/cubeGeometry.js';
 import type { Rgb } from '../cube/cubePalette.js';
+import type { LoadedAccessoryMesh } from './accessoryLoader.js';
+import type { BodyAccessoryId } from './accessoryWear.js';
 
 /*
  * How the GPU draws an avatar's body (docs/design.md), the
@@ -170,6 +172,38 @@ export interface BodyExposure {
   readonly jitter: readonly [number, number];
 }
 
+/**
+ * A body accessory in one exposure (accessoryDraw.ts): a point q of its vertex set lands at
+ * matrix · q + offset (box units), its normal at normal · n; the vertices are set a's, blended toward set
+ * b's by t (an accessory built in place, along a roll's track; a mount accessory: 0, 0, 0).
+ */
+export interface AccessoryPose {
+  readonly matrix: Mat3;
+  readonly normal: Mat3;
+  readonly offset: Vec3;
+  readonly a: number;
+  readonly b: number;
+  readonly t: number;
+}
+
+/** A body accessory in a frame: its mesh, each part's colour (sRGB, 0-255) and its pose in each of the
+ *  frame's exposures (the same moments, the same order). */
+export interface AccessoryFrame {
+  readonly id: BodyAccessoryId;
+  readonly mesh: LoadedAccessoryMesh;
+  readonly colours: readonly Rgb[];
+  readonly poses: readonly AccessoryPose[];
+}
+
+/** The view's framing (`accessoryView`): the whole picture drawn at `zoom` about the box's centre and
+ *  lowered by `drop` box units. */
+export interface BodyView {
+  readonly zoom: number;
+  readonly drop: number;
+}
+
+export const NO_VIEW: BodyView = { zoom: 1, drop: 0 };
+
 /** What a face asks the GPU to draw: exposures averaged, each a hair off-centre (the edge's
  *  antialiasing) and, while it turns or spins, at its own moment (the motion blur). */
 export interface BodyFrame {
@@ -181,6 +215,10 @@ export interface BodyFrame {
   readonly colour: Rgb;
   readonly motion: number;
   readonly exposures: readonly BodyExposure[];
+  /** The framing (none: NO_VIEW). */
+  readonly view?: BodyView;
+  /** The body accessories worn, drawn in every exposure with the body (none: an empty list). */
+  readonly accessories?: readonly AccessoryFrame[];
 }
 
 const diag = (x: number, y: number, z: number): Mat3 => [[x, 0, 0], [0, y, 0], [0, 0, z]];
@@ -219,16 +257,68 @@ export const EXPOSURE_FLOATS = 32;
  */
 export function packExposure(frame: BodyFrame, e: number, extent: number, out: Float32Array, at: number): void {
   const exposure = frame.exposures[e]!;
-  packMat3(exposure.matrix, out, at);
+  const { zoom } = frame.view ?? NO_VIEW;
+  packMat3(zoom === 1 ? exposure.matrix : scaled(exposure.matrix, zoom), out, at);
   packMat3(exposure.normal, out, at + 12);
   out[at + 24] = frame.colour[0] / 255;
   out[at + 25] = frame.colour[1] / 255;
   out[at + 26] = frame.colour[2] / 255;
   out[at + 27] = frame.motion;
-  out[at + 28] = (2 * exposure.jitter[0]) / Math.max(1, frame.width);
-  out[at + 29] = (2 * exposure.jitter[1]) / Math.max(1, frame.height);
+  const [jx, jy] = clipShift(frame, e);
+  out[at + 28] = jx;
+  out[at + 29] = jy;
   out[at + 30] = extent;
   out[at + 31] = 1 / frame.exposures.length;
+}
+
+const scaled = (m: Mat3, k: number): Mat3 => [
+  [m[0][0] * k, m[0][1] * k, m[0][2] * k], [m[1][0] * k, m[1][1] * k, m[1][2] * k], [m[2][0] * k, m[2][1] * k, m[2][2] * k],
+];
+
+/** Exposure e's shift in clip units: its jitter, and the view's drop (box units down; clip y is up,
+ *  50 box units to 1). */
+function clipShift(frame: BodyFrame, e: number): [number, number] {
+  const { jitter } = frame.exposures[e]!;
+  const drop = (frame.view ?? NO_VIEW).drop;
+  return [(2 * jitter[0]) / Math.max(1, frame.width), (2 * jitter[1]) / Math.max(1, frame.height) - drop / 50];
+}
+
+/** The most parts an accessory's colours are packed for (the scarf has 5). */
+export const ACCESSORY_PARTS_MAX = 8;
+/** Floats per accessory per exposure in its uniform block: M (12), N (12), the offset and the sets'
+ *  blend (4), the shift in clip, the weight and the motion (4), and a colour per part (8 × 4): 256 bytes,
+ *  one uniform slot. */
+export const ACCESSORY_FLOATS = 64;
+/** Box units at a vertex position of ±32767 (accessoryCodec.ts ACCESSORY_POS_ONE: 512 to a unit). */
+export const ACCESSORY_EXTENT = 32767 / 512;
+
+/**
+ * Accessory k of a frame in exposure e as the shaders' uniform block (`Acc` in both backends), at
+ * `out[at…]`: M's and N's columns (M at the view's zoom), the offset (zoomed) and the sets' blend t, the
+ * exposure's shift in clip, its weight and the frame's motion, and each part's colour (0-1).
+ */
+export function packAccessory(frame: BodyFrame, k: number, e: number, out: Float32Array, at: number): void {
+  const accessory = frame.accessories![k]!;
+  const pose = accessory.poses[e]!;
+  const { zoom } = frame.view ?? NO_VIEW;
+  packMat3(zoom === 1 ? pose.matrix : scaled(pose.matrix, zoom), out, at);
+  packMat3(pose.normal, out, at + 12);
+  out[at + 24] = pose.offset[0] * zoom;
+  out[at + 25] = pose.offset[1] * zoom;
+  out[at + 26] = pose.offset[2] * zoom;
+  out[at + 27] = pose.t;
+  const [jx, jy] = clipShift(frame, e);
+  out[at + 28] = jx;
+  out[at + 29] = jy;
+  out[at + 30] = 1 / frame.exposures.length;
+  out[at + 31] = frame.motion;
+  out.fill(0, at + 32, at + ACCESSORY_FLOATS);
+  accessory.colours.slice(0, ACCESSORY_PARTS_MAX).forEach((c, i) => {
+    out[at + 32 + 4 * i] = c[0] / 255;
+    out[at + 33 + 4 * i] = c[1] / 255;
+    out[at + 34 + 4 * i] = c[2] / 255;
+    out[at + 35 + 4 * i] = 1;
+  });
 }
 
 /** Bytes of the targets one face size takes: the exposures' sum (RGBA16F, 8 bytes a pixel) and its

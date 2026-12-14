@@ -1,4 +1,6 @@
-import { parseAvatarAccessories, type AvatarAccessories } from '../core/avatarAccessories.js';
+import {
+  HEAD_ACCESSORY_VIEW, accessoryColours, parseAvatarAccessories, type AccessoryPick, type AvatarAccessories,
+} from '../core/avatarAccessories.js';
 import type { AvatarShapeId } from '../core/avatarShapes.js';
 import { hexToRgb } from '../core/colour.js';
 import { SLEEP_BREATH_RATE, type FaceSize } from '../core/motionConstants.js';
@@ -7,15 +9,21 @@ import {
   ANGULAR_MOTION_GAIN, ANGULAR_MOTION_MAX, FACE_AT_REST, HEAD_GAIN, HeadFollow, BOX_UNITS_PER_MF_EM, CUBE_STATES,
   CubeRoll, CubeSpin, DomWriter, NO_FACE_TURN, cubeDesignPx, eyeLook,
   facePlaneTransform, formatNumber as num,
-  headMatrix, mul, rgbCss, type CubeState, type FacePlacement, type Mat3, type RigDrawRequest, type RigFrame,
-  type RigRenderer, type RollFrame, type StateColours, type Turn,
+  RIDE_AT_REST, headMatrix, mul, rgbCss, type AccessoryTrackPhase, type CubeState, type FacePlacement, type Mat3,
+  type RigDrawRequest, type RigFrame, type RigRenderer, type RollFrame, type StateColours, type Turn,
 } from '../cube/index.js';
 import { FaceAccessoryMotion, faceTraits, type FaceTraits } from '../cube/accessoryFace.js';
-import { buildAvatarRest, paintAvatarRest, type AvatarRestNodes } from './avatarRest.js';
+import { accessoryPartColours, accessoryPose } from './accessoryDraw.js';
+import { AccessoryMeshMissingError, type AccessoryMeshLoader } from './accessoryLoader.js';
+import type { ACCESSORY_SILHOUETTES, ACCESSORY_SILHOUETTE_ROLES } from './accessorySilhouettes.js';
+import { BODY_ACCESSORIES, type BodyAccessoryId } from './accessoryWear.js';
+import {
+  buildAvatarRest, paintAvatarRest, paintOutfit, silhouetteViewBox, type AvatarOutfitPart, type AvatarRestNodes,
+} from './avatarRest.js';
 import { avatarGpu, type AvatarBackend, type AvatarGpu, type AvatarSurface } from './avatarGpu.js';
 import {
-  MAX_EXPOSURES_DESKTOP, MAX_EXPOSURES_PHONE, TRAVEL_PIECES, avatarMotion, bodyMatrices, edgeTravel, exposureAges,
-  exposureJitter, fitShutter, shutterMsOf, stillExposures, turnProgressAt, type BodyExposure, type BodyFrame,
+  MAX_EXPOSURES_DESKTOP, MAX_EXPOSURES_PHONE, MIN_EXPOSURES, NO_VIEW, TRAVEL_PIECES, avatarMotion, bodyMatrices, edgeTravel,
+  exposureAges, exposureJitter, fitShutter, shutterMsOf, turnProgressAt, type AccessoryFrame, type BodyFrame, type BodyView,
 } from './avatarShading.js';
 import { AvatarMeshMissingError, type AvatarMeshLoader } from './meshLoader.js';
 import { avatarShape, type AvatarShape } from './shapes.js';
@@ -47,12 +55,20 @@ import { avatarShape, type AvatarShape } from './shapes.js';
  *   is hidden may never reach the screen, and a browser may drop a canvas's frame while the page is away
  *   (iOS with the app in the background), so a face that drew once and kept it would come back as a bare
  *   face over an empty canvas until its head moved. No frame is drawn while hidden; the return draws one.
+ *
+ * The body accessories (a head's and a neck's, docs/design.md "Body accessories: drawn") are drawn with
+ * the body in every exposure, riding what it rides; on the silhouette, their rest outlines. Their meshes
+ * come from `env.accessories` (accessoryLoader.ts), each fetched when first worn: until it is here the
+ * silhouette shows, as for the body's mesh. A loader without an accessory (or no loader) leaves it out,
+ * warned once. A head accessory frames the whole view (`HEAD_ACCESSORY_VIEW`).
  */
 
 /** What the view reads from its page; the tests replace any of it. */
 export interface AvatarViewEnv {
   gpu: AvatarGpu;
   meshes: AvatarMeshLoader;
+  /** The body accessories' meshes (`mind-faces/avatar` gives every one by default); null: none drawn. */
+  accessories: AccessoryMeshLoader | null;
   reducedMotion(): boolean;
   forcedColors(): boolean;
   /** Device px per CSS px. */
@@ -78,8 +94,9 @@ export interface AvatarViewOptions {
   /** The motion blur's shutter, ms: SHUTTER_MS (1/20 s) when not given, 0 for no blur, at most
    *  MAX_SHUTTER_MS. */
   shutterMs?: number;
-  /** What the avatar wears (`AvatarAccessories`, read with `parseAvatarAccessories`): today the face
-   *  layer draws the `eyes` and `face` slots (glasses and moustaches); nothing by default. */
+  /** What the avatar wears (`AvatarAccessories`, read with `parseAvatarAccessories`): the face layer
+   *  draws the `eyes` and `face` slots (glasses and moustaches), the GPU the `head` and `neck` ones with
+   *  the body (`env.accessories`); nothing by default. */
   accessories?: AvatarAccessories | null;
   env?: Partial<AvatarViewEnv>;
 }
@@ -103,6 +120,7 @@ function browserEnv(given: LeanAvatarViewOptions['env']): AvatarViewEnv {
   return {
     gpu: given.gpu ?? avatarGpu(),
     meshes: given.meshes,
+    accessories: given.accessories ?? null,
     reducedMotion: () => reduced?.matches ?? false,
     forcedColors: () => forced?.matches ?? false,
     pixelRatio: () => Math.min(MAX_PIXEL_RATIO, (typeof window !== 'undefined' && window.devicePixelRatio) || 1),
@@ -141,6 +159,47 @@ function warnMissingOnce(loader: AvatarMeshLoader, error: AvatarMeshMissingError
   console.warn(`mind-faces: ${error.message}; ${error.shape} is drawn as its flat silhouette`);
 }
 
+/** The accessories each loader was found to lack (null: a view with no loader), warned once each. */
+const warnedAccessories = new WeakMap<object, Set<BodyAccessoryId>>();
+const NO_LOADER = {};
+
+function warnAccessoryOnce(loader: AccessoryMeshLoader | null, id: BodyAccessoryId, why: string): void {
+  const warned = warnedAccessories.get(loader ?? NO_LOADER) ?? new Set<BodyAccessoryId>();
+  warnedAccessories.set(loader ?? NO_LOADER, warned);
+  if (warned.has(id)) return;
+  warned.add(id);
+  console.warn(`mind-faces: ${why}; the ${id} accessory is not drawn`);
+}
+
+const isBodyAccessory = (id: string): id is BodyAccessoryId => (BODY_ACCESSORIES as readonly string[]).includes(id);
+
+/** The body accessories' rest outlines (61 KB of paths), loaded the first time a face wears one, so a page
+ *  that never dresses its faces does not carry them. */
+interface Outlines { readonly ACCESSORY_SILHOUETTES: typeof ACCESSORY_SILHOUETTES; readonly ACCESSORY_SILHOUETTE_ROLES: typeof ACCESSORY_SILHOUETTE_ROLES }
+let outlines: Outlines | null = null;
+let outlinesLoading: Promise<Outlines> | null = null;
+const loadOutlines = (): Promise<Outlines> => {
+  outlinesLoading ??= import('./accessorySilhouettes.js').then(
+    (module) => (outlines = module),
+    (error: unknown) => { outlinesLoading = null; throw error; },
+  );
+  return outlinesLoading;
+};
+
+/** One moment of the body as an exposure draws it: its pose (head · spin · orientation), what its
+ *  accessories ride (head · spin · ride), its stretch, its roll's place on the tracks and the jitter. */
+interface Moment {
+  readonly world: Mat3;
+  readonly carry: Mat3;
+  readonly height: number;
+  readonly track: AccessoryTrackPhase | null;
+  readonly jitter: readonly [number, number];
+}
+
+/** A body that is not turning: MIN_EXPOSURES copies of one moment, each at its own jitter. */
+const stillMoments = (world: Mat3, carry: Mat3, height: number, track: AccessoryTrackPhase | null): Moment[] =>
+  Array.from({ length: MIN_EXPOSURES }, (_, i) => ({ world, carry, height, track, jitter: exposureJitter(i) }));
+
 export class AvatarView implements RigRenderer {
   private readonly root: HTMLElement;
   private readonly env: AvatarViewEnv;
@@ -155,6 +214,12 @@ export class AvatarView implements RigRenderer {
   private traits: { glyph: string; traits: FaceTraits } | null = null;
   private accessories: AvatarAccessories = {};
   private accessoriesKey = '{}';
+  /** The body accessories' fetches under way (or waiting to retry), the ones the loader lacks, the retry
+   *  timers, and the outlines last painted (by colour). */
+  private readonly accessoryWait = new Set<BodyAccessoryId>();
+  private readonly accessoryMissing = new Set<BodyAccessoryId>();
+  private readonly accessoryRetry = new Map<BodyAccessoryId, ReturnType<typeof setTimeout>>();
+  private outfitCache: { key: string; parts: AvatarOutfitPart[] } | null = null;
   /** The rig, the body with its silhouette, and the face plane (avatarRest.ts). */
   private nodes!: AvatarRestNodes;
   private size: FaceSize;
@@ -244,8 +309,61 @@ export class AvatarView implements RigRenderer {
     if (before.eyes?.id !== this.accessories.eyes?.id || before.face?.id !== this.accessories.face?.id) {
       this.accessoryMotion.reset();
     }
+    // A body accessory, its colour or the tint: the body is drawn again whatever the drift throttle.
+    this.drawnKey = null;
+    this.outfitCache = null;
     if (!this.isLive) this.paintRest();
-    else this.nodes.plane.setAccessories(this.accessories);
+    else {
+      this.nodes.plane.setAccessories(this.accessories);
+      this.paintFraming(this.roll.colour);
+    }
+  }
+
+  /** The worn body accessories the view can draw: in the head slot, then the neck's; none the loader
+   *  lacks (or with no loader). */
+  private bodyWorn(): Array<{ id: BodyAccessoryId; pick: AccessoryPick }> {
+    const worn: Array<{ id: BodyAccessoryId; pick: AccessoryPick }> = [];
+    for (const slot of ['head', 'neck'] as const) {
+      const pick = this.accessories[slot];
+      if (!pick || !isBodyAccessory(pick.id)) continue;
+      if (!this.env.accessories) { warnAccessoryOnce(null, pick.id, 'no env.accessories loader'); continue; }
+      if (!this.accessoryMissing.has(pick.id)) worn.push({ id: pick.id, pick });
+    }
+    return worn;
+  }
+
+  /** The framing now: a head accessory's, when one is drawn. */
+  private get view(): BodyView {
+    return this.bodyWorn().some(({ pick }) => pick === this.accessories.head) ? HEAD_ACCESSORY_VIEW : NO_VIEW;
+  }
+
+  /** The body accessories' outlines on this shape, in their colours for a body of `colour`. */
+  private outfitOf(colour: readonly [number, number, number]): AvatarOutfitPart[] {
+    const worn = this.bodyWorn();
+    if (worn.length === 0) return [];
+    if (!outlines) {
+      // Painted once they are here (a live face's next frame paints them anyway).
+      void loadOutlines().then(() => { this.outfitCache = null; if (!this.disposed && !this.isLive) this.paintRest(); }, () => {});
+      return [];
+    }
+    const { ACCESSORY_SILHOUETTES: paths, ACCESSORY_SILHOUETTE_ROLES: roles } = outlines;
+    const tint = this.accessories.tint === true;
+    // Only a tinted accessory's colours follow the body's.
+    const key = tint ? colour.map((c) => Math.round(c * 4)).join(',') : '';
+    if (this.outfitCache?.key === key) return this.outfitCache.parts;
+    const body: [number, number, number] = [colour[0], colour[1], colour[2]];
+    const parts = worn.flatMap(({ id, pick }) => {
+      const colours = accessoryColours(id, pick, body, tint);
+      return paths[this.shape.id][id].map((d, i) => ({ d, fill: colours[roles[id][i] ?? 'main'] }));
+    });
+    this.outfitCache = { key, parts };
+    return parts;
+  }
+
+  /** The silhouette's framing and the body accessories' outlines, for a body of `colour`. */
+  private paintFraming(colour: readonly [number, number, number]): void {
+    this.writer.put(this.nodes.silhouette, 'viewBox', silhouetteViewBox(this.view));
+    paintOutfit(this.nodes, this.writer, this.outfitOf(colour));
   }
 
   /** Read and keep a value; whether it differs from the one worn. */
@@ -295,6 +413,8 @@ export class AvatarView implements RigRenderer {
     this.disposed = true;
     this.isLive = false;
     clearTimeout(this.meshRetry);
+    for (const timer of this.accessoryRetry.values()) clearTimeout(timer);
+    this.accessoryRetry.clear();
     for (const cleanup of this.cleanups.splice(0)) cleanup();
     this.surface?.dispose();
     this.surface = null;
@@ -353,6 +473,7 @@ export class AvatarView implements RigRenderer {
 
   private paintColour(colour: readonly [number, number, number]): void {
     this.writer.put(this.nodes.hull, 'fill', rgbCss(colour));
+    this.paintFraming(colour);
     this.nodes.plane.paintColour(colour);
   }
 
@@ -360,16 +481,64 @@ export class AvatarView implements RigRenderer {
     if (this.disposed) return;
     paintAvatarRest(this.root, this.nodes, this.writer, {
       state: this.roll.state, glyph: this.roll.glyph, colour: this.roll.colour, placement: this.placement,
-      accessories: this.accessories,
+      accessories: this.accessories, outfit: this.outfitOf(this.roll.colour), view: this.view,
     });
     delete this.root.dataset.rolling;
     // Reduced motion and forced colours draw no GPU frame: the silhouette.
     if (this.flat || this.env.reducedMotion()) { this.showBody('silhouette'); return; }
-    this.paintBody(stillExposures(this.roll.orientation, 1), 0, this.roll.colour, true);
+    this.paintBody(stillMoments(this.roll.orientation, RIDE_AT_REST.ride, 1, null), 0, this.roll.colour, true);
+  }
+
+  /** The body accessories of a frame, or null while one of them is still loading (its fetch started). */
+  private accessoryFrames(moments: readonly Moment[], colour: readonly [number, number, number]): AccessoryFrame[] | null {
+    const frames: AccessoryFrame[] = [];
+    let loading = false;
+    const body: [number, number, number] = [colour[0], colour[1], colour[2]];
+    for (const { id, pick } of this.bodyWorn()) {
+      const mesh = this.env.accessories!.get(id);
+      if (!mesh) { loading = true; this.waitForAccessory(id); continue; }
+      frames.push({
+        id, mesh,
+        colours: accessoryPartColours(mesh, accessoryColours(id, pick, body, this.accessories.tint === true)),
+        poses: moments.map((m) => accessoryPose(mesh, this.shape.id, m.carry, m.height, m.track)),
+      });
+    }
+    return loading ? null : frames;
+  }
+
+  /** Fetch a body accessory once; after a failure, wait out the loader's backoff and ask again from a
+   *  later frame. One the loader lacks is warned about once and left out. */
+  private waitForAccessory(id: BodyAccessoryId): void {
+    const loader = this.env.accessories;
+    if (!loader || this.accessoryWait.has(id) || this.accessoryMissing.has(id)) return;
+    this.accessoryWait.add(id);
+    const settle = () => {
+      this.drawnKey = null;
+      this.outfitCache = null;
+      if (!this.isLive) this.paintRest();
+    };
+    loader.load(id).then(() => {
+      this.accessoryWait.delete(id);
+      if (!this.disposed) settle();
+    }, (error: unknown) => {
+      if (this.disposed) return;
+      if (error instanceof AccessoryMeshMissingError) {
+        this.accessoryMissing.add(id);
+        this.accessoryWait.delete(id);
+        warnAccessoryOnce(loader, id, error.message);
+        settle();
+        return;
+      }
+      this.accessoryRetry.set(id, setTimeout(() => {
+        this.accessoryRetry.delete(id);
+        this.accessoryWait.delete(id);
+        if (!this.disposed && !this.isLive) this.paintRest();
+      }, loader.retryIn(id)));
+    });
   }
 
   /** Hand the GPU a body. `force` skips the drift throttle (a rest frame, a new colour or size). */
-  private paintBody(exposures: BodyExposure[], motion: number, colour: readonly [number, number, number], force: boolean): void {
+  private paintBody(moments: Moment[], motion: number, colour: readonly [number, number, number], force: boolean): void {
     if (!this.surface) return;
     if (this.env.hidden()) {
       // Not drawn while hidden (it may never be shown): the silhouette until the page is back.
@@ -380,7 +549,17 @@ export class AvatarView implements RigRenderer {
     if (this.pixels.width === 0) this.measure();
     const { width, height } = this.pixels;
     if (width === 0 || height === 0) return;
-    const frame: BodyFrame = { shape: this.shape.id, width, height, colour: [colour[0], colour[1], colour[2]], motion, exposures };
+    const accessories = this.accessoryFrames(moments, colour);
+    if (!accessories) {
+      // The silhouette (with the accessory's outline) until its mesh is here, as for the body's.
+      this.showBody('silhouette');
+      return;
+    }
+    const exposures = moments.map((m) => bodyMatrices(m.world, m.height, m.jitter));
+    const frame: BodyFrame = {
+      shape: this.shape.id, width, height, colour: [colour[0], colour[1], colour[2]], motion, exposures,
+      view: this.view, accessories,
+    };
     const key = frameKey(frame);
     if (key === this.drawnKey) return;
     if (!force && this.sinceDrawn < DRIFT_FRAME_MS) return;
@@ -437,17 +616,20 @@ export class AvatarView implements RigRenderer {
    * spin's at the same moment, under the head's pose of now. How many, and how long the shutter stays
    * open, come from how far its edge travels (`fitShutter`, `edgeTravel`).
    */
-  private blurred(headTurn: Mat3, frame: RollFrame): BodyExposure[] {
+  private blurred(headTurn: Mat3, frame: RollFrame): Moment[] {
     if (this.boxPx === 0) this.measure();
     const turn: Turn | null = frame.progress === null ? null : this.roll.rolling;
     const p = frame.progress ?? 0;
-    const poseAgo = (ago: number, jitter?: readonly [number, number]): BodyExposure => {
+    const poseAgo = (ago: number, jitter: readonly [number, number] = [0, 0]): Moment => {
       const at = turn ? this.roll.sample(turnProgressAt(p, turn.ms, ago))! : frame;
       const spun = this.spin.sample(ago);
-      return bodyMatrices(mul(headTurn, mul(spun.matrix, at.orientation)), at.stretch * spun.stretch, jitter);
+      const head = mul(headTurn, spun.matrix);
+      return { world: mul(head, at.orientation), carry: mul(head, at.ride.ride), height: at.stretch * spun.stretch, track: at.ride.track, jitter };
     };
-    const travel = (ms: number) =>
-      edgeTravel(Array.from({ length: TRAVEL_PIECES + 1 }, (_, k) => poseAgo((ms * k) / TRAVEL_PIECES).matrix), this.boxPx);
+    const travel = (ms: number) => edgeTravel(Array.from({ length: TRAVEL_PIECES + 1 }, (_, k) => {
+      const m = poseAgo((ms * k) / TRAVEL_PIECES);
+      return bodyMatrices(m.world, m.height).matrix;
+    }), this.boxPx);
     const { ms, count } = fitShutter(travel, this.shutterMs, this.env.maxExposures);
     return exposureAges(ms, count).map((ago, i) => poseAgo(ago, exposureJitter(i)));
   }
@@ -477,18 +659,19 @@ export class AvatarView implements RigRenderer {
     if (flat) {
       // The silhouette never turns: the face stays where the layout puts it, and lives.
       this.showBody('silhouette');
-      this.nodes.plane.place(facePlaneTransform({ rotX: 0, rotY: 0, rotZ: 0 }, FACE_AT_REST, NO_FACE_TURN, this.placement), frame.faceOpacity);
+      this.nodes.plane.place(facePlaneTransform({ rotX: 0, rotY: 0, rotZ: 0 }, FACE_AT_REST, NO_FACE_TURN, this.placement, this.view), frame.faceOpacity);
     } else {
       const headTurn = headMatrix(head.rotX, head.rotY, head.rotZ);
       const headMotion = Math.min(ANGULAR_MOTION_MAX, speed * a * HEAD_GAIN * ANGULAR_MOTION_GAIN);
       const motion = avatarMotion(frame.motion, spin.motion, headMotion);
       // A turn or the spin redraws every frame, blurred; the head's drift alone at 30 fps at most.
       const moving = frame.progress !== null || this.spin.turning;
-      const exposures = moving && this.shutterMs > 0
+      const turned = mul(headTurn, spin.matrix);
+      const moments = moving && this.shutterMs > 0
         ? this.blurred(headTurn, frame)
-        : stillExposures(mul(mul(headTurn, spin.matrix), frame.orientation), frame.stretch * spin.stretch);
-      this.paintBody(exposures, motion, frame.colour, moving);
-      this.nodes.plane.place(facePlaneTransform(face, spin.face, frame.faceTurn, this.placement), frame.faceOpacity);
+        : stillMoments(mul(turned, frame.orientation), mul(turned, frame.ride.ride), frame.stretch * spin.stretch, frame.ride.track);
+      this.paintBody(moments, motion, frame.colour, moving);
+      this.nodes.plane.place(facePlaneTransform(face, spin.face, frame.faceTurn, this.placement, this.view), frame.faceOpacity);
     }
     this.nodes.plane.paintEyes(pose, a);
     this.nodes.plane.paintMouth(mouth, a);
@@ -520,10 +703,23 @@ export function frameKey(frame: BodyFrame): string {
   const r = (v: number) => Math.round(v / step);
   // The sheen moves a colour channel by at most (224 − 0) × 0.92 × Δmotion levels: steps of 1/512 keep
   // that under half a level.
-  const parts: number[] = [frame.width, frame.height, ...frame.colour.map((c) => Math.round(c * 4)), Math.round(frame.motion * MOTION_KEY_STEPS)];
+  const view = frame.view ?? NO_VIEW;
+  const parts: Array<number | string> = [
+    frame.width, frame.height, ...frame.colour.map((c) => Math.round(c * 4)), Math.round(frame.motion * MOTION_KEY_STEPS),
+    r(view.zoom), r(view.drop / 50),
+  ];
   for (const e of frame.exposures) {
     for (const row of e.matrix) parts.push(r(row[0]), r(row[1]), r(row[2]));
     parts.push(r(e.jitter[0]), r(e.jitter[1]));
+  }
+  // The accessories: each one's colours, and its matrices and offset (box units: 50 to a matrix
+  // entry's unit) as the body's; the sets' blend in steps of 1/256.
+  for (const a of frame.accessories ?? []) {
+    parts.push(a.id, ...a.colours.flatMap((c) => c.map((v) => Math.round(v * 4))));
+    for (const pose of a.poses) {
+      for (const row of pose.matrix) parts.push(r(row[0]), r(row[1]), r(row[2]));
+      parts.push(...pose.offset.map((v) => r(v / 50)), pose.a, pose.b, Math.round(pose.t * 256));
+    }
   }
   return parts.join(',');
 }

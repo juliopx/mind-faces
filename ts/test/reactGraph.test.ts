@@ -3,6 +3,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { BODY_ACCESSORIES } from '../src/avatar/accessoryWear.js';
 import { AVATAR_SHAPES } from '../src/core/avatarShapes.js';
 
 /*
@@ -95,10 +96,16 @@ describe('mind-faces/react', () => {
 describe('mind-faces/avatar/lean', () => {
   const { files, lazy } = entryChunk('src/avatar/lean.ts');
 
-  it('names no shape\'s mesh: its one lazy import is the shared triangles', () => {
-    expect([...lazy]).toEqual(['src/avatar/meshes/topology.ts']);
+  it('names no shape\'s mesh: its lazy imports are the shared triangles and the accessories\' outlines', () => {
+    expect([...lazy].sort()).toEqual(['src/avatar/accessorySilhouettes.ts', 'src/avatar/meshes/topology.ts']);
     expect(files.has('src/avatar/meshes.ts')).toBe(false);
     expect(files.has('src/avatar/avatarView.ts')).toBe(false);
+  });
+
+  it('names no body accessory\'s mesh either, and loads their outlines only when one is worn', () => {
+    expect(files.has('src/avatar/accessoryMeshes.ts')).toBe(false);
+    expect(files.has('src/avatar/accessorySilhouettes.ts')).toBe(false);
+    expect([...files].filter((f) => f.startsWith('src/avatar/accessories/'))).toEqual([]);
   });
 });
 
@@ -108,5 +115,13 @@ describe('mind-faces/avatar', () => {
     expect([...lazy].filter((f) => f.startsWith('src/avatar/meshes/')).sort()).toEqual(
       [...AVATAR_SHAPES.map((id) => `src/avatar/meshes/${id}.ts`), 'src/avatar/meshes/topology.ts'].sort(),
     );
+  });
+
+  it('reaches every body accessory\'s mesh, each through its own import()', () => {
+    const { files, lazy } = entryChunk('src/avatar/index.ts');
+    expect([...lazy].filter((f) => f.startsWith('src/avatar/accessories/')).sort()).toEqual(
+      BODY_ACCESSORIES.map((id) => `src/avatar/accessories/${id}.ts`).sort(),
+    );
+    expect([...files].filter((f) => f.startsWith('src/avatar/accessories/'))).toEqual([]);
   });
 });

@@ -1,6 +1,7 @@
 import type { AvatarShapeId } from '../core/avatarShapes.js';
 import type { AvatarBackend, AvatarGpuStats, AvatarSurface } from './avatarGpu.js';
-import { EXPOSURE_FLOATS, packExposure, targetBytes } from './avatarShading.js';
+import type { LoadedAccessoryMesh } from './accessoryLoader.js';
+import { ACCESSORY_FLOATS, EXPOSURE_FLOATS, packAccessory, packExposure, targetBytes } from './avatarShading.js';
 import type { LoadedAvatarMesh } from './meshLoader.js';
 import { LiveSizes } from './targetSize.js';
 
@@ -16,7 +17,8 @@ import { LiveSizes } from './targetSize.js';
  * The drawing is the WebGPU backend's (webgpuBackend.ts), in GLSL: n exposures (8 at rest, up to 16
  * or 32 in a turn) added into an RGBA16F target (RGBA8 where float targets are missing, as the
  * prototype falls back), then copied into the canvas's corner. No MSAA: the jittered exposures are
- * the edge's antialiasing.
+ * the edge's antialiasing. The body accessories are drawn in each exposure's depth pass and colour pass
+ * with the body, one draw each (ACC_VERT, ACC_FRAG).
  */
 
 export const BODY_VERT = `#version 300 es
@@ -49,6 +51,45 @@ void main() {
   o = vec4(c, 1.0) * extra.w;
 }`;
 
+/** A body accessory's shaders: its vertex sets a and b (12 bytes a vertex, accessoryCodec.ts) blended
+ *  by t, placed by its matrix and offset, each part in its own colour with the body's sheen. */
+export const ACC_VERT = `#version 300 es
+precision highp float;
+layout(std140) uniform Acc { vec4 m0; vec4 m1; vec4 m2; vec4 n0; vec4 n1; vec4 n2; vec4 offset; vec4 extra; vec4 part[8]; };
+layout(location = 0) in vec3 a_position;
+layout(location = 1) in vec2 a_normal;
+layout(location = 2) in uint a_part;
+layout(location = 3) in vec3 b_position;
+layout(location = 4) in vec2 b_normal;
+out vec3 v_normal;
+flat out uint v_part;
+invariant gl_Position;
+vec3 octDecode(vec2 e) {
+  vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+  if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+  return normalize(n);
+}
+void main() {
+  vec3 q = mix(a_position, b_position, offset.w) * (32767.0 / 512.0);
+  vec3 p = mat3(m0.xyz, m1.xyz, m2.xyz) * q + offset.xyz;
+  v_normal = mat3(n0.xyz, n1.xyz, n2.xyz) * mix(octDecode(a_normal), octDecode(b_normal), offset.w);
+  v_part = a_part;
+  gl_Position = vec4(p.xy / 50.0 + extra.xy, -p.z / 100.0, 1.0);
+}`;
+
+export const ACC_FRAG = `#version 300 es
+precision highp float;
+layout(std140) uniform Acc { vec4 m0; vec4 m1; vec4 m2; vec4 n0; vec4 n1; vec4 n2; vec4 offset; vec4 extra; vec4 part[8]; };
+in vec3 v_normal;
+flat in uint v_part;
+out vec4 o;
+void main() {
+  vec3 n = normalize(v_normal);
+  float fresnel = pow(1.0 - clamp(n.z, 0.0, 1.0), 3.0);
+  vec3 c = mix(part[min(v_part, 7u)].rgb, vec3(224.0 / 255.0), clamp(0.04 + fresnel, 0.0, 0.92) * extra.w);
+  o = vec4(c, 1.0) * extra.z;
+}`;
+
 const COPY_VERT = `#version 300 es
 void main() {
   gl_Position = vec4(float((gl_VertexID << 1) & 2) * 2.0 - 1.0, float(gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0);
@@ -60,6 +101,16 @@ out vec4 o;
 void main() { o = texelFetch(u_sum, ivec2(gl_FragCoord.xy), 0); }`;
 
 const UNIFORM_SLOTS = 32;
+/** Two body accessories (a head's and a neck's) in each exposure. */
+const ACCESSORY_SLOTS = 2 * UNIFORM_SLOTS;
+
+/** An accessory's buffers on one body: its vertex sets and its triangles. */
+interface AccessoryBuffers {
+  vao: WebGLVertexArrayObject;
+  vbo: WebGLBuffer;
+  setBytes: number;
+  count: number;
+}
 
 type AnyCanvas = OffscreenCanvas | HTMLCanvasElement;
 
@@ -124,9 +175,15 @@ export class WebGl2Backend implements AvatarBackend {
   private readonly canvas: AnyCanvas;
   private readonly gl: WebGL2RenderingContext;
   private readonly body: WebGLProgram;
+  private readonly accessory: WebGLProgram;
   private readonly copy: WebGLProgram;
   private readonly ubo: WebGLBuffer;
+  private readonly accUbo: WebGLBuffer;
+  private readonly accStaging: Float32Array;
+  /** Each accessory's buffers per body (`<id>:<shape>`; a mount accessory's are the same on every body). */
+  private readonly accessories = new Map<string, AccessoryBuffers>();
   private readonly slot: number;
+  private readonly accSlot: number;
   private readonly staging: Float32Array;
   private readonly floatSum: boolean;
   private readonly empty: WebGLVertexArrayObject;
@@ -142,22 +199,30 @@ export class WebGl2Backend implements AvatarBackend {
   /** The backend once its programs have linked (they compile off the main thread where the driver can). */
   static async create(canvas: AnyCanvas, gl: WebGL2RenderingContext): Promise<WebGl2Backend> {
     const body = startProgram(gl, BODY_VERT, BODY_FRAG);
+    const accessory = startProgram(gl, ACC_VERT, ACC_FRAG);
     const copy = startProgram(gl, COPY_VERT, COPY_FRAG);
-    await linked(gl, [body, copy]);
-    return new WebGl2Backend(canvas, gl, body.program, copy.program);
+    await linked(gl, [body, accessory, copy]);
+    return new WebGl2Backend(canvas, gl, body.program, accessory.program, copy.program);
   }
 
-  private constructor(canvas: AnyCanvas, gl: WebGL2RenderingContext, body: WebGLProgram, copy: WebGLProgram) {
+  private constructor(canvas: AnyCanvas, gl: WebGL2RenderingContext, body: WebGLProgram, accessory: WebGLProgram, copy: WebGLProgram) {
     this.canvas = canvas;
     this.gl = gl;
     this.body = body;
+    this.accessory = accessory;
     this.copy = copy;
     gl.uniformBlockBinding(this.body, gl.getUniformBlockIndex(this.body, 'Body'), 0);
+    gl.uniformBlockBinding(this.accessory, gl.getUniformBlockIndex(this.accessory, 'Acc'), 0);
     this.slot = Math.max(EXPOSURE_FLOATS * 4, gl.getParameter(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT) as number);
     this.ubo = gl.createBuffer()!;
     gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo);
     gl.bufferData(gl.UNIFORM_BUFFER, this.slot * UNIFORM_SLOTS, gl.DYNAMIC_DRAW);
     this.staging = new Float32Array((this.slot / 4) * UNIFORM_SLOTS);
+    this.accSlot = Math.max(ACCESSORY_FLOATS * 4, gl.getParameter(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT) as number);
+    this.accUbo = gl.createBuffer()!;
+    gl.bindBuffer(gl.UNIFORM_BUFFER, this.accUbo);
+    gl.bufferData(gl.UNIFORM_BUFFER, this.accSlot * ACCESSORY_SLOTS, gl.DYNAMIC_DRAW);
+    this.accStaging = new Float32Array((this.accSlot / 4) * ACCESSORY_SLOTS);
     // A float sum: RGBA16F is renderable with either extension (Safari exposes the half-float one).
     this.floatSum = gl.getExtension('EXT_color_buffer_float') !== null || gl.getExtension('EXT_color_buffer_half_float') !== null;
     // The copy reads texture unit 0, always.
@@ -237,6 +302,33 @@ export class WebGl2Backend implements AvatarBackend {
     for (let e = 0; e < n; e++) packExposure(frame, e, extent, this.staging, (e * this.slot) / 4);
     gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo);
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, this.staging, 0, ((n - 1) * this.slot) / 4 + EXPOSURE_FLOATS);
+    // The accessories: exposure e's of accessory k in slot e · 2 + k.
+    const worn = (frame.accessories ?? []).slice(0, 2);
+    const buffers = worn.map((a) => this.uploadAccessory(a.mesh, frame.shape));
+    if (worn.length > 0) {
+      for (let e = 0; e < n; e++) for (let k = 0; k < worn.length; k++) packAccessory(frame, k, e, this.accStaging, ((e * 2 + k) * this.accSlot) / 4);
+      gl.bindBuffer(gl.UNIFORM_BUFFER, this.accUbo);
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, this.accStaging, 0, (((n - 1) * 2 + worn.length - 1) * this.accSlot) / 4 + ACCESSORY_FLOATS);
+    }
+    const drawAccessories = (e: number) => {
+      if (worn.length === 0) return;
+      gl.useProgram(this.accessory);
+      for (let k = 0; k < worn.length; k++) {
+        const pose = worn[k]!.poses[e]!, b = buffers[k]!;
+        gl.bindBufferRange(gl.UNIFORM_BUFFER, 0, this.accUbo, (e * 2 + k) * this.accSlot, ACCESSORY_FLOATS * 4);
+        gl.bindVertexArray(b.vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, b.vbo);
+        // Sets a and b: the same layout at each set's offset.
+        for (const [at, set] of [[0, pose.a], [3, pose.b]] as const) {
+          gl.vertexAttribPointer(at, 3, gl.SHORT, true, 12, set * b.setBytes);
+          gl.vertexAttribPointer(at + 1, 2, gl.BYTE, true, 12, set * b.setBytes + 6);
+        }
+        gl.vertexAttribIPointer(2, 1, gl.UNSIGNED_BYTE, 12, pose.a * b.setBytes + 8);
+        gl.drawElements(gl.TRIANGLES, b.count, gl.UNSIGNED_SHORT, 0);
+      }
+      gl.useProgram(this.body);
+      gl.bindVertexArray(vao);
+    };
     // The target (and the shared canvas) at the largest live face's size; this frame in its
     // lower-left corner.
     const sum = this.fitTarget()!;
@@ -265,10 +357,13 @@ export class WebGl2Backend implements AvatarBackend {
       gl.colorMask(false, false, false, false);
       gl.depthFunc(gl.LESS);
       gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
+      drawAccessories(e);
       gl.colorMask(true, true, true, true);
       gl.depthMask(false);
       gl.depthFunc(gl.EQUAL);
+      bind(e);
       gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
+      drawAccessories(e);
     }
     gl.depthMask(true);
     gl.depthFunc(gl.LESS);
@@ -310,6 +405,29 @@ export class WebGl2Backend implements AvatarBackend {
     this.meshes.set(mesh.id, vao);
     this.stats.meshBytes += mesh.vertices.byteLength;
     return vao;
+  }
+
+  /** An accessory's buffers on a body, uploaded once: a mount accessory's one set serves every body. */
+  private uploadAccessory(mesh: LoadedAccessoryMesh, shape: Parameters<LoadedAccessoryMesh['sets']>[0]): AccessoryBuffers {
+    const key = mesh.placement === 'mount' ? mesh.id : `${mesh.id}:${shape}`;
+    const known = this.accessories.get(key);
+    if (known) return known;
+    const gl = this.gl;
+    const sets = mesh.sets(shape);
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, sets, gl.STATIC_DRAW);
+    for (const at of [0, 1, 2, 3, 4]) gl.enableVertexAttribArray(at);
+    const ibo = gl.createBuffer()!;
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    const buffers = { vao, vbo, setBytes: mesh.vertexCount * 12, count: mesh.indices.length };
+    this.accessories.set(key, buffers);
+    this.stats.meshBytes += sets.byteLength + mesh.indices.byteLength;
+    return buffers;
   }
 
   /** The target at the largest live face's size, the shared canvas resized with it: reallocated when
