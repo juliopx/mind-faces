@@ -163,13 +163,17 @@ whatever moves it.
   where two materials meet the edge is antialiased between their two colours: a silhouette edge over a
   surface of another material, and the line where a hat sinks into the head (its distance from the
   depths' difference over its gradient). An edge hidden behind a surface of its own material (a brim's
-  back behind the crown) is no edge between two. Accessory colours take the body's sheen rule per pixel
-  and are dithered on RGB565 targets. The accessory edges are welded by position when one is put on.
+  back behind the crown) is no edge between two. Accessory colours take the body's sheen rule (one function
+  for both) from a table per material and fresnel, built again only when the motion's share, a colour or the
+  format changes (still, one pixel per material), and are dithered on RGB565 targets by the body's helpers
+  (`mc_dither_565`, `mc_dither_px`). The accessories' adjacency is baked (welded by position at bake time).
 - **Levels of detail.** The web and the desktop library (level 4) draw the web's meshes; the watch (level 3)
   draws its own, within 200 triangles for a hat and 250 for neckwear (`mc_acc_bodies`).
-- **Work memory.** Dressed, a mesh body needs more work memory: `mind_cubo_avatar_work_size()` is 188,468
-  bytes at level 3 (the hexagonal prism with the largest hat and the scarf), where 134,084 draws every shape
-  undressed. With less, the body is drawn without its accessories.
+- **Work memory.** Dressed, a mesh body needs more work memory: `mind_cubo_avatar_work_size()` is 192,092
+  bytes at level 3 (the hexagonal prism with the largest hat and the scarf, and the accessories' 6 KB tone
+  table), where `mind_cubo_avatar_work_size_bare()`, 134,084, draws every shape undressed. With less than the
+  dressed size, the body is drawn without its accessories. The desktop library starts bare and grows to the
+  dressed size on the first head or neck accessory.
 
 ## Motion
 

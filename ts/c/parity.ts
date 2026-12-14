@@ -224,10 +224,11 @@ interface MountPath {
 const I3: Mat3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const norm3 = (v: Vec3): Vec3 => { const n = Math.hypot(v[0], v[1], v[2]); return [v[0] / n, v[1] / n, v[2] / n]; };
 
-/** A cubo roll a half turn about its own x from a landed quarter (its y on the view's -z), a spin shape's
- *  turn once round, a hop, and a cushion roll under the thinking spin. */
+/** A cubo roll a half turn from a landed quarter (turned a quarter about z), about the axis that is its
+ *  rest x (track 0: its samples differ, so the blend is between two different mounts), a spin shape's
+ *  turn once round, a hop, and a cushion roll (track 2) under the thinking spin. */
 export const PARITY_MOUNT_PATHS: readonly MountPath[] = [
-  { shape: 'cubo', axis: [1, 0, 0], angle: -Math.PI, ms: 900, u: [0.31, 0.72, 0.4, 0.15, 0.88, 0.6, 0.27, 0.53, 0.66], spin: false, turned: [[0, -1, 0], [1, 0, 0], [0, 0, 1]] },
+  { shape: 'cubo', axis: [0, 1, 0], angle: -Math.PI, ms: 900, u: [0.31, 0.72, 0.4, 0.15, 0.88, 0.6, 0.27, 0.53, 0.66], spin: false, turned: [[0, -1, 0], [1, 0, 0], [0, 0, 1]] },
   { shape: 'bola', axis: norm3([0.2, 0.95, -0.25]), angle: 2 * Math.PI, ms: 1300, u: [0.8, 0.1, 0.45, 0.62, 0.3, 0.2, 0.9, 0.41, 0.35], spin: false, turned: I3 },
   { shape: 'gota', axis: [0, 1, 0], angle: 0, ms: 520, u: [0.12, 0.55, 0.7, 0.33, 0.81, 0.05, 0.47, 0.6, 0.5], spin: false, turned: I3 },
   { shape: 'cojin', axis: [0, 0, 1], angle: Math.PI / 2, ms: 700, u: [0.5, 0.95, 0.21, 0.74, 0.18, 0.66, 0.1, 0.38, 0.72], spin: true, turned: I3 },

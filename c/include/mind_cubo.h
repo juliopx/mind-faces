@@ -335,10 +335,13 @@ const mind_cubo_mesh_t *mind_cubo_avatar_baked_mesh(int shape);
  *  drawn with a depth per pixel of its row, and that needs a little more work memory. */
 bool mind_cubo_avatar_self_hiding(int shape);
 /** The work memory any shape fits in wearing any body accessories (the largest mesh with its depth, and
- *  room for the largest head and neck accessories): allocate it once (PSRAM on the watch) and give it
- *  to every mind_cubo_set_avatar. Level 3: 188,468 bytes (the host tests hold it); 134,084 still draws
- *  every shape, without its body accessories. */
+ *  room for the largest head and neck accessories and their tones): allocate it once (PSRAM on the
+ *  watch) and give it to every mind_cubo_set_avatar. Level 3: 192,092 bytes (the host tests hold it). */
 size_t mind_cubo_avatar_work_size(void);
+/** The work memory any shape fits in bare: with it mind_cubo_set_avatar draws every shape, without its
+ *  body accessories (a dress is ignored, the view not zoomed). Level 3: 134,084 bytes (the host tests
+ *  hold it). Grow it to mind_cubo_avatar_work_size and call mind_cubo_set_avatar again to dress. */
+size_t mind_cubo_avatar_work_size_bare(void);
 /** The shape the renderer draws (mind_cubo_set_avatar's), or MIND_CUBO_AVATAR_CUSTOM after
  *  mind_cubo_set_mesh with a mesh that is not a cube. */
 #define MIND_CUBO_AVATAR_CUSTOM (-1)

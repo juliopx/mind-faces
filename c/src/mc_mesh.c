@@ -50,10 +50,7 @@ typedef struct { uint16_t a, b; int16_t y0, y1; float iy, il2; } rim_t; /* 1 / i
 /* A body accessory drawn as a piece of the mesh (mc_body_dress). */
 typedef struct {
     const mc_acc_body_t *acc;
-    int shape;               /* the body its adjacency was welded on */
     uint8_t mat;             /* its main colour's material (its dark one + 1, its accent + 2) */
-    uint16_t *adj;           /* per triangle edge, the triangle across it (0xFFFF: none), welded by position */
-    int adj_cap;             /* triangles room for */
     float m[3][3], n[3][3], off[3]; /* this frame: box units from its own, its normals, its place */
     int set_a, set_b;        /* the vertex sets (one built in place: blended), and how far between */
     float set_t;
@@ -107,6 +104,7 @@ static MC_COLD struct {
     uint8_t *inner;          /* per silhouette edge: whether the body goes on beyond it (EDGE_*) */
     uint16_t *under;         /* dressed: MC_BODY_TASKS rows, the listed triangle under each pixel's owner */
     uint16_t *mix;           /* dressed: MC_BODY_TASKS rows, each pixel's materials (mc_body_mix) */
+    uint32_t *acc_tones;     /* dressed: the accessories' tones (mc_body_acc_tones) */
     uint32_t spare_rows;     /* rows drawn without depth by a task beyond MC_BODY_TASKS (a statistic) */
 } D;
 
@@ -263,14 +261,14 @@ static void totals(const mind_cubo_mesh_t *mesh, bool dress, int *nv, int *nt, i
 
 /* What a self-hiding (or dressed) frame adds: a depth per vertex, a plane per triangle, a row of
  * depths per task; dressed, the rows of what is under each pixel and of its materials, a material per
- * triangle and per silhouette edge, and each piece's welded edges. */
+ * triangle and per silhouette edge, and the accessories' tones (MC_ACC_TONES). */
 static size_t deep_size_of(int nv, int nt, int rims, bool dress)
 {
     size_t n = (size_t)nv * 4 + (size_t)nt * 12 + (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2
         + (size_t)MC_BODY_TASKS * 2 * ROW_WORDS * 4 + (size_t)nt * 8 + align4((size_t)rims);
     if (dress) {
         n += (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 4 + align4((size_t)nt) + align4((size_t)rims);
-        for (int w = 0; w < MC_PIECES; w++) n += align4((size_t)acc_need(w)->nt * 6);
+        n += (size_t)MC_ACC_TONES * 4;
     }
     return n;
 }
@@ -349,11 +347,7 @@ bool mc_body_set_mesh(const mind_cubo_mesh_t *mesh, bool self_hiding, void *work
         if (dress) {
             B.mat = p; p += align4((size_t)nt);
             B.rim_mat = p; p += align4((size_t)rims);
-            for (int w = 0; w < MC_PIECES; w++) {
-                B.piece[w].adj = (uint16_t *)p;
-                B.piece[w].adj_cap = acc_need(w)->nt;
-                p += align4((size_t)acc_need(w)->nt * 6);
-            }
+            D.acc_tones = (uint32_t *)p; p += (size_t)MC_ACC_TONES * 4;
         }
     }
     B.hides = B.deep = self_hiding;
@@ -446,38 +440,6 @@ static uint8_t covered_at(float x, float y)
 
 /* ── The body accessories as pieces of the mesh ──────────────────────────────────────────────── */
 
-/* Whether two of a piece's vertices are at the same place (a seam's two copies). */
-static inline bool same_place(const int16_t *pos, int a, int b)
-{
-    return pos[3 * a] == pos[3 * b] && pos[3 * a + 1] == pos[3 * b + 1] && pos[3 * a + 2] == pos[3 * b + 2];
-}
-
-/* A piece's edges welded: the triangle across each edge, the one with the same two places the other
- * way round (the meshes are closed, their seams' vertices doubled; the bake checks they close). Once per
- * accessory and body, not per frame. */
-static void weld(piece_t *pc)
-{
-    const mc_acc_body_t *acc = pc->acc;
-    const int16_t *pos = acc->pos + (acc->mounts ? 0 : (size_t)pc->shape * acc->nverts * 3);
-    const int n = acc->ntris;
-    for (int i = 0; i < 3 * n; i++) pc->adj[i] = 0xFFFF;
-    for (int t = 0; t < n; t++)
-        for (int e = 0; e < 3; e++) {
-            if (pc->adj[3 * t + e] != 0xFFFF) continue;
-            const int a = acc->tri[3 * t + e], b = acc->tri[3 * t + (e == 2 ? 0 : e + 1)];
-            for (int u = t + 1; u < n && pc->adj[3 * t + e] == 0xFFFF; u++)
-                for (int f = 0; f < 3; f++) {
-                    if (pc->adj[3 * u + f] != 0xFFFF) continue;
-                    const int c = acc->tri[3 * u + f], d = acc->tri[3 * u + (f == 2 ? 0 : f + 1)];
-                    if (same_place(pos, c, b) && same_place(pos, d, a)) {
-                        pc->adj[3 * t + e] = (uint16_t)u;
-                        pc->adj[3 * u + f] = (uint16_t)t;
-                        break;
-                    }
-                }
-        }
-}
-
 bool mc_body_dress(const mc_acc_body_t *head, const mc_acc_body_t *neck, int shape, const float frame[3][3], int track, float at)
 {
     B.dressed = false;
@@ -489,12 +451,8 @@ bool mc_body_dress(const mc_acc_body_t *head, const mc_acc_body_t *neck, int sha
     for (int w = 0; w < MC_PIECES; w++) {
         piece_t *pc = &B.piece[w];
         const mc_acc_body_t *acc = want[w];
-        if (!acc || acc->ntris > pc->adj_cap || acc->nverts > acc_need(w)->nv) { pc->acc = NULL; continue; }
-        if (pc->acc != acc || pc->shape != shape) {
-            pc->acc = acc;
-            pc->shape = shape;
-            weld(pc);
-        }
+        if (!acc || !acc->adj || acc->ntris > acc_need(w)->nt || acc->nverts > acc_need(w)->nv) { pc->acc = NULL; continue; }
+        pc->acc = acc;
         pc->mat = (uint8_t)(1 + 3 * w);
         mc_mount_t mount;
         const bool mounted = mc_acc_mount_at(acc, shape, track, at, &mount);
@@ -512,6 +470,15 @@ bool mc_body_dress(const mc_acc_body_t *head, const mc_acc_body_t *neck, int sha
 }
 
 bool mc_body_dressed(void) { return B.mesh && B.dressed; }
+
+uint8_t mc_body_dressed_pieces(void)
+{
+    uint8_t worn = 0;
+    for (int w = 0; B.mesh && B.dressed && w < MC_PIECES; w++) worn |= (uint8_t)((B.piece[w].acc != NULL) << w);
+    return worn;
+}
+
+uint32_t *mc_body_acc_tones(void) { return B.mesh && B.dress_cap ? D.acc_tones : NULL; }
 
 /* A piece's vertices on the box, as the body's (mc_body_prepare): from its int16 positions (a set, or
  * two blended), its octahedral normals, its matrices. */
@@ -724,7 +691,7 @@ bool mc_body_prepare(const float m[3][3], float sx, float sy, float k, float ox,
     B.nrim = 0;
     list_rims(mesh->tri, mesh->adj, mesh->ntris, 0, 0, 0, NULL, y0, y1);
     for (int w = 0; w < B.npieces; w++)
-        if (B.piece[w].acc) list_rims(B.piece[w].acc->tri, B.piece[w].adj, B.piece[w].acc->ntris, tbase[w], vbase[w], B.piece[w].mat, B.piece[w].acc, y0, y1);
+        if (B.piece[w].acc) list_rims(B.piece[w].acc->tri, B.piece[w].acc->adj, B.piece[w].acc->ntris, tbase[w], vbase[w], B.piece[w].mat, B.piece[w].acc, y0, y1);
     /* the edges of each band (their rows clipped to the box's) */
     memset(count, 0, sizeof count);
     listed = 0;
@@ -818,11 +785,14 @@ __attribute__((noinline)) static bool dressed_edge(const rim_t *r, int me, int k
     const int v = cov[px], old = (v >> 8) & 127;
     const bool beyond = cr > 0 && cr * cr * il2 > 1.0f / 1024;
     const int o = owner[px], mo = B.mat[o];
-    /* the edge's depth here, against the surface the pixel shows: an edge hidden behind a surface of
-     * its own material (a brim's back behind the crown) is no edge between two */
-    const float ze = D.vz[r->a] + s * (D.vz[r->b] - D.vz[r->a]), zo = depth_f(o, cy, px);
-    const float slack = fabsf(D.tz[3 * o + 1]) + 16 * fabsf(D.tz[3 * o + 2]) + 8;
-    if (!beyond && mo == me && ze >= zo - slack && ((twice[px >> 5] >> (px & 31)) & 1) && B.mat[under[px]] != me) {
+    /* the cheap tests first: most edge pixels are an edge over its own surface, or the body's */
+    if (!beyond) {
+        if (mo != me || !((twice[px >> 5] >> (px & 31)) & 1) || B.mat[under[px]] == me) return false;
+        /* the edge's depth here, against the surface the pixel shows: an edge hidden behind a surface
+         * of its own material (a brim's back behind the crown) is no edge between two */
+        const float ze = D.vz[r->a] + s * (D.vz[r->b] - D.vz[r->a]), zo = depth_f(o, cy, px);
+        const float slack = fabsf(D.tz[3 * o + 1]) + 16 * fabsf(D.tz[3 * o + 2]) + 8;
+        if (!(ze >= zo - slack)) return false;
         const int al = (int)((0.5f + mc_sqrt(d2)) * 127.0f + 0.5f);
         if (al < old) {
             cov[px] = (uint16_t)(0x8000 | (al << 8) | (v & 255));
@@ -830,8 +800,8 @@ __attribute__((noinline)) static bool dressed_edge(const rim_t *r, int me, int k
         }
         return true;
     }
-    if (!beyond || mo == me) return false;
-    if (ze <= zo) return true; /* the edge is behind what the pixel shows */
+    if (mo == me) return false;
+    if (D.vz[r->a] + s * (D.vz[r->b] - D.vz[r->a]) <= depth_f(o, cy, px)) return true; /* the edge is behind what the pixel shows */
     const int al = (int)((0.5f - mc_sqrt(d2)) * 127.0f + 0.5f), mx = mix[px];
     /* already shared with an edge: the larger share of that edge's surface stays */
     if (al <= 0 || ((mx & 0x4000) && 127 - old >= al)) return true;
@@ -863,7 +833,8 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
      * tasks (the watch's two cores) have one; a third drawing rows at the same moment brings its own
      * cells on its stack (render_rows_mesh): its rows are drawn the convex way, each pixel by the last
      * triangle over it and every silhouette edge antialiased, so a part behind may show through, for
-     * that row only. The watch never has a third; the count says if a build does. */
+     * that row only; dressed, it has no materials either (mc_body_mix: NULL), so the accessories' pixels
+     * of that row take the body's colour. The watch never has a third; the count says if a build does. */
     bool deep = B.deep;
     if (deep && (cov < B.cells || cov >= B.cells + (size_t)MC_BODY_TASKS * MC_BODY_ROWS)) {
         D.spare_rows++;
@@ -898,7 +869,7 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
             if (deep) {
                 for (int x = a; x <= b; x++) owner[x] = (uint16_t)ti;
                 bits_set(seen, a, b);
-                if (dressed) {
+                if (dressed && B.mat[ti]) { /* the body's (material 0): already zero from the row's memset */
                     const uint16_t m = (uint16_t)(B.mat[ti] << 8);
                     for (int x = a; x <= b; x++) mix[x] = m;
                 }

@@ -369,11 +369,16 @@ static struct {
     float body_km;             /* what they were built for: the sheen's share, base colour and format */
     uint8_t body_base[3], body_fmt;
     /* The body accessories (mc_body_dress): each material's colour (1-3 the head accessory's main, dark
-     * and accent, 4-6 the neck's; 0 the body's, unused) and the sheen's share of the motion (4096 the
-     * whole) their tones are worked out with, pixel by pixel (mat_tone16). */
+     * and accent, 4-6 the neck's; 0 the body's, unused) and the sheen's share of the motion. Their
+     * pixels come from a table per material and fresnel (mc_body_acc_tones), built again only when
+     * these change (still: one pixel per material, `acc_mask` 0); their edges work the tone out (mat_tone16). */
     bool dressed;
-    int acc_km;
+    float acc_km;
     uint8_t mat_rgb[7][3];
+    uint8_t acc_mask;          /* the fresnel's mask into the table: 255 moving, 0 still */
+    uint32_t *acc_tones;       /* what the table was built for (NULL: to build) */
+    float acc_tones_km;
+    uint8_t acc_tones_rgb[7][3], acc_tones_fmt, acc_tones_worn;
 } F;
 
 /* The avatar's face layout, from the cube's (all 0: the cube's face): its scale minus 1, its drop and
@@ -1010,7 +1015,19 @@ static inline void over(int *dst, const layer_t *L, float cov)
     }
 }
 
+static void acc_tones(const mind_cubo_target_t *tg);
+
 /* ── Output ───────────────────────────────────────────────────────────────────────────────── */
+
+/* The sheen's rule, the body's and its accessories': a colour channel `v` toward the sheen's tone by
+ * 0.04 + fresnel (at most 0.92) times the motion's share km, 8.4 fixed point. */
+static inline int sheen_tone16(int v, float km, int fresnel)
+{
+    float t = 0.04f + (float)fresnel / 255.0f;
+    t = (t > 0.92f ? 0.92f : t) * km;
+    const float f = (float)v;
+    return (int)((f + (MC_SHEEN_TONE - f) * t) * 16.0f + 0.5f);
+}
 
 /* The pixel in the target's format. RGB565 rounds each channel (r*31/255, g*63/255), without a
  * division: (v*249 + 1014) >> 11 and (v*253 + 505) >> 10 are exact for 0..255 (host test). */
@@ -1441,7 +1458,8 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
         else memcpy(ride, sc->dress.ride, sizeof ride);
         mind_cubo_mat_mul(head, ride, hr);
         const int track = sc->dress.track >= 1 && sc->dress.track <= 3 ? sc->dress.track - 1 : -1;
-        F.dressed = mc_body_dress(worn[0], worn[1], mind_cubo_avatar_drawn(), hr, track, sc->dress.track_at);
+        const float at = isfinite(sc->dress.track_at) ? sc->dress.track_at : 0; /* floorf's int of a NaN or an infinity: undefined */
+        F.dressed = mc_body_dress(worn[0], worn[1], mind_cubo_avatar_drawn(), hr, track, at);
         head_on = F.dressed && worn[0];
         if (F.dressed)
             for (int w = 0; w < 2; w++)
@@ -1478,36 +1496,28 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
             /* 16 bits hold 32 reds and blues and 64 greens: the sheen's slow gradient would break
              * into tinted steps. An ordered 4 x 4 dither mixes the two nearest levels instead.
              * Still (no sheen), the plain rounded colour: a flat body stays one colour. */
-            static const uint8_t BAYER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
             for (int i = 0; i < 256; i++) {
-                float t = 0.04f + (float)i / 255.0f;
-                t = (t > 0.92f ? 0.92f : t) * km;
                 int c[MC_CH], c16[3]; /* 8 bits, and 8.4 for the dither */
 #ifdef MC_ALPHA
                 c[3] = 255;
 #endif
                 for (int j = 0; j < 3; j++) {
-                    const float v = (float)base[j];
-                    c16[j] = (int)((v + (MC_SHEEN_TONE - v) * t) * 16.0f + 0.5f);
+                    c16[j] = sheen_tone16(base[j], km, i);
                     c[j] = (c16[j] + 8) >> 4;
                     body->rgb[i][j] = (uint8_t)c[j];
                 }
                 body->px[i] = pack(tg, c);
                 if (!rgb565) continue;
-                for (int d = 0; d < 16; d++) {
-                    const int th = km > 0 ? 2 * BAYER[d] + 1 : 16; /* the threshold, in 32nds of a level */
-                    uint16_t v = km > 0
-                        ? (uint16_t)((((c16[0] * 249 + th * 1024) >> 15) << 11) | (((c16[1] * 253 + th * 512) >> 14) << 5)
-                                     | ((c16[2] * 249 + th * 1024) >> 15))
-                        : (uint16_t)body->px[i];
-                    if (km > 0 && tg->format == MIND_CUBO_RGB565_SWAPPED) v = (uint16_t)((v >> 8) | (v << 8));
-                    body->shades[(d << 8) | i] = v;
-                }
+                const uint32_t e = mc_dither_565(c16);
+                for (int d = 0; d < 16; d++) /* d: the place in the tile, (y & 3) << 2 | (x & 3) */
+                    body->shades[(d << 8) | i] = km > 0 ? mc_dither_px(e, mc_dither_th(d & 3, d >> 2), tg->format == MIND_CUBO_RGB565_SWAPPED)
+                                                        : (uint16_t)body->px[i];
             }
             F.body = body; F.body_km = km; F.body_fmt = (uint8_t)tg->format;
             memcpy(F.body_base, base, 3);
         }
-        F.acc_km = (int)(km * 4096.0f + 0.5f);
+        F.acc_km = km;
+        if (F.dressed) acc_tones(tg);
     }
     if (!F.mesh) {
     /* The hull: the inner cube's hull grown by the radius (hullPath). */
@@ -1670,6 +1680,7 @@ void mind_cubo_invalidate(void)
 {
     memset(dirty, 0, sizeof dirty);
     F.body = NULL; /* a mesh may have changed: its colours are built again */
+    F.acc_tones = NULL;
 }
 
 /* The dirty slot of a target: valid only for the same buffer, geometry and box. */
@@ -1751,17 +1762,55 @@ MC_NOINLINE static uint32_t mesh_part(const mind_cubo_target_t *tg, const uint8_
 }
 
 /* A material's tone at a fresnel, 8.4 fixed point: the body's (its colours' table) or an accessory's,
- * by the body's rule with its own colour: toward the sheen's tone by 0.04 + fresnel (at most 0.92)
- * times the motion's share, in 4096ths. */
+ * by the body's rule with its own colour (sheen_tone16). */
 static inline void mat_tone16(const uint8_t (*rgb)[3], int mat, int k, int c16[3])
 {
     if (!mat) { for (int j = 0; j < 3; j++) c16[j] = rgb[k][j] << 4; return; }
-    int t = 164 + ((k * 4112) >> 8); /* (0.04 + k / 255) 4096 */
-    t = ((t > 3768 ? 3768 : t) * F.acc_km + 2048) >> 12;
-    for (int j = 0; j < 3; j++) {
-        const int v = F.mat_rgb[mat][j];
-        c16[j] = (v << 4) + ((((int)MC_SHEEN_TONE - v) * 16 * t + 2048) >> 12);
+    for (int j = 0; j < 3; j++) c16[j] = sheen_tone16(F.mat_rgb[mat][j], F.acc_km, k);
+}
+
+void mc_render_tone16(const uint8_t rgb[3], float km, int fresnel, int body_c16[3], int acc_c16[3])
+{
+    for (int j = 0; j < 3; j++) body_c16[j] = sheen_tone16(rgb[j], km, fresnel);
+    const float was_km = F.acc_km;
+    uint8_t was[3];
+    memcpy(was, F.mat_rgb[1], 3);
+    memcpy(F.mat_rgb[1], rgb, 3);
+    F.acc_km = km;
+    mat_tone16(NULL, 1, fresnel, acc_c16);
+    memcpy(F.mat_rgb[1], was, 3);
+    F.acc_km = was_km;
+}
+
+/* The accessories' table (mc_body_acc_tones) for this frame: per worn material and fresnel, its whole
+ * pixel (on an RGB565 target dithered as the body's, an mc_dither_565 entry). Built again only when
+ * the share of the motion, a colour, the format or the accessories worn change; still, the colour is
+ * flat: one pixel per material, plain (no dither), read through `acc_mask` 0. */
+static void acc_tones(const mind_cubo_target_t *tg)
+{
+    uint32_t *const tab = mc_body_acc_tones();
+    const uint8_t worn = mc_body_dressed_pieces();
+    const bool rgb565 = tg->format == MIND_CUBO_RGB565 || tg->format == MIND_CUBO_RGB565_SWAPPED;
+    const float km = F.acc_km;
+    F.acc_mask = km > 0 ? 255 : 0;
+    if (!tab || (tab == F.acc_tones && km == F.acc_tones_km && (uint8_t)tg->format == F.acc_tones_fmt && worn == F.acc_tones_worn
+                 && !memcmp(F.mat_rgb, F.acc_tones_rgb, sizeof F.mat_rgb)))
+        return;
+    for (int mat = 1; mat <= 6; mat++) {
+        if (!(worn & (1u << ((mat - 1) / 3)))) continue;
+        uint32_t *row = tab + (size_t)(mat - 1) * 256;
+        for (int k = 0; k <= F.acc_mask; k++) {
+            int c16[3], c[MC_CH];
+#ifdef MC_ALPHA
+            c[3] = 255;
+#endif
+            mat_tone16(NULL, mat, k, c16);
+            for (int j = 0; j < 3; j++) c[j] = (c16[j] + 8) >> 4;
+            row[k] = rgb565 && km > 0 ? mc_dither_565(c16) : pack(tg, c); /* still: the plain rounded colour, as the body's */
+        }
     }
+    F.acc_tones = tab; F.acc_tones_km = km; F.acc_tones_fmt = (uint8_t)tg->format; F.acc_tones_worn = worn;
+    memcpy(F.acc_tones_rgb, F.mat_rgb, sizeof F.mat_rgb);
 }
 
 /* A dressed pixel (mc_body_mix): its front material's tone, over the surface under it or the black
@@ -1790,16 +1839,12 @@ static void dressed_rgb(const uint8_t (*rgb)[3], uint16_t v, uint16_t mx, int px
  * (its 4 x 4 tile, x and y the pixel's). */
 MC_NOINLINE static uint32_t dressed_px(const mind_cubo_target_t *tg, const uint8_t (*rgb)[3], uint16_t v, uint16_t mx, int x, int y)
 {
-    const bool rgb565 = tg->format == MIND_CUBO_RGB565 || tg->format == MIND_CUBO_RGB565_SWAPPED;
-    if (rgb565 && v >= 0xFF00 && F.acc_km > 0) {
-        static const uint8_t BAYER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-        int c16[3];
-        mat_tone16(rgb, (mx >> 8) & 7, v & 255, c16);
-        const int th = 2 * BAYER[((y & 3) << 2) | (x & 3)] + 1;
-        uint16_t o = (uint16_t)((((c16[0] * 249 + th * 1024) >> 15) << 11) | (((c16[1] * 253 + th * 512) >> 14) << 5)
-                                | ((c16[2] * 249 + th * 1024) >> 15));
-        if (tg->format == MIND_CUBO_RGB565_SWAPPED) o = (uint16_t)((o >> 8) | (o << 8));
-        return o;
+    const int mat = (mx >> 8) & 7;
+    if (v >= 0xFF00 && mat) { /* a whole accessory pixel (whatever is under it): its table's */
+        const uint32_t e = F.acc_tones[(size_t)(mat - 1) * 256 + (v & F.acc_mask & 255)];
+        if (F.acc_mask && (tg->format == MIND_CUBO_RGB565 || tg->format == MIND_CUBO_RGB565_SWAPPED))
+            return mc_dither_px(e, mc_dither_th(x, y), tg->format == MIND_CUBO_RGB565_SWAPPED);
+        return e;
     }
     int c[MC_CH];
     dressed_rgb(rgb, v, mx, c);

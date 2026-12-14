@@ -268,6 +268,39 @@ typedef struct {
     uint8_t rgb[256][3];
 } mc_body_colours_t;
 mc_body_colours_t *mc_body_colours(void);
+/* The 16-bit targets' ordered 4 x 4 dither, one rule for the body's colours and the accessories': a
+ * tone in 8.4 fixed point (c16, 0..4080) mixes the two RGB565 levels nearest it. mc_dither_565 keeps
+ * its lower level and, per channel, how far it is to the next in 32nds; mc_dither_px is the pixel at a
+ * place of the tile, a channel one level up where that fraction and the place's threshold (odd, 1..31
+ * 32nds: mc_dither_th) reach a whole. The same as (c16 249 + th 1024) >> 15 for red and blue and
+ * (c16 253 + th 512) >> 14 for green (host test), no carry past a channel's top. */
+static inline int mc_dither_th(int x, int y)
+{
+    static const uint8_t BAYER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+    return 2 * BAYER[((y & 3) << 2) | (x & 3)] + 1;
+}
+static inline uint32_t mc_dither_565(const int c16[3])
+{
+    const uint32_t r = (uint32_t)c16[0] * 249, g = (uint32_t)c16[1] * 253, b = (uint32_t)c16[2] * 249;
+    return ((r >> 15) << 11) | ((g >> 14) << 5) | (b >> 15) | (((r >> 10) & 31) << 16) | (((g >> 9) & 31) << 21)
+        | (((b >> 10) & 31) << 26);
+}
+static inline uint16_t mc_dither_px(uint32_t e, int th, bool swapped)
+{
+    const uint32_t t = (uint32_t)th;
+    const uint16_t o = (uint16_t)((e & 0xFFFF) + (((((e >> 16) & 31) + t) >> 5) << 11) + (((((e >> 21) & 31) + t) >> 5) << 5)
+                                  + ((((e >> 26) & 31) + t) >> 5));
+    return swapped ? (uint16_t)((o >> 8) | (o << 8)) : o;
+}
+/* The body accessories' tones (mc_render.c): per material (1-3 the head accessory's main, dark and
+ * accent, 4-6 the neck's) and fresnel, the whole pixel in the target's format, at
+ * [(material - 1) * 256 + fresnel] (an RGB565 target's an mc_dither_565 entry); in the dressed work
+ * memory, NULL without it. */
+#define MC_ACC_TONES (6 * 256)
+uint32_t *mc_body_acc_tones(void);
+/* A material's tone at a fresnel by the body's rule, 8.4 fixed point: the body's table builds it for
+ * the body's colour, the accessories' for theirs. For the host test. */
+void mc_render_tone16(const uint8_t rgb[3], float km, int fresnel, int body_c16[3], int acc_c16[3]);
 /** A row of cells for `mc_body_row`, one per column of the largest box, from the mesh's work memory:
  *  one for each of the MC_BODY_TASKS tasks that may draw rows at once (the watch's two cores). NULL
  *  when all are taken; give it back with `mc_body_cells_give`. */
@@ -295,11 +328,13 @@ bool mc_body_can_dress(void);
 const mc_acc_body_t *mc_acc_bodies(void);
 /** The body accessories of the next frame (before mc_body_prepare): `head` and `neck` (rows of
  *  mc_acc_bodies, NULL none) on avatar `shape`, riding `frame` (the head times the dress's ride), a
- *  roll's `track` (-1 none) and phase. A piece's edges are welded again when it changes. False: none is
- *  drawn (no mesh, or its work memory has no room for them). */
+ *  roll's `track` (-1 none) and phase. False: none is drawn (no mesh, or its work memory has no room
+ *  for them). */
 bool mc_body_dress(const mc_acc_body_t *head, const mc_acc_body_t *neck, int shape, const float frame[3][3], int track, float at);
 /** Whether the frame prepared last wears any. */
 bool mc_body_dressed(void);
+/** Which it wears: bit 0 the head accessory, bit 1 the neck's. */
+uint8_t mc_body_dressed_pieces(void);
 /** A dressed frame's row of materials, beside a row of cells from mc_body_cells_take (NULL: not
  *  dressed, or cells of a spare task). Per pixel: bits 8-10 the material in front (0 the body; 1-3 the
  *  head accessory's main, dark, accent; 4-6 the neck's), and with bit 14 set, the cell's cover is

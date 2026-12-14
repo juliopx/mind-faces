@@ -76,7 +76,7 @@ goldens.
   `ACCESSORY_SILHOUETTE_ROLES`, which the bake writes. At most 8 parts (`ACCESSORY_PARTS_MAX`: the shaders'
   colours).
 - **The work memory.** A larger accessory can raise the dressed work size. `c/host/cubo_host test` checks
-  `mind_cubo_avatar_work_size()` against the documented number (`c/include/mind_cubo.h`, `c/README.md`):
+  `mind_cubo_avatar_work_size()` (and `mind_cubo_avatar_work_size_bare()`) against the documented number (`c/include/mind_cubo.h`, `c/README.md`):
   if it grows, update both and say so, as the watch's RAM is the budget (`make -C c/desktop sizing`, and
   the host test's pool lines for the dressed cube).
 - **The goldens.** Add the id to `ACC_BODY_IDS` (`c/host/main.c`): `acc-<id>.png` draws every shape at rest,

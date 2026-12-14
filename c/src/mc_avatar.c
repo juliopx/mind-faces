@@ -105,6 +105,17 @@ size_t mind_cubo_avatar_work_size(void)
     return most;
 }
 
+/* Every shape, bare: the largest mesh with its depth when it hides parts of itself. */
+size_t mind_cubo_avatar_work_size_bare(void)
+{
+    size_t most = 0;
+    for (int i = 0; i < MF_AVATAR_SHAPE_COUNT; i++) {
+        const size_t n = mc_body_work_size(mind_cubo_avatar_mesh(i), mind_cubo_avatar_self_hiding(i));
+        if (n > most) most = n;
+    }
+    return most;
+}
+
 /* The shape the renderer draws (0, the cube, after a bss start: no mesh is the flat cube). */
 static MC_COLD struct { int8_t drawn; } R;
 

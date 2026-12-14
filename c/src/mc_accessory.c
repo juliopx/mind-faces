@@ -184,7 +184,8 @@ void mc_acc_track_phase(const float rest[3][3], const float base[3][3], const fl
     if (wrapped < 0) wrapped += quarter;
     if (wrapped >= quarter) wrapped -= quarter;
     float a = wrapped / quarter * (float)MC_ACC_TRACK_STEPS;
-    if (a > (float)MC_ACC_TRACK_STEPS - 1e-4f) a = (float)MC_ACC_TRACK_STEPS - 1e-4f;
+    /* below the last sample, as the TS (TRACK_STEPS - 1e-9): 8 - 1e-6 is two float steps under 8 */
+    if (a > (float)MC_ACC_TRACK_STEPS - 1e-6f) a = (float)MC_ACC_TRACK_STEPS - 1e-6f;
     *j = k;
     *at = a;
     mc_mat_apply(base, axis, world);
@@ -222,6 +223,8 @@ int mc_acc_track_shape(int shape)
 /* trackSamples: the samples [track][k] and [track][k + 1] a phase lies between, and how far. */
 static void track_samples(int track, float at, int *a, int *b, float *t)
 {
+    if (!(at > 0)) at = 0; /* not a number too */
+    if (at > (float)MC_ACC_TRACK_STEPS) at = (float)MC_ACC_TRACK_STEPS;
     int k = (int)floorf(at);
     if (k < 0) k = 0;
     if (k > MC_ACC_TRACK_STEPS - 1) k = MC_ACC_TRACK_STEPS - 1;

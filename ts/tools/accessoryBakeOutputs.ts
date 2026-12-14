@@ -552,6 +552,27 @@ function cRows(values: readonly (number | string)[], perLine: number): string {
   return lines.join('\n');
 }
 
+/** adj[3t + e]: the triangle across the edge from corner e to corner e + 1 of triangle t, the one
+ *  with the same two places the other way round (0xFFFF: none). The meshes are closed but their seams'
+ *  vertices are doubled, so the edges are welded by position (the int16 ones the C reads), the first
+ *  match in triangle order: what the C engine welded at each change of dress before it was baked. */
+export function weldedAdjacency(tri: ArrayLike<number>, pos: ArrayLike<number>): number[] {
+  const n = tri.length / 3, adj = new Array<number>(3 * n).fill(0xffff);
+  const same = (a: number, b: number): boolean => pos[3 * a] === pos[3 * b] && pos[3 * a + 1] === pos[3 * b + 1] && pos[3 * a + 2] === pos[3 * b + 2];
+  for (let t = 0; t < n; t++)
+    for (let e = 0; e < 3; e++) {
+      if (adj[3 * t + e] !== 0xffff) continue;
+      const a = tri[3 * t + e]!, b = tri[3 * t + (e === 2 ? 0 : e + 1)]!;
+      for (let u = t + 1; u < n && adj[3 * t + e] === 0xffff; u++)
+        for (let f = 0; f < 3; f++) {
+          if (adj[3 * u + f] !== 0xffff) continue;
+          const c = tri[3 * u + f]!, d = tri[3 * u + (f === 2 ? 0 : f + 1)]!;
+          if (same(c, b) && same(d, a)) { adj[3 * t + e] = u; adj[3 * u + f] = t; break; }
+        }
+    }
+  return adj;
+}
+
 /** A vertex set's C arrays' values: int16 positions, int8 octahedral normals. */
 function cVertexValues(bytes: Uint8Array): { pos: number[]; nrm: number[]; part: number[] } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), pos: number[] = [], nrm: number[] = [], part: number[] = [];
@@ -588,6 +609,7 @@ export function cSource(accs: readonly BakedAccessory[], hash: string, lod: Lod)
     const sets = acc.inPlace ? [...AVATAR_SHAPES.map((s) => acc.rest.get(s)!), ...TRACK_SHAPES.flatMap((s) => acc.tracks.get(s)!.flat())].map((s) => cVertexValues(vertexBytes(s.geo![lod])))
       : [own];
     const pos = sets.flatMap((s) => s.pos), nrm = sets.flatMap((s) => s.nrm);
+    const adj = weldedAdjacency(mesh.tri, sets[0]!.pos); /* one for every set: the host tests weld each */
     const partsC = mesh.parts.map((p) => `{ ${ROLE_INDEX[p.role]}, ${Math.round((p.flex ?? 0) * 100)}, ${Math.round((p.flex2 ?? 0) * 100)}, { ${(p.pivot ?? [0, 0, 0]).map((v) => Math.round(v / STAGE * ACCESSORY_POS_ONE)).join(', ')} } }`);
     parts.push(`/* ── ${acc.id}: ${ntri} triangles, ${n} vertices${acc.inPlace ? `, ${sets.length} vertex sets (each body at rest, then each track sample)` : ''} ── */
 static const mc_acc_part_t PARTS_${N}[${mesh.parts.length}] = {
@@ -595,6 +617,9 @@ ${mesh.parts.map((p, i) => `    ${partsC[i]},   /* ${p.name} */`).join('\n')}
 };
 static const uint16_t TRI_L${L}_${N}[${mesh.tri.length}] = {
 ${cRows(mesh.tri, 18)}
+};
+static const uint16_t ADJ_L${L}_${N}[${adj.length}] = {
+${cRows(adj, 18)}
 };
 static const uint8_t PART_L${L}_${N}[${n}] = {
 ${cRows(own.part, 32)}
@@ -606,7 +631,7 @@ static const int8_t NRM_L${L}_${N}[${nrm.length}] = {
 ${cRows(nrm, 24)}
 };
 `);
-    bytes += mesh.parts.length * 10 + mesh.tri.length * 2 + n + pos.length * 2 + nrm.length;
+    bytes += mesh.parts.length * 10 + mesh.tri.length * 4 + n + pos.length * 2 + nrm.length;
     if (!acc.inPlace) {
       const tracks = TRACK_SHAPES.flatMap((s) => trackMounts(acc, s));
       parts.push(`static const mc_acc_mount_t MOUNTS_${N}[${AVATAR_SHAPES.length}] = {
@@ -621,7 +646,7 @@ ${cRows(tracks.map(mountRow), 3)}
     size.perAccessory.set(acc.id, bytes);
     size.bytes += bytes;
     const idx = (AVATAR_ACCESSORIES as readonly string[]).indexOf(acc.id);
-    rows.push(`    { ${idx}, ${mesh.parts.length}, ${n}, ${ntri}, ${sets.length}, PARTS_${N}, TRI_L${L}_${N}, PART_L${L}_${N}, POS_L${L}_${N}, NRM_L${L}_${N}, ${acc.inPlace ? 'NULL, NULL' : `MOUNTS_${N}, TRACKS_${N}`} },   /* ${acc.id} */`);
+    rows.push(`    { ${idx}, ${mesh.parts.length}, ${n}, ${ntri}, ${sets.length}, PARTS_${N}, TRI_L${L}_${N}, ADJ_L${L}_${N}, PART_L${L}_${N}, POS_L${L}_${N}, NRM_L${L}_${N}, ${acc.inPlace ? 'NULL, NULL' : `MOUNTS_${N}, TRACKS_${N}`} },   /* ${acc.id} */`);
   }
   parts.push(`const mc_acc_body_t mc_acc_bodies_l${L}[MC_ACC_BODY_COUNT] = {
 ${rows.join('\n')}
@@ -683,6 +708,7 @@ typedef struct {
     uint16_t nverts, ntris, nsets;
     const mc_acc_part_t *parts;
     const uint16_t *tri;        /* ntris × 3, counter-clockwise seen from outside */
+    const uint16_t *adj;        /* ntris × 3: the triangle across each edge (corner i to i + 1), welded by position */
     const uint8_t *part;        /* nverts: each vertex's part */
     const int16_t *pos;         /* nsets × nverts × 3, box units × MC_ACC_POS_ONE */
     const int8_t *nrm;          /* nsets × nverts × 2, octahedral snorm8 */
