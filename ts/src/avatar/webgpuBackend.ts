@@ -178,6 +178,8 @@ export class WebGpuBackend implements AvatarBackend {
   private readonly format: string;
   private readonly pipelines: Pipelines;
   private readonly slot: number;
+  /** An accessory's uniform block: ACCESSORY_FLOATS · 4 bytes, rounded up to the dynamic offsets' alignment. */
+  private readonly accSlot: number;
   private readonly meshes = new Map<AvatarShapeId, GpuBufferLike>();
   /** Each accessory's buffers per body (`<id>:<shape>`; a mount accessory's are the same on every body). */
   private readonly accessories = new Map<string, AccessoryBuffers>();
@@ -192,7 +194,9 @@ export class WebGpuBackend implements AvatarBackend {
     this.device = device;
     this.format = format;
     this.pipelines = pipelines;
-    this.slot = Math.max(256, device.limits?.minUniformBufferOffsetAlignment ?? 256);
+    const align = device.limits?.minUniformBufferOffsetAlignment ?? 256;
+    this.slot = Math.max(256, align);
+    this.accSlot = Math.ceil((ACCESSORY_FLOATS * 4) / align) * align;
     void device.lost.then(() => { if (!this.disposed) this.lostListener?.(); });
   }
 
@@ -289,15 +293,15 @@ export class WebGpuBackend implements AvatarBackend {
       entries: [{ binding: 0, resource: { buffer: uniforms, offset: 0, size: EXPOSURE_FLOATS * 4 } }],
     });
     const staging = new Float32Array((this.slot / 4) * UNIFORM_SLOTS);
-    // The accessories' blocks: exposure e's of accessory k in slot e · 2 + k (256 bytes each).
+    // The accessories' blocks: exposure e's of accessory k in slot e · 2 + k (accSlot bytes each).
     const accUniforms = this.device.createBuffer({
-      size: this.slot * ACCESSORY_SLOTS, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST, label: 'avatar accessories',
+      size: this.accSlot * ACCESSORY_SLOTS, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST, label: 'avatar accessories',
     });
     const accGroup = this.device.createBindGroup({
       layout: this.pipelines.bodyLayout,
       entries: [{ binding: 0, resource: { buffer: accUniforms, offset: 0, size: ACCESSORY_FLOATS * 4 } }],
     });
-    const accStaging = new Float32Array((this.slot / 4) * ACCESSORY_SLOTS);
+    const accStaging = new Float32Array((this.accSlot / 4) * ACCESSORY_SLOTS);
     let configured = false;
     let alive = true;
     let shownBytes = 0;
@@ -325,8 +329,8 @@ export class WebGpuBackend implements AvatarBackend {
         const worn = (frame.accessories ?? []).slice(0, 2);
         const buffers = worn.map((a) => this.uploadAccessory(a.mesh, frame.shape));
         if (worn.length > 0) {
-          for (let e = 0; e < n; e++) for (let k = 0; k < worn.length; k++) packAccessory(frame, k, e, accStaging, ((e * 2 + k) * this.slot) / 4);
-          this.device.queue.writeBuffer(accUniforms, 0, accStaging, 0, (((n - 1) * 2 + worn.length - 1) * this.slot) / 4 + ACCESSORY_FLOATS);
+          for (let e = 0; e < n; e++) for (let k = 0; k < worn.length; k++) packAccessory(frame, k, e, accStaging, ((e * 2 + k) * this.accSlot) / 4);
+          this.device.queue.writeBuffer(accUniforms, 0, accStaging, 0, (((n - 1) * 2 + worn.length - 1) * this.accSlot) / 4 + ACCESSORY_FLOATS);
         }
         const out = context.getCurrentTexture().createView();
         const encoder = this.device.createCommandEncoder();
@@ -341,7 +345,7 @@ export class WebGpuBackend implements AvatarBackend {
           for (let k = 0; k < worn.length; k++) {
             const pose = worn[k]!.poses[e]!, b = buffers[k]!;
             pass.setPipeline(pipeline === this.pipelines.depth ? this.pipelines.accDepth : this.pipelines.accAdd);
-            pass.setBindGroup(0, accGroup, [(e * 2 + k) * this.slot]);
+            pass.setBindGroup(0, accGroup, [(e * 2 + k) * this.accSlot]);
             pass.setVertexBuffer(0, b.vertices, pose.a * b.setBytes);
             pass.setVertexBuffer(1, b.vertices, pose.b * b.setBytes);
             pass.setIndexBuffer(b.indices, 'uint16');

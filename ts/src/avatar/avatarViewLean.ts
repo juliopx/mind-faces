@@ -218,6 +218,9 @@ export class AvatarView implements RigRenderer {
    *  timers, and the outlines last painted (by colour). */
   private readonly accessoryWait = new Set<BodyAccessoryId>();
   private readonly accessoryMissing = new Set<BodyAccessoryId>();
+  /** Accessories whose fetch failed and has not succeeded since: drawn without them while the loader
+   *  backs off (the silhouette is only for a first load). */
+  private readonly accessoryFailed = new Set<BodyAccessoryId>();
   private readonly accessoryRetry = new Map<BodyAccessoryId, ReturnType<typeof setTimeout>>();
   private outfitCache: { key: string; parts: AvatarOutfitPart[] } | null = null;
   /** The rig, the body with its silhouette, and the face plane (avatarRest.ts). */
@@ -320,14 +323,14 @@ export class AvatarView implements RigRenderer {
   }
 
   /** The worn body accessories the view can draw: in the head slot, then the neck's; none the loader
-   *  lacks (or with no loader). */
+   *  lacks (or with no loader), nor one whose fetch failed (until it is here). */
   private bodyWorn(): Array<{ id: BodyAccessoryId; pick: AccessoryPick }> {
     const worn: Array<{ id: BodyAccessoryId; pick: AccessoryPick }> = [];
     for (const slot of ['head', 'neck'] as const) {
       const pick = this.accessories[slot];
       if (!pick || !isBodyAccessory(pick.id)) continue;
       if (!this.env.accessories) { warnAccessoryOnce(null, pick.id, 'no env.accessories loader'); continue; }
-      if (!this.accessoryMissing.has(pick.id)) worn.push({ id: pick.id, pick });
+      if (!this.accessoryMissing.has(pick.id) && !this.accessoryFailed.has(pick.id)) worn.push({ id: pick.id, pick });
     }
     return worn;
   }
@@ -489,8 +492,13 @@ export class AvatarView implements RigRenderer {
     this.paintBody(stillMoments(this.roll.orientation, RIDE_AT_REST.ride, 1, null), 0, this.roll.colour, true);
   }
 
-  /** The body accessories of a frame, or null while one of them is still loading (its fetch started). */
+  /** The body accessories of a frame, or null while one of them is still loading its first time (its
+   *  fetch started). One whose fetch failed is left out, and asked for again once the loader allows. */
   private accessoryFrames(moments: readonly Moment[], colour: readonly [number, number, number]): AccessoryFrame[] | null {
+    for (const slot of ['head', 'neck'] as const) {
+      const id = this.accessories[slot]?.id;
+      if (id && isBodyAccessory(id) && this.accessoryFailed.has(id)) this.waitForAccessory(id);
+    }
     const frames: AccessoryFrame[] = [];
     let loading = false;
     const body: [number, number, number] = [colour[0], colour[1], colour[2]];
@@ -519,6 +527,7 @@ export class AvatarView implements RigRenderer {
     };
     loader.load(id).then(() => {
       this.accessoryWait.delete(id);
+      this.accessoryFailed.delete(id);
       if (!this.disposed) settle();
     }, (error: unknown) => {
       if (this.disposed) return;
@@ -529,11 +538,15 @@ export class AvatarView implements RigRenderer {
         settle();
         return;
       }
+      // The body without it meanwhile (not the silhouette), and a later frame asks again.
+      const first = !this.accessoryFailed.has(id);
+      this.accessoryFailed.add(id);
       this.accessoryRetry.set(id, setTimeout(() => {
         this.accessoryRetry.delete(id);
         this.accessoryWait.delete(id);
         if (!this.disposed && !this.isLive) this.paintRest();
       }, loader.retryIn(id)));
+      if (first) settle();
     });
   }
 

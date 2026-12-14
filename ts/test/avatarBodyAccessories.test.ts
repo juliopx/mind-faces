@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { accessoryPartColours, accessoryPose } from '../src/avatar/accessoryDraw.js';
-import { AccessoryMeshMissingError, createAccessoryMeshLoader, decodeAccessoryMesh } from '../src/avatar/accessoryLoader.js';
+import { AccessoryMeshMissingError, createAccessoryMeshLoader, decodeAccessoryMesh, type AccessoryMeshLoader } from '../src/avatar/accessoryLoader.js';
 import { AVATAR_ACCESSORY_IMPORTERS } from '../src/avatar/accessoryMeshes.js';
 import { ACCESSORY_SILHOUETTES, ACCESSORY_SILHOUETTE_ROLES } from '../src/avatar/accessorySilhouettes.js';
 import { BODY_ACCESSORIES, TRACK_SHAPES, TRACK_STEPS } from '../src/avatar/accessoryWear.js';
@@ -229,6 +229,71 @@ describe('the view', () => {
     const own = setup({ shape: 'bola', backend: null, accessories: { head: { id: 'gorro' } } });
     await settle();
     expect([...own.root.querySelectorAll('.avatar-outfit path')].map((p) => p.getAttribute('fill'))).not.toEqual(fills);
+  });
+
+  it('draws the body without an accessory whose fetch failed while the loader backs off, then with it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const real = accessoryLoader().loader;
+      let offline = true, asked = 0;
+      const loader: AccessoryMeshLoader = {
+        load: (id) => { asked++; return offline ? Promise.reject(new Error('offline')) : real.load(id); },
+        get: (id) => (offline ? undefined : real.get(id)),
+        retryIn: () => 5000,
+      };
+      const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); await vi.advanceTimersByTimeAsync(0); };
+      const { root, frames } = setup({ shape: 'bola', accessoryLoader: loader, accessories: { head: { id: 'copa' } } });
+      // The first load: the silhouette, with the hat's framing.
+      expect(root.dataset.avatarBody).toBe('silhouette');
+      await flush();
+      expect(asked).toBe(1);
+      // Failed: the body, bare and unzoomed, not the silhouette, during the backoff.
+      expect(root.dataset.avatarBody).toBe('gpu');
+      expect(frames.at(-1)!.accessories).toEqual([]);
+      expect(frames.at(-1)!.view).toEqual(NO_VIEW);
+      expect(root.querySelector('.avatar-silhouette')!.getAttribute('viewBox')).toBe('-50 -50 100 100');
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(asked).toBe(1);
+      // Asked again after the backoff, still failing: still the bare body.
+      await vi.advanceTimersByTimeAsync(3000);
+      await flush();
+      expect(asked).toBe(2);
+      expect(root.dataset.avatarBody).toBe('gpu');
+      // Back online: the next try draws it.
+      offline = false;
+      await vi.advanceTimersByTimeAsync(5000);
+      await flush();
+      expect(asked).toBe(3);
+      expect(frames.at(-1)!.accessories!.map((a) => a.id)).toEqual(['copa']);
+      expect(frames.at(-1)!.view).toEqual(HEAD_ACCESSORY_VIEW);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a hat changed while its module loads: the new one is drawn, the old one landing later changes nothing', async () => {
+    const real = accessoryLoader().loader;
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let landed = false;
+    const loader: AccessoryMeshLoader = {
+      load: (id) => (id === 'copa' ? held.then(() => real.load(id)).then((m) => { landed = true; return m; }) : real.load(id)),
+      get: (id) => (id === 'copa' && !landed ? undefined : real.get(id)),
+      retryIn: () => 0,
+    };
+    const { view, root, frames } = setup({ shape: 'cubo', accessoryLoader: loader, accessories: { head: { id: 'copa' }, neck: { id: 'pajarita' } } });
+    await settle();
+    expect(root.dataset.avatarBody).toBe('silhouette');
+    view.setAccessories({ head: { id: 'gorro' }, neck: { id: 'pajarita' } });
+    await settle();
+    expect(root.dataset.avatarBody).toBe('gpu');
+    expect(frames.at(-1)!.accessories!.map((a) => a.id)).toEqual(['gorro', 'pajarita']);
+    const drawn = frames.length;
+    release();
+    await settle();
+    expect(landed).toBe(true);
+    expect(frames.slice(drawn).every((f) => f.accessories!.map((a) => a.id).join() === 'gorro,pajarita')).toBe(true);
+    expect(frames.at(-1)!.accessories!.map((a) => a.id)).toEqual(['gorro', 'pajarita']);
   });
 
   it('leaves out, warned once, an accessory its loader lacks, and draws the body', async () => {
