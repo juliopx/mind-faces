@@ -41,11 +41,11 @@ definitions: `mind_face.c` refuses to compile without `MC_ALPHA`.
 
 ### Without make or CMake (Xcode, other build systems)
 
-Compile these eleven files as C99 (`-std=c99`) and link them with `-lm`. The first ten are in `../src`
+Compile these twelve files as C99 (`-std=c99`) and link them with `-lm`. The first eleven are in `../src`
 and the last is in `src`:
 
 ```
-mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_mesh_shapes_l4
+mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_accessory mc_mesh_shapes_l4
 ```
 
 plus `src/mind_face.c`. Give every file these definitions and include paths:
@@ -60,7 +60,7 @@ step with them.) By hand, with the library in `build/`:
 
 ```sh
 cd c/desktop && mkdir -p build
-for f in mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_mesh_shapes_l4; do
+for f in mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avatar mc_accessory mc_mesh_shapes_l4; do
   cc -std=c99 -O2 $DEFS -Iinclude -I../include -I../src -c ../src/$f.c -o build/$f.o
 done
 cc -std=c99 -O2 $DEFS -Iinclude -I../include -I../src -c src/mind_face.c -o build/mind_face.o

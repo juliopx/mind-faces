@@ -445,6 +445,23 @@ static void test_long_dt_in_step(void)
     CHECK(clock_of[0] > 0 && clock_of[0] == clock_of[1], "long dt: sharp clock %f, blurred clock %f", clock_of[0], clock_of[1]);
 }
 
+/* The accessory catalogue through the desktop entry points: what is worn is kept, and a bad request changes nothing. */
+static void test_accessories(void)
+{
+    mind_face *f = make(404, 7, MIND_FACE_BODY_FLAT, 0);
+    CHECK(f && mind_face_set_accessory(f, 0, 3, 0xffffffffu) && mind_cubo_anim_accessory(mind_face_anim(f), 0) == 3
+              && mind_face_set_accessory(f, 3, 12, 0x112233) && mind_cubo_anim_accessory(mind_face_anim(f), 3) == 12,
+          "an accessory goes on in its slot");
+    CHECK(!mind_face_set_accessory(f, 1, 3, 0xffffffffu) && !mind_face_set_accessory(f, 0, MIND_FACE_ACCESSORY_COUNT, 0xffffffffu)
+              && !mind_face_set_accessory(NULL, 0, 0, 0xffffffffu) && mind_cubo_anim_accessory(mind_face_anim(f), 1) == -1,
+          "a bad slot or index is refused");
+    mind_face_set_accessory_tint(f, 1);
+    CHECK(mind_face_anim(f)->accessory_tint == 1, "the tint is kept");
+    CHECK(mind_face_set_accessory(f, 0, -1, 0) && mind_cubo_anim_accessory(mind_face_anim(f), 0) == -1, "-1 takes it off");
+    mind_face_set_accessory_tint(NULL, 1);
+    mind_face_destroy(f);
+}
+
 /* The avatar shapes: each drawn (level 4) and set again with no stale pixels; refused where it must be;
  * back to the cube draws what a face that never left it draws. */
 static void test_avatars(void)
@@ -508,6 +525,7 @@ int main(void)
     test_blur_average(MIND_FACE_MAX_BLUR);
     test_dirty_rect(MIND_FACE_BODY_FLAT);
     test_dirty_rect(MIND_FACE_BODY_MESH);
+    test_accessories();
     test_avatars();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

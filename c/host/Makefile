@@ -8,7 +8,7 @@
 # here; `host/sync_faces.sh` regenerates and copies it, and `--check` says whether it is current.
 CC ?= cc
 CFLAGS ?= -std=c99 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L
-SRC = ../src/mc_math.c ../src/mc_path.c ../src/mc_glyph.c ../src/mc_render.c ../src/mc_mesh.c ../src/mc_mesh_cube.c ../src/mc_swap.c ../src/mc_anim.c ../src/mc_avatar.c ../src/mc_mesh_shapes_l3.c
+SRC = ../src/mc_math.c ../src/mc_path.c ../src/mc_glyph.c ../src/mc_render.c ../src/mc_mesh.c ../src/mc_mesh_cube.c ../src/mc_swap.c ../src/mc_anim.c ../src/mc_avatar.c ../src/mc_accessory.c ../src/mc_mesh_shapes_l3.c
 # The motion parity table (ts/c/parity.ts writes it; sync_faces.sh keeps it): test_parity reads it here.
 PARITY = -DMC_PARITY_TABLE='"$(CURDIR)/motion_parity.txt"'
 cubo_host: Makefile $(SRC) main.c tests.c png.c ../include/*.h ../src/*.h

@@ -486,6 +486,31 @@
   X(OCTAEDRO, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, SPIN, 2, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.045f, 5.5f, 33.0f, 1.1f) \
   X(TETRAKONPEITO, -0.70710677f, -9.9991995e-17f, -0.70710677f, -0.4082483f, -0.8164966f, 0.4082483f, -0.57735026f, 0.57735026f, 0.57735026f, SPIN, 2, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.9272f, 8.54f, 36.6f, 1.22f)
 
+/* ── The avatar accessories (core/avatarAccessories.ts) ── */
+
+#define MF_AVATAR_ACCESSORY_COUNT (14) /* core/avatarAccessories.ts AVATAR_ACCESSORIES.length: append-only: an accessory's row never moves */
+#define MF_AVATAR_ACCESSORY_SLOT_COUNT (4) /* core/avatarAccessories.ts ACCESSORY_SLOTS.length: HEAD, EYES, FACE, NECK, in that order */
+#define MF_ACCESSORY_DARKEN_OWN (0.2) /* ACCESSORY_DARKEN.own: the lightness an accessory's dark colour loses (HSL, times 1 - this) */
+#define MF_ACCESSORY_DARKEN_TINTED (0.25) /* ACCESSORY_DARKEN.tinted: the same, for a tinted accessory */
+#define MF_ACCESSORY_TINT_ACCENT_WHITE (0.55) /* ACCESSORY_TINT_ACCENT_WHITE: how far toward white the body's colour goes for a tinted accessory's accent */
+/* AVATAR_ACCESSORY_TABLE: row i is core/avatarAccessories.ts AVATAR_ACCESSORIES[i] (the watch stores i); slot: one of ACCESSORY_SLOTS (its index is the slot's); main and accent: the default colours (the accent is the main one when the accessory has one colour) */
+/* X(id, slot, main, accent) */
+#define MF_AVATAR_ACCESSORIES(X) \
+  X("copa", HEAD, 0xece3d5u, 0x3a3346u) \
+  X("gorro", HEAD, 0xee7d4fu, 0xf8edddu) \
+  X("boina", HEAD, 0xd24a5fu, 0xd24a5fu) \
+  X("corona", HEAD, 0xf3c24fu, 0xef6f6cu) \
+  X("lazo", HEAD, 0xf2809eu, 0xf2809eu) \
+  X("brote", HEAD, 0x4e8c3cu, 0xa6d84fu) \
+  X("gafas", EYES, 0x33293fu, 0x33293fu) \
+  X("gafasdesol", EYES, 0x25222eu, 0x25222eu) \
+  X("monoculo", EYES, 0xe2ae3cu, 0xe2ae3cu) \
+  X("manillar", FACE, 0x5b3d2eu, 0x5b3d2eu) \
+  X("morsa", FACE, 0x5b3d2eu, 0x5b3d2eu) \
+  X("bigotito", FACE, 0x3c2a22u, 0x3c2a22u) \
+  X("pajarita", NECK, 0xd4485au, 0xd4485au) \
+  X("bufanda", NECK, 0xe5604cu, 0xf6e8d3u)
+
 /* ── The default expressions (catalogue/expressions.ts) ── */
 
 #define MF_EXPRESSION_COUNT (79) /* DEFAULT_EXPRESSIONS.length */

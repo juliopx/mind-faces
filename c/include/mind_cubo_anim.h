@@ -88,6 +88,11 @@ typedef struct mind_cubo_anim {
     /* The palette (mind_cubo_anim_set_palette): per state, in MF_CUBE_STATES order, the body (0..5)
      * and the dark-mode accent (6..11), 0xRRGGBB. */
     uint8_t palette[2 * MIND_CUBO_STATE_COUNT][3];
+    /* The accessories (mind_cubo_anim_set_accessory), per slot: its index + 1 (0: none), its own main colour
+     * 0xRRGGBB (used when its bit is set in accessory_custom), and whether they take the body's colour. */
+    uint8_t accessory[MIND_CUBO_SLOT_COUNT];
+    uint8_t accessory_rgb[MIND_CUBO_SLOT_COUNT][3];
+    uint8_t accessory_custom, accessory_tint;
 
     /* cubeView.ts draw */
     float sleep_head, sleep_eyes;
@@ -139,6 +144,24 @@ bool mind_cubo_avatar_agrees(const mind_cubo_anim_t *anim);
  *  The body shows the new colour of its state at once; the next state turn mixes the new palette's. */
 void mind_cubo_anim_set_palette(mind_cubo_anim_t *anim, const uint32_t body[MIND_CUBO_STATE_COUNT],
                                 const uint32_t accent[MIND_CUBO_STATE_COUNT]);
+/* ── The accessories (docs/design.md): what a Mind wears; nothing is drawn yet ─────────────────── */
+
+/** `rgb` of mind_cubo_anim_set_accessory: the accessory's own main colour. */
+#define MIND_CUBO_DEFAULT_COLOUR 0xffffffffu
+/** Puts an accessory on in its slot (replacing what was there), or takes the slot's off with `index` -1.
+ *  `index` is a row of MF_AVATAR_ACCESSORIES (mind_cubo_accessory_index); `rgb` is its main colour,
+ *  0xRRGGBB, or MIND_CUBO_DEFAULT_COLOUR. False, and nothing changes, for a slot out of range, an index
+ *  out of range (a newer server's: ask for -1) or one that belongs to another slot, or a colour that is
+ *  neither. The slots are stored as index + 1, so a zeroed anim wears nothing. */
+bool mind_cubo_anim_set_accessory(mind_cubo_anim_t *anim, int slot, int index, uint32_t rgb);
+/** The index worn in a slot, -1 for none (or a slot out of range). */
+int mind_cubo_anim_accessory(const mind_cubo_anim_t *anim, int slot);
+/** Every accessory takes the body's colour (its features' colour, deeper) instead of its own. */
+void mind_cubo_anim_set_accessory_tint(mind_cubo_anim_t *anim, bool on);
+/** The three colours the accessory in `slot` is drawn with for a body colour (0-255), out[0] main,
+ *  out[1] dark, out[2] accent: accessoryColours() of the library. False for an empty slot. */
+bool mind_cubo_anim_accessory_colours(const mind_cubo_anim_t *anim, int slot, const float body[3], float out[3][3]);
+
 /** The accent of the colour on show (the watch's rings and highlight): its state's, mixed along a state
  *  turn with the same ease as the body (so it crossfades as the body does). 0-255. */
 void mind_cubo_anim_accent(const mind_cubo_anim_t *anim, float rgb[3]);

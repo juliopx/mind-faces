@@ -309,6 +309,21 @@ size_t mind_cubo_avatar_work_size(void);
 #define MIND_CUBO_AVATAR_CUSTOM (-1)
 int mind_cubo_avatar_drawn(void);
 
+/* ── Avatar accessories (docs/design.md, "Accessories"): the catalogue ──────────────────────── */
+
+/** The accessories (MF_AVATAR_ACCESSORIES, the library's AVATAR_ACCESSORIES, append-only): 0 copa, 1 gorro,
+ *  2 boina, 3 corona, 4 lazo, 5 brote, 6 gafas, 7 gafasdesol, 8 monoculo, 9 manillar, 10 morsa, 11 bigotito,
+ *  12 pajarita, 13 bufanda. A compile-time check holds the count to the generated table. */
+#define MIND_CUBO_ACCESSORY_COUNT 14
+/** Where an accessory is worn (ACCESSORY_SLOTS): a Mind wears at most one accessory per slot. */
+typedef enum { MIND_CUBO_SLOT_HEAD, MIND_CUBO_SLOT_EYES, MIND_CUBO_SLOT_FACE, MIND_CUBO_SLOT_NECK, MIND_CUBO_SLOT_COUNT } mind_cubo_slot_t;
+/** An accessory's index from its id ("gafasdesol"; ASCII, any case), -1 when this build does not know it. */
+int mind_cubo_accessory_index(const char *id);
+/** An accessory's id, NULL out of range. */
+const char *mind_cubo_accessory_name(int index);
+/** The slot an accessory is worn in, -1 out of range. */
+int mind_cubo_accessory_slot(int index);
+
 /* ── Math helpers (cubeGeometry.ts), for callers that build scenes themselves ─────────────── */
 
 /** Corner-on: a vertex at the top, the view down the body diagonal. */

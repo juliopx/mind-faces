@@ -26,6 +26,7 @@ typedef char mind_face_clear_fits[MIND_FACE_MAX_SIZE <= MC_DIRTY_ROWS ? 1 : -1];
 typedef char mind_face_mesh_fits[MIND_FACE_MAX_MESH_SIZE <= MC_BODY_ROWS ? 1 : -1];
 typedef char mind_face_blur_fits[MIND_FACE_MAX_BLUR * 255 <= 65535 ? 1 : -1]; /* the 16-bit sums */
 typedef char mind_face_states_match[(int)MIND_FACE_ERROR == (int)MIND_CUBO_ERROR ? 1 : -1];
+typedef char mind_face_accessories_match[MIND_FACE_ACCESSORY_COUNT == MIND_CUBO_ACCESSORY_COUNT ? 1 : -1];
 typedef char mind_face_avatars_match[MIND_FACE_AVATAR_COUNT == MIND_CUBO_AVATAR_COUNT ? 1 : -1];
 
 /* A rectangle [x0, x1) x [y0, y1); empty when x0 >= x1. */
@@ -193,6 +194,16 @@ void mind_face_blink(mind_face *f)
 void mind_face_set_spin(mind_face *f, int on)
 {
     if (f) mind_cubo_anim_set_spin(&f->anim, on != 0);
+}
+
+int mind_face_set_accessory(mind_face *f, int slot, int index, uint32_t rgb)
+{
+    return f && mind_cubo_anim_set_accessory(&f->anim, slot, index, rgb);
+}
+
+void mind_face_set_accessory_tint(mind_face *f, int on)
+{
+    if (f) mind_cubo_anim_set_accessory_tint(&f->anim, on != 0);
 }
 
 int mind_face_set_avatar(mind_face *f, int shape)
