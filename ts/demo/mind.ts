@@ -96,12 +96,13 @@ function startTalking(text: string): () => void {
 /** What a face of the page takes besides its size: this Mind's emotion, state and avatar. */
 export type MindFaceProps = Pick<FaceProps, 'emotion' | 'knocked' | 'cubeState' | 'spin' | 'shape' | 'palette' | 'shutterMs' | 'accessories'>;
 
-/** The slots the playground dresses: the face's (the head's and the neck's are not drawn yet). */
-export type FaceSlot = 'eyes' | 'face';
+/** The slots the playground dresses: all four (a hat, glasses, a moustache, something at the neck). */
+export type FaceSlot = 'head' | 'eyes' | 'face' | 'neck';
 
 export interface Mind {
   readonly shape: AvatarShapeId;
-  /** What the face wears: glasses, a moustache. */
+  /** What the face wears: a hat, glasses, a moustache, a bow tie or a scarf, and whether they take the
+   *  state's colour. */
   readonly accessories: AvatarAccessories;
   readonly picks: AvatarPicks;
   readonly palette: AvatarPalette;
@@ -129,6 +130,8 @@ export interface Mind {
   setShape(shape: AvatarShapeId): void;
   /** Puts an accessory on in a face slot, or takes the slot's off (null). */
   setAccessory(slot: FaceSlot, id: AvatarAccessoryId | null): void;
+  /** Every accessory in the state's colour (deeper) instead of its own, or not. */
+  setAccessoryTint(on: boolean): void;
   pickColour(state: PickedState, hex: string): void;
   harmoniseNext(): void;
   resetColours(): void;
@@ -218,6 +221,13 @@ export function useMind(language: Language): Mind {
     });
   }, []);
 
+  const setAccessoryTint = useCallback((on: boolean) => {
+    setAccessories((before) => {
+      const { tint: _tint, ...rest } = before;
+      return on ? { ...rest, tint: true } : rest;
+    });
+  }, []);
+
   const pick = useCallback((next: CubeState) => { setConversation(false); setPicked(next); }, []);
   const say = useCallback((text: string) => {
     setConversation(false);
@@ -247,7 +257,7 @@ export function useMind(language: Language): Mind {
 
   return {
     shape, accessories, picks, palette, scheme, picked, state, cubeState, speech, typedSpeech, conversation, emotion, shown, theme, gpu,
-    shutterMs, face, setShape, setAccessory, pickColour, harmoniseNext, resetColours, rollAvatar, pick, say,
+    shutterMs, face, setShape, setAccessory, setAccessoryTint, pickColour, harmoniseNext, resetColours, rollAvatar, pick, say,
     setConversation, pickEmotion, setTheme, setGpu, setShutterMs, turnAndSpin, drive,
   };
 }

@@ -1,9 +1,10 @@
 import {
-  AvatarView, avatarGpu, avatarMeshes, bodyMatrices, exposureJitter, setAvatarGpuPreference, type BodyFrame,
+  AvatarView, BODY_ACCESSORIES, avatarAccessoryMeshes, avatarGpu, avatarMeshes, bodyMatrices, exposureJitter, setAvatarGpuPreference,
+  type BodyAccessoryId, type BodyFrame,
 } from 'mind-faces/avatar';
 import {
-  AVATAR_SHAPES, DEFAULT_PALETTE, FRAME_MS, NEUTRAL_POSE, derivePalette, isAvatarShape, seededRandom,
-  type AvatarShapeId,
+  AVATAR_SHAPES, DEFAULT_PALETTE, FRAME_MS, NEUTRAL_POSE, accessorySlot, derivePalette, isAvatarAccessory, isAvatarShape,
+  parseAvatarAccessories, seededRandom, type AvatarShapeId,
 } from 'mind-faces/core';
 import 'mind-faces/face.css';
 
@@ -16,6 +17,7 @@ import 'mind-faces/face.css';
  *   ?mode=rest | turn | both   at rest, or mid-turn (a state change at progress ?p=, 0.4 by default), or both
  *   ?face=0                    hide the painted face (the body alone, for the frame diffs)
  *   ?gpu=webgl2 | none         narrow the fallback chain
+ *   ?acc=<id>,<id>…            what every face wears (one accessory per slot); ?tint=1 in the state's colour
  * When everything is drawn, `window.__capture` holds each box's rectangle and what drew it.
  * `window.__time(sizes, exposures, frames)` times the backend alone: it renders `frames` body frames of
  * `exposures` exposures to one canvas per size, round-robin, and gives the main thread's ms per frame.
@@ -30,6 +32,12 @@ const shapes: AvatarShapeId[] = (params.get('shapes') ?? 'all') === 'all'
 const mode = params.get('mode') ?? 'both';
 const box = Number(params.get('box') ?? 380);
 const progress = Number(params.get('p') ?? 0.4);
+const worn = parseAvatarAccessories({
+  ...Object.fromEntries((params.get('acc') ?? '').split(',').filter(isAvatarAccessory).map((id) => [accessorySlot(id), { id }])),
+  tint: params.get('tint') === '1',
+});
+const bodyWorn = (['head', 'neck'] as const).map((slot) => worn[slot]?.id)
+  .filter((id): id is BodyAccessoryId => (BODY_ACCESSORIES as readonly string[]).includes(id ?? ''));
 const GLYPH = '•ᴗ•';
 /** Mid-turn in the idle colour: every state's body is idle's, so a state change turns without a tint. */
 const IDLE = DEFAULT_PALETTE.idle.body;
@@ -50,6 +58,7 @@ interface Shot { shape: AvatarShapeId; mode: 'rest' | 'turn'; rect: DOMRect; dra
 async function main(): Promise<void> {
   const backend = await avatarGpu().ready();
   await Promise.all(shapes.map((id) => avatarMeshes().load(id)));
+  await Promise.all(bodyWorn.map((id) => avatarAccessoryMeshes().load(id)));
   const holder = document.getElementById('boxes')!;
   const env = { pixelRatio: () => window.devicePixelRatio || 1, maxExposures: 32 };
   const made: Array<{ view: AvatarView; shape: AvatarShapeId; mode: 'rest' | 'turn'; el: HTMLElement; progress: number | null }> = [];
@@ -64,7 +73,7 @@ async function main(): Promise<void> {
       holder.append(shot);
       const view = new AvatarView(face, {
         shape, state: 'idle', glyph: GLYPH, size: 'xl', palette: m === 'turn' ? IDLE_EVERYWHERE : DEFAULT_PALETTE,
-        random: seededRandom(7), env,
+        random: seededRandom(7), env, accessories: worn,
       });
       let at: number | null = null;
       if (m === 'turn') {
