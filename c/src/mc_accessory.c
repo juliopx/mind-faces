@@ -342,21 +342,29 @@ static float clamp_sway(float v)
     return (v < -MF_ACCESSORY_SWAY_MAX ? -MF_ACCESSORY_SWAY_MAX : v > MF_ACCESSORY_SWAY_MAX ? MF_ACCESSORY_SWAY_MAX : v) + 0.0f;
 }
 
-void mc_acc_sway_step(float spring[2][2], float hist[3][3], uint8_t *n, const float anchor[3], const float frame[3][3],
-                      float dt, bool quiet, float out[2])
+void mc_acc_sway_step(float spring[2][2], float hist[3][3], float gaps[2], uint8_t *n, const float anchor[3],
+                      const float frame[3][3], float dt, bool quiet, float out[2])
 {
     if (!isfinite(anchor[0]) || !isfinite(anchor[1]) || !isfinite(anchor[2])) {
         mc_acc_sway_reset(spring, n);
         out[0] = out[1] = 0;
         return;
     }
-    if (*n == 3) { memmove(hist[0], hist[1], 2 * sizeof hist[0]); *n = 2; }
+    if (!(dt > 0)) { /* a frame with no time: nothing recorded, nothing moves */
+        out[0] = spring[0][0];
+        out[1] = spring[1][0];
+        return;
+    }
+    if (*n == 3) { memmove(hist[0], hist[1], 2 * sizeof hist[0]); gaps[0] = gaps[1]; *n = 2; }
+    if (*n > 0) gaps[*n - 1] = dt;
     memcpy(hist[*n], anchor, sizeof hist[0]);
     (*n)++;
-    if (*n == 3 && dt > 0) {
-        const float h = (dt > MF_ACCESSORY_SWAY_MIN_DT ? dt : MF_ACCESSORY_SWAY_MIN_DT) / 1000.0f, k = 1 / (h * h);
+    if (*n == 3) {
+        /* the second difference on an uneven grid: 2 ((p2 - p1)/d2 - (p1 - p0)/d1) / (d1 + d2) */
+        const float d1 = (gaps[0] > MF_ACCESSORY_SWAY_MIN_DT ? gaps[0] : MF_ACCESSORY_SWAY_MIN_DT) / 1000.0f;
+        const float d2 = (gaps[1] > MF_ACCESSORY_SWAY_MIN_DT ? gaps[1] : MF_ACCESSORY_SWAY_MIN_DT) / 1000.0f, k = 2 / (d1 + d2);
         float a[3];
-        for (int i = 0; i < 3; i++) a[i] = (hist[2][i] - 2 * hist[1][i] + hist[0][i]) * k;
+        for (int i = 0; i < 3; i++) a[i] = ((hist[2][i] - hist[1][i]) / d2 - (hist[1][i] - hist[0][i]) / d1) * k;
         /* frameᵀ · a: the acceleration in the accessory's own axes */
         float local[3];
         for (int c = 0; c < 3; c++) local[c] = frame[0][c] * a[0] + frame[1][c] * a[1] + frame[2][c] * a[2];
@@ -411,6 +419,14 @@ void mc_acc_baked_flex(const float sway[2], const mc_acc_part_t *part, float a[3
     const float pivot[3] = {(float)part->pivot[0] / (float)MC_ACC_POS_ONE, (float)part->pivot[1] / (float)MC_ACC_POS_ONE,
                             (float)part->pivot[2] / (float)MC_ACC_POS_ONE};
     mc_acc_part_flex(sway, (float)part->flex / 100.0f, (float)part->flex2 / 100.0f, pivot, a, b);
+}
+
+float mc_acc_hat_lag_left_m1(float lagged_m1, float since, float turn_ms)
+{
+    const float span = MF_ACCESSORY_HAT_LAG * turn_ms;
+    if (!(span > 0) || !isfinite(lagged_m1) || !(since < span)) return 0;
+    const float w = 1 - (since > 0 ? since : 0) / span;
+    return lagged_m1 * w * w;
 }
 
 float mc_acc_hat_stretch_m1(float lagged_m1, float spin_m1)

@@ -429,11 +429,12 @@ float mc_spring_land(float s[2], float target, float near_x, float near_v);
 /** swayAnchor and swayFrame: the point MF_ACCESSORY_SWAY_ANCHOR_UP up a mount's axis where `carry`
  *  (head · spin · ride) puts it, and the frame its acceleration is read in (carry · R(q)). */
 void mc_acc_sway_anchor(const float carry[3][3], const mc_mount_t *mount, float anchor[3], float frame[3][3]);
-/** AccessorySway.step: the anchor's acceleration (a three-point difference over max(dt,
- *  MF_ACCESSORY_SWAY_MIN_DT)) in `frame` drives the springs, z then x; `quiet` lands them. A dt that is
- *  not positive moves nothing; an anchor that is not finite starts over. Writes the sway (x, z). */
-void mc_acc_sway_step(float spring[2][2], float hist[3][3], uint8_t *n, const float anchor[3], const float frame[3][3],
-                      float dt, bool quiet, float out[2]);
+/** AccessorySway.step: the anchor's acceleration (the second difference of the last three anchors,
+ *  `gaps` ms apart, each at least MF_ACCESSORY_SWAY_MIN_DT: 2 ((p2 - p1)/d2 - (p1 - p0)/d1) / (d1 + d2))
+ *  in `frame` drives the springs, z then x; `quiet` lands them. A frame with no time (dt not positive)
+ *  records and moves nothing; an anchor that is not finite starts over. Writes the sway (x, z). */
+void mc_acc_sway_step(float spring[2][2], float hist[3][3], float gaps[2], uint8_t *n, const float anchor[3],
+                      const float frame[3][3], float dt, bool quiet, float out[2]);
 /** AccessorySway.reset. */
 void mc_acc_sway_reset(float spring[2][2], uint8_t *n);
 /** partFlex: a part's bend at sway (x, z): q → a · q + b in the accessory's frame (box units). The
@@ -441,6 +442,9 @@ void mc_acc_sway_reset(float spring[2][2], uint8_t *n);
 void mc_acc_part_flex(const float sway[2], float flex, float flex2, const float pivot[3], float a[3][3], float b[3]);
 /** The same for a baked part (its flex in hundredths, its pivot × MC_ACC_POS_ONE). */
 void mc_acc_baked_flex(const float sway[2], const mc_acc_part_t *part, float a[3][3], float b[3]);
+/** hatLagLeft, as height scales minus 1: the lag a landed turn left (`lagged_m1`, its stretch at its
+ *  lagged landing progress), `since` ms after it landed, eased out over MF_ACCESSORY_HAT_LAG × `turn_ms`. */
+float mc_acc_hat_lag_left_m1(float lagged_m1, float since, float turn_ms);
 /** hatStretch, as height scales minus 1: 1 + (lagged turn's) × MF_ACCESSORY_HAT_LAG_GAIN, times the spin's. */
 float mc_acc_hat_stretch_m1(float lagged_m1, float spin_m1);
 

@@ -264,6 +264,69 @@ describe('the view', () => {
     expect(Math.max(...settled)).toBeLessThan(0.05);
   });
 
+  const unbent = (a: { flex?: readonly { matrix: Mat3; offset: readonly number[] }[] }) =>
+    (a.flex ?? []).every((f) => maxDiff(f.matrix, IDENTITY) === 0 && f.offset.every((v) => v === 0));
+  const swayOf = (view: unknown) => (view as { sway: { pose: { x: number; z: number } } }).sway.pose;
+
+  it('starts another hat put on mid-sway unbent, the bow tie too', async () => {
+    const { view, frames, dress } = setup({ shape: 'bola', accessories: { head: { id: 'gorro' }, neck: { id: 'pajarita' } } });
+    await dress.loader.load('copa');
+    await settle();
+    view.draw(frame());
+    view.setTarget('thinking', '•ᴗ•');
+    for (let i = 0; i < 40 && Math.abs(swayOf(view).x) + Math.abs(swayOf(view).z) < 0.02; i++) view.draw(frame());
+    expect(frames.at(-1)!.accessories!.some((a) => !unbent(a))).toBe(true);
+    view.setAccessories({ head: { id: 'copa' }, neck: { id: 'pajarita' } });
+    view.draw(frame());
+    const now = frames.at(-1)!.accessories!;
+    expect(now.map((a) => a.id)).toEqual(['copa', 'pajarita']);
+    expect(now.every(unbent)).toBe(true);
+    expect(swayOf(view)).toEqual({ x: 0, z: 0 });
+  });
+
+  it('sways nothing under reduced motion', async () => {
+    const options = { shape: 'bola' as const, reduced: false, accessories: { head: { id: 'gorro' as const } } };
+    const { view, frames } = setup(options);
+    await settle();
+    view.draw(frame());
+    view.setTarget('thinking', '•ᴗ•');
+    for (let i = 0; i < 30; i++) view.draw(frame());
+    expect(Math.abs(swayOf(view).x) + Math.abs(swayOf(view).z)).toBeGreaterThan(1e-3);
+    options.reduced = true;
+    const drawn = frames.length;
+    view.setTarget('listening', '•ᴗ•');
+    for (let i = 0; i < 30; i++) {
+      view.draw(frame());
+      expect(swayOf(view)).toEqual({ x: 0, z: 0 });
+    }
+    for (const f of frames.slice(drawn)) for (const a of f.accessories ?? []) expect(unbent(a)).toBe(true);
+  });
+
+  it('stops forcing redraws once the sway has settled', async () => {
+    const { view, frames } = setup({ shape: 'bola', accessories: { head: { id: 'gorro' } } });
+    await settle();
+    // paintBody(moments, motion, colour, force, sway): whether this frame draws whatever the drift's 30 fps
+    const paint = vi.spyOn(view as unknown as { paintBody: (...args: unknown[]) => void }, 'paintBody');
+    const forced = (from: number) => paint.mock.calls.slice(from).filter((c) => c[3] === true).length;
+    view.draw(frame());
+    view.setTarget('thinking', '•ᴗ•');
+    while (view.rolls.rolling) view.draw(frame());
+    // just after the turn lands the swinging hat forces every frame, and those that move it are drawn
+    let calls = paint.mock.calls.length, drawn = frames.length;
+    for (let i = 0; i < 10; i++) view.draw(frame());
+    expect(forced(calls)).toBe(10);
+    expect(frames.length - drawn).toBeGreaterThanOrEqual(8);
+    // settled, with the head's drift alone: nothing forced, drawn at 30 fps at most
+    for (let i = 0; i < 600; i++) view.draw(frame());
+    expect((view as unknown as { sway: { swing: number } }).sway.swing).toBeLessThan(1e-3);
+    calls = paint.mock.calls.length;
+    drawn = frames.length;
+    for (let i = 0; i < 60; i++) view.draw(frame());
+    expect(forced(calls)).toBe(0);
+    expect(frames.length - drawn).toBeLessThanOrEqual(31);
+  });
+
+
   it('lags the hat\'s jiggle behind the body\'s: its own stretch is the turn\'s 0.07 earlier, × 1.4', async () => {
     const { view, frames } = setup({ shape: 'bola', shutterMs: 0, accessories: { head: { id: 'copa' } } });
     await settle();

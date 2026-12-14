@@ -137,8 +137,9 @@ typedef struct {
     uint8_t pad[3];          /* 0: the scene is compared byte by byte */
     float hat_sway[2];       /* the head accessory's sway (rad, about its own x and z axes): each part of
                               * the head and neck accessories bends with it by its baked flex; 0 0 still */
-    float hat_stretch_m1;    /* the head accessory's own height scale minus 1 (its lagging jiggle), in
-                              * its own frame instead of the body's stretch; 0 as the body at rest */
+    float hat_stretch_m1;    /* the head accessory's height scale over the body's, minus 1: its lagging
+                              * jiggle, drawn along its own axis at (1 + stretch_m1) x (1 + this). 0:
+                              * it stretches as the body does (a scene built by hand can leave it 0) */
 } mind_cubo_dress_t;
 
 typedef struct {

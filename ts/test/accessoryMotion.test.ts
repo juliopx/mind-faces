@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   AccessorySway, HAT_LAG, HAT_LAG_GAIN, NO_FLEX, SWAY_ANCHOR_UP, SWAY_GAIN, SWAY_LAND, SWAY_MAX, SWAY_MIN_DT, SWAY_SPRING,
-  hatLagProgress, hatStretch, partFlex, swayAnchor, swayFrame,
+  hatLagLeft, hatLagProgress, hatStretch, partFlex, swayAnchor, swayFrame,
 } from '../src/cube/accessoryMotion.js';
+import { CubeRoll } from '../src/cube/cubeRoll.js';
+import { seededRandom } from '../src/core/random.js';
 import { accessoryMatrices } from '../src/cube/accessoryMount.js';
 import { springStep } from '../src/cube/accessoryFace.js';
 import { IDENTITY, apply, mul, rotAxis, transpose, type Mat3, type Vec3 } from '../src/cube/cubeMatrix.js';
@@ -82,12 +84,13 @@ describe('the sway', () => {
     const s = new AccessorySway();
     const anchors: Vec3[] = [[0, 0, 0], [0.1, 0, 0.05], [0.5, 0, 0.1], [0.6, 0, 0.3]];
     const ref = { x: { x: 0, v: 0 }, z: { x: 0, v: 0 } };
+    const dts = [16, 16, 16, 5]; // a short frame: its step is SWAY_MIN_DT
     anchors.forEach((a, i) => {
-      const dt = i === 3 ? 5 : 16; // a short frame: the step is SWAY_MIN_DT
+      const dt = dts[i]!;
       s.step(a, IDENTITY, dt);
       if (i < 2) { expect(s.pose).toEqual({ x: 0, z: 0 }); return; }
-      const h = Math.max(dt, SWAY_MIN_DT) / 1000;
-      const acc = [0, 1, 2].map((c) => (a[c]! - 2 * anchors[i - 1]![c]! + anchors[i - 2]![c]!) / (h * h));
+      const d1 = Math.max(dts[i - 1]!, SWAY_MIN_DT) / 1000, d2 = Math.max(dt, SWAY_MIN_DT) / 1000;
+      const acc = [0, 1, 2].map((c) => (2 * ((a[c]! - anchors[i - 1]![c]!) / d2 - (anchors[i - 1]![c]! - anchors[i - 2]![c]!) / d1)) / (d1 + d2));
       const clamp = (v: number) => Math.max(-SWAY_MAX, Math.min(SWAY_MAX, v));
       springStep(ref.z, clamp(acc[0]! * SWAY_GAIN), dt, SWAY_SPRING.k, SWAY_SPRING.c);
       springStep(ref.x, clamp(-acc[2]! * SWAY_GAIN), dt, SWAY_SPRING.k, SWAY_SPRING.c);
@@ -119,13 +122,58 @@ describe('the sway', () => {
     expect(loud.pose.z).not.toBe(0);
     expect(landed).toBeGreaterThan(0);
     expect(quiet.pose).toEqual({ x: 0, z: 0 });
+    expect(quiet.swing).toBe(0);
+    expect(loud.swing).toBeLessThan(2 * SWAY_LAND.x);
   });
 
-  it('moves nothing on a frame of no time, and starts over on an anchor that is not a number', () => {
+  it('counts a spring crossing its rest at speed as swinging', () => {
+    const s = new AccessorySway();
+    expect(s.swing).toBe(0);
+    // a push, then a still anchor: at the frame nearest a zero crossing the swing is far above the angle
+    let nearest = Number.POSITIVE_INFINITY, swingThere = 0;
+    for (let f = 0; f < 60; f++) {
+      const t = f * 0.016;
+      s.step([t < 0.2 ? 2000 * t * t : 80, 0, 0], IDENTITY, 16);
+      if (f > 14 && Math.abs(s.pose.z) < nearest) { nearest = Math.abs(s.pose.z); swingThere = s.swing; }
+    }
+    expect(swingThere).toBeGreaterThan(5 * nearest);
+    expect(swingThere).toBeGreaterThan(1e-3);
+  });
+
+
+  it('reads uneven frames as they are: a steady speed is no acceleration, whatever the dts', () => {
+    // 16, 33 and 16 ms frames (a dropped frame, as a browser drops them through a blurred turn and the
+    // watch passes real elapsed time), and a frame of no time: one dt alone would read a kick here.
+    const dts = [16, 33, 16, 16, 0, 16, 50, 9, 33, 16];
+    const run = (at: (t: number) => Vec3) => {
+      const s = new AccessorySway();
+      let t = 0, most = 0;
+      for (let f = 0; f < 200; f++) {
+        const dt = dts[f % dts.length]!;
+        t += dt / 1000;
+        const p = s.step(at(t), IDENTITY, dt);
+        most = Math.max(most, Math.abs(p.x) + Math.abs(p.z));
+      }
+      return { s, most };
+    };
+    expect(run((t) => [3 + 400 * t, 50 - 100 * t, 1 + 250 * t]).most).toBeLessThan(1e-9);
+    // Exact for a steady acceleration too: it settles on the gain times it.
+    const { s } = run((t) => [500 * t * t, 0, 0]);
+    expect(s.pose.z).toBeCloseTo(1000 * SWAY_GAIN, 6);
+    // The same speed read over one dt alone (the second difference over max(dt, 8)²) would aim the hat
+    // at its limit: 400 box units/s × 17 ms / (16 ms)² × the gain.
+    expect(Math.min(SWAY_MAX, (400 * 0.017 / 0.016 ** 2) * SWAY_GAIN)).toBeGreaterThan(0.5 * SWAY_MAX);
+  });
+
+  it('skips a frame of no time, and starts over on an anchor that is not a number', () => {
     const s = new AccessorySway();
     drive(s, (t) => [500 * t * t, 0, 0], 20);
     const before = s.pose;
     expect(s.step([1e3, 0, 0], IDENTITY, 0)).toEqual(before);
+    // Not recorded: the next frame goes on as if it had never been.
+    const twin = new AccessorySway();
+    drive(twin, (t) => [500 * t * t, 0, 0], 20);
+    expect(s.step([500 * 0.32 ** 2, 0, 0], IDENTITY, 16)).toEqual(twin.step([500 * 0.32 ** 2, 0, 0], IDENTITY, 16));
     expect(s.step([Number.NaN, 0, 0], IDENTITY, 16)).toEqual({ x: 0, z: 0 });
     expect(s.step([1, 2, 3], IDENTITY, 16)).toEqual({ x: 0, z: 0 });
     s.reset();
@@ -175,6 +223,40 @@ describe('the parts\' bends', () => {
 });
 
 describe('the lagging hat', () => {
+  it('eases out the lag a landed turn left over HAT_LAG of its length', () => {
+    expect(hatLagLeft(1.1, 0, 1000)).toBeCloseTo(1.1, 12);
+    expect(hatLagLeft(1.1, -5, 1000)).toBeCloseTo(1.1, 12);
+    expect(hatLagLeft(1.1, 35, 1000)).toBeCloseTo(1 + 0.1 * 0.25, 12); // halfway: (1 − ½)²
+    expect(hatLagLeft(0.9, 69.9, 1000)).toBeCloseTo(1, 6);
+    expect(hatLagLeft(1.1, 70, 1000)).toBe(1);
+    expect(hatLagLeft(1.1, 10, 0)).toBe(1);
+    expect(hatLagLeft(Number.NaN, 10, 1000)).toBe(1);
+  });
+
+  it('carries on from where the turn left it: no jump when the body lands', () => {
+    for (const glyph of ['ᵔᗜᵔ', null]) for (const seed of [5, 6, 7]) {
+      const roll = new CubeRoll({ state: 'idle', glyph: '•ᴗ•', random: seededRandom(seed) });
+      roll.setTarget(glyph ? 'idle' : 'listening', glyph ?? '•ᴗ•'); // a hop, or a spin
+      const steps: number[] = [];
+      let last = 1, ms = 0, landed = -1, over = -1;
+      for (let f = 0; f < 300 && over < 0; f++) {
+        const frame = roll.step(16);
+        if (roll.rolling) ms = roll.rolling.ms;
+        const lagged = (frame.progress === null ? 1 : roll.sample(hatLagProgress(frame.progress))!.stretch) * roll.hatLagLeft();
+        steps.push(Math.abs(lagged - last));
+        last = lagged;
+        if (frame.progress === null && landed < 0 && ms > 0) landed = f;
+        if (landed >= 0 && lagged === 1) over = f;
+      }
+      // The landing frame's change is the turn's own pace (a snap to 1 was about three times it), and
+      // the lag is over within HAT_LAG of the turn.
+      expect(landed).toBeGreaterThan(4);
+      expect(steps[landed]!).toBeLessThan(1.3 * Math.max(...steps.slice(landed - 4, landed)));
+      expect((over - landed) * 16).toBeLessThanOrEqual(HAT_LAG * ms + 16);
+    }
+  });
+
+
   it('reads the turn 0.07 back, never before its start, and stretches 1.4 times as far', () => {
     expect(hatLagProgress(0.5)).toBeCloseTo(0.43, 12);
     expect(hatLagProgress(0.03)).toBe(0);

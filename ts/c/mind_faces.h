@@ -517,6 +517,10 @@
 
 #define MF_ACCESSORY_ROLL_TIP (0.0f) /* ACCESSORY_ROLL_TIP: through a roll the accessories tip with the body by this share of the angle times sin(πq) (0: they ride the wobble, the track re-seats them) */
 
+/* ── The body accessories drawn (core/avatarAccessories.ts) ── */
+
+#define MF_ACCESSORY_PARTS_MAX (8) /* ACCESSORY_PARTS_MAX: the most parts a body accessory is drawn with: a colour and a bend each */
+
 /* ── The body accessories' secondary motion (cube/accessoryMotion.ts) ── */
 
 #define MF_ACCESSORY_SWAY_K (160.0f) /* SWAY_SPRING.k: the sway's springs (stepped as the face accessories') */

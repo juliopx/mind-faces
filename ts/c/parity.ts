@@ -11,7 +11,7 @@ import { ACCESSORY as CORONA } from '../src/avatar/accessories/corona.js';
 import { ACCESSORY as LAZO } from '../src/avatar/accessories/lazo.js';
 import { ACCESSORY as GORRO } from '../src/avatar/accessories/gorro.js';
 import { ACCESSORY as BROTE } from '../src/avatar/accessories/brote.js';
-import { AccessorySway, hatLagProgress, hatStretch, partFlex, swayAnchor, swayFrame } from '../src/cube/accessoryMotion.js';
+import { AccessorySway, hatLagLeft, hatLagProgress, hatStretch, partFlex, swayAnchor, swayFrame } from '../src/cube/accessoryMotion.js';
 import { headMatrix } from '../src/cube/cubeGeometry.js';
 import type { CubeState } from '../src/cube/cubePalette.js';
 import { CubeRoll, CubeSpin } from '../src/cube/cubeRoll.js';
@@ -305,20 +305,25 @@ function renderMounts(lines: string[]): void {
 
 // ── The body accessories' secondary motion ────────────────────────────────────────────────────
 
-/** A head path: a scripted turn as PARITY_MOUNT_PATHS', a head accessory, and frames at rest after it. */
+/** A head path: a scripted turn as PARITY_MOUNT_PATHS', a head accessory, and frames at rest after it,
+ *  each frame `dts` ms after the last, in turn (PARITY_MOTION_DT each when none is given). */
 interface MotionPath extends MountPath {
   readonly id: 'gorro' | 'lazo' | 'brote';
   readonly rest: number;
+  readonly dts?: readonly number[];
 }
 
 const MOTION_DATA: Readonly<Record<MotionPath['id'], AccessoryBakeData>> = { gorro: GORRO, lazo: LAZO, brote: BROTE };
 
 /** A bola spin in a beanie (the pompom bends twice), a cubo roll in the bow (its track moves the anchor
- *  over the body) and a gota hop under the thinking spin in the sprout. */
+ *  over the body), a gota hop under the thinking spin in the sprout, and a nube spin in a beanie under
+ *  the thinking spin on uneven frames: dropped ones, short ones, and frames of no time. */
 export const PARITY_MOTION_PATHS: readonly MotionPath[] = [
   { shape: 'bola', id: 'gorro', axis: norm3([0.15, 0.97, -0.2]), angle: -2 * Math.PI, ms: 1500, u: [0.7, 0.2, 0.5, 0.4, 0.75, 0.3, 0.8, 0.45, 0.5], spin: false, turned: I3, rest: 60 },
   { shape: 'cubo', id: 'lazo', axis: [0, 0, 1], angle: Math.PI / 2, ms: 1100, u: [0.4, 0.8, 0.6, 0.2, 0.35, 0.7, 0.15, 0.6, 0.4], spin: false, turned: I3, rest: 40 },
   { shape: 'gota', id: 'brote', axis: [0, 1, 0], angle: 0, ms: 650, u: [0.2, 0.3, 0.9, 0.55, 0.65, 0.4, 0.6, 0.3, 0.7], spin: true, turned: I3, rest: 40 },
+  { shape: 'nube', id: 'gorro', axis: norm3([0.3, 0.9, 0.1]), angle: 2 * Math.PI, ms: 1550, u: [0.3, 0.6, 0.25, 0.8, 0.5, 0.65, 0.2, 0.7, 0.35], spin: true, turned: I3, rest: 50,
+    dts: [16, 33, 16, 0, 25, 50, 12, 16, 66, 8, 17, 4] },
 ];
 export const PARITY_MOTION_DT = 16;
 /** Every this many frames the hat is placed with its stretch and its parts' bends written. */
@@ -338,22 +343,31 @@ function renderSecondaryMotion(lines: string[]): void {
     let draw = 0;
     const variation = drawTurnVariation(() => path.u[draw++]!, kind === 'hop');
     const turn = { kind, axis: path.axis, angle: path.angle, variation };
-    const frames = Math.ceil(path.ms / PARITY_MOTION_DT) - 1;
+    const dts = path.dts ?? [PARITY_MOTION_DT];
+    const dtAt = (f: number) => dts[f % dts.length]!;
+    // The turn's frames: those before its clock reaches its length (the engine lands it on that frame).
+    let frames = 0;
+    for (let clock = dtAt(0); clock < path.ms; clock += dtAt(++frames));
     const turnStretch = (q: number) => jiggleStretch(variation, q) * (kind === 'spin' ? spinTurnStretch(q) : kind === 'hop' ? hopStretch(q) : 1);
-    lines.push(['swaypath', path.shape, index, path.id, path.spin ? 1 : 0, path.ms, PARITY_MOTION_DT, frames, path.rest,
+    lines.push(['swaypath', path.shape, index, path.id, path.spin ? 1 : 0, path.ms, frames, path.rest,
       ...path.axis.map(f6), f6(path.angle), ...path.u, ...base.flat().map(f6)].join(' '));
     const spin = new CubeSpin();
     if (path.spin) spin.set(true);
     const sway = new AccessorySway();
+    let clock = 0;
     for (let f = 0; f < frames + path.rest; f++) {
-      const p = ((f + 1) * PARITY_MOTION_DT) / path.ms;
-      const s = spin.step(PARITY_MOTION_DT);
-      // Through the turn its ride and stretch; landed (a roll on a rest pose of its body), at rest.
+      const dt = dtAt(f);
+      clock += dt;
+      const p = clock / path.ms;
+      const s = spin.step(dt);
+      // Through the turn its ride and stretch; landed (a roll on a rest pose of its body), at rest, the
+      // hat's lag easing out from where the turn left it (it landed at progress 1, at clock path.ms).
       const turning = f < frames;
       const { ride, track } = turning ? accessoryRide(turn, base, body.rest, p) : { ride: I3, track: null };
       const frame = mul(s.matrix, ride);
       const height = (turning ? turnStretch(p) : 1) * s.stretch;
-      const hat = hatStretch(turning ? turnStretch(hatLagProgress(p)) : 1, s.stretch);
+      const lagged = turning ? turnStretch(hatLagProgress(p)) : hatLagLeft(turnStretch(hatLagProgress(1)), clock - path.ms, path.ms);
+      const hat = hatStretch(lagged, s.stretch);
       const rest = mountInts16(data, 'mounts').slice(index * 9, index * 9 + 9);
       let a = rest, b = rest, t = 0;
       if (track && (path.shape === 'cubo' || path.shape === 'cojin')) {
@@ -363,8 +377,8 @@ function renderSecondaryMotion(lines: string[]): void {
       const mount = blendAccessoryMounts(mountOfInts(a), mountOfInts(b), t);
       const head = parityHead(f);
       const carry = mul(headMatrix(head[0], head[1], head[2]), frame);
-      const now = sway.step(swayAnchor(carry, mount), swayFrame(carry, mount), PARITY_MOTION_DT);
-      lines.push(['sway', f, ...head.map(f6), ...a, ...b, f6(t), f6(hat), f6(now.x), f6(now.z)].join(' '));
+      const now = sway.step(swayAnchor(carry, mount), swayFrame(carry, mount), dt);
+      lines.push(['sway', f, dt, ...head.map(f6), ...a, ...b, f6(t), f6(hat), f6(now.x), f6(now.z)].join(' '));
       if (f % PARITY_BEND_EVERY !== 0) continue;
       const placed = accessoryMatrices(frame, height, mount, hat);
       lines.push(['lag', f, ...placed.matrix.flat().map(f6), ...placed.normal.flat().map(f6), ...placed.offset.map(f6)].join(' '));

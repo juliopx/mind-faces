@@ -21,7 +21,7 @@ import {
   HOP_MOTION, HOP_SQUASH, HOP_SQUASH_FADE, HOP_WOBBLE_RAD, SPIN_TURN_BULGE, SPIN_TURN_JITTER, SPIN_TURN_MIN_MS,
 } from '../src/core/motionConstants.js';
 import {
-  ACCESSORY_DARKEN, ACCESSORY_SLOTS, HEAD_ACCESSORY_VIEW, ACCESSORY_TINT_ACCENT_WHITE, AVATAR_ACCESSORIES, AVATAR_ACCESSORY_TABLE,
+  ACCESSORY_DARKEN, ACCESSORY_PARTS_MAX, ACCESSORY_SLOTS, HEAD_ACCESSORY_VIEW, ACCESSORY_TINT_ACCENT_WHITE, AVATAR_ACCESSORIES, AVATAR_ACCESSORY_TABLE,
 } from '../src/core/avatarAccessories.js';
 import { AVATAR_SHAPES } from '../src/core/avatarShapes.js';
 import { GAMUT_SEARCH, SRGB_CHROMA_CEILING } from '../src/core/oklab.js';
@@ -602,6 +602,11 @@ export function cConstants(): CGroup[] {
     {
       title: 'The body accessories\' mounts', file: 'cube/accessoryMount.ts', entries: [
         float('ACCESSORY_ROLL_TIP', ACCESSORY_ROLL_TIP, 'ACCESSORY_ROLL_TIP', 'through a roll the accessories tip with the body by this share of the angle times sin(πq) (0: they ride the wobble, the track re-seats them)'),
+      ],
+    },
+    {
+      title: 'The body accessories drawn', file: 'core/avatarAccessories.ts', entries: [
+        int('ACCESSORY_PARTS_MAX', ACCESSORY_PARTS_MAX, 'ACCESSORY_PARTS_MAX', 'the most parts a body accessory is drawn with: a colour and a bend each'),
       ],
     },
     {

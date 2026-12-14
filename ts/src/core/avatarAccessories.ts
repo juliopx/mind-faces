@@ -127,6 +127,10 @@ export function parseAvatarAccessories(value: unknown): AvatarAccessories {
  */
 export const HEAD_ACCESSORY_VIEW = { zoom: 0.8, drop: 3.5 } as const;
 
+/** The most parts a body accessory is drawn with (the scarf has 5): the web packs a colour and a bend for
+ *  each (avatarShading.ts), the C engine keeps a map for each (mc_mesh.c, MF_ACCESSORY_PARTS_MAX). */
+export const ACCESSORY_PARTS_MAX = 8;
+
 /** The view's zoom and drop (box units, down) for what is worn: the head view with a head accessory,
  *  else none (zoom 1, drop 0). */
 export function accessoryView(worn: AvatarAccessories | null | undefined): { readonly zoom: number; readonly drop: number } {

@@ -7,7 +7,7 @@ import { IDENTITY, apply, mul, rotAxis, transpose, type Mat3, type Vec3 } from '
  * accessories prototype's `Avatar.step` and its parts' `flex`, `flex2` and `pivot`:
  *
  * - **The sway.** A point up the head accessory's axis (its anchor) is followed frame to frame; its
- *   acceleration (a three-point difference over the frame's dt), turned into the accessory's own frame,
+ *   acceleration (a three-point difference over the last two frames' dts), turned into the accessory's own frame,
  *   is the target of two springs: across (about its z axis) and front to back (about its x axis). A
  *   turn, a hop, the thinking spin or a quick move of the head swings it, and the springs ring it out.
  * - **The flex.** Each part takes a share of the sway (`flex`): the whole accessory bends about its base,
@@ -15,7 +15,8 @@ import { IDENTITY, apply, mul, rotAxis, transpose, type Mat3, type Vec3 } from '
  *   own `pivot`, so the tip swings more than the root. The bow tie takes a little of the hat's sway.
  * - **The lag.** The head accessory answers the body's jiggle a beat late and a little more: its own
  *   stretch, in its own frame, is the turn's at progress − HAT_LAG, its change × HAT_LAG_GAIN, while its
- *   place rides the body's stretch now.
+ *   place rides the body's stretch now. A turn that lands (or is cut short) leaves the lag it had, which
+ *   eases out over HAT_LAG of the turn's length (`hatLagLeft`) instead of snapping.
  *
  * Pure: no DOM, no random numbers. The C engine's port is c/src/mc_accessory.c (mc_acc_sway_*,
  * mc_acc_part_flex, mc_acc_hat_stretch), replayed by the motion parity table (ts/c/parity.ts, `sway`
@@ -31,7 +32,8 @@ export const SWAY_GAIN = 3.5e-5;
 export const SWAY_MAX = 0.5;
 /** The anchor: this far up the head accessory's own axis from its mount point (box units, unscaled). */
 export const SWAY_ANCHOR_UP = 12;
-/** The acceleration's step is the frame's dt, at least this (ms): a burst of short frames does not blow it up. */
+/** Each of the acceleration's two steps is its frame's dt, at least this (ms): a burst of short frames
+ *  does not blow it up. */
 export const SWAY_MIN_DT = 8;
 /** Quiet mode (the C engine's mind_cubo_anim_set_quiet): a sway spring this close to its target (rad),
  *  and this slow (rad/s), lands on it, so a still dressed face's frames repeat. */
@@ -74,32 +76,42 @@ export class AccessorySway {
   private sx: Spring = { x: 0, v: 0 };
   private sz: Spring = { x: 0, v: 0 };
   private readonly history: Vec3[] = [];
+  /** The ms between history[0] and history[1], and between history[1] and history[2]. */
+  private readonly gaps: number[] = [];
 
   /** The sway now. */
   get pose(): AccessorySwayPose {
     return { x: this.sx.x, z: this.sz.x };
   }
 
+  /** How far the springs still swing (rad, both axes summed): each one's amplitude, hypot(x, v / ω),
+   *  ω = √k, so a hat crossing its rest at speed still counts. 0 at rest. */
+  get swing(): number {
+    const w = Math.sqrt(SWAY_SPRING.k);
+    return Math.hypot(this.sx.x, this.sx.v / w) + Math.hypot(this.sz.x, this.sz.v / w);
+  }
+
   /**
-   * One frame: `anchor` is `swayAnchor` now, `frame` `swayFrame` now, `dt` the frame's ms. Once three
-   * anchors are known, their second difference over max(dt, SWAY_MIN_DT)² is the acceleration (box
-   * units/s²); in the accessory's frame (frameᵀ · a), its x drives the sway about z and its −z the sway
-   * about x, each × SWAY_GAIN and held within ±SWAY_MAX, through SWAY_SPRING. `quiet` lands each spring
-   * once within SWAY_LAND. A dt that is not positive moves nothing (the anchor is still recorded); an
-   * anchor that is not finite starts over.
+   * One frame: `anchor` is `swayAnchor` now, `frame` `swayFrame` now, `dt` the ms since the last frame.
+   * Once three anchors are known (p0, p1, p2, d1 and d2 ms apart, each at least SWAY_MIN_DT), the
+   * acceleration is the second difference on that uneven grid, a = 2 · ((p2 − p1)/d2 − (p1 − p0)/d1) /
+   * (d1 + d2) (box units/s²; (p2 − 2 p1 + p0)/d² at a steady rate, exact for any anchor moving at a
+   * steady speed or acceleration); in the accessory's frame (frameᵀ · a), its x drives the sway about z
+   * and its −z the sway about x, each × SWAY_GAIN and held within ±SWAY_MAX, through SWAY_SPRING.
+   * `quiet` lands each spring once within SWAY_LAND. A frame with no time (dt not positive) is skipped:
+   * nothing is recorded and nothing moves. An anchor that is not finite starts over.
    */
   step(anchor: Vec3, frame: Mat3, dt: number, quiet = false): AccessorySwayPose {
     if (!anchor.every(Number.isFinite)) { this.reset(); return NO_SWAY; }
-    const h3 = this.history;
+    if (!(dt > 0)) return this.pose;
+    const h3 = this.history, gaps = this.gaps;
+    if (h3.length === 3) { h3.shift(); gaps.shift(); }
+    if (h3.length > 0) gaps.push(dt);
     h3.push(anchor);
-    if (h3.length > 3) h3.shift();
-    if (h3.length === 3 && dt > 0) {
-      const h = Math.max(dt, SWAY_MIN_DT) / 1000, k = 1 / (h * h);
-      const a: Vec3 = [
-        (h3[2]![0] - 2 * h3[1]![0] + h3[0]![0]) * k,
-        (h3[2]![1] - 2 * h3[1]![1] + h3[0]![1]) * k,
-        (h3[2]![2] - 2 * h3[1]![2] + h3[0]![2]) * k,
-      ];
+    if (h3.length === 3) {
+      const d1 = Math.max(gaps[0]!, SWAY_MIN_DT) / 1000, d2 = Math.max(gaps[1]!, SWAY_MIN_DT) / 1000, k = 2 / (d1 + d2);
+      const second = (i: 0 | 1 | 2): number => ((h3[2]![i] - h3[1]![i]) / d2 - (h3[1]![i] - h3[0]![i]) / d1) * k;
+      const a: Vec3 = [second(0), second(1), second(2)];
       const local = apply(transpose(frame), a);
       const tz = clampSway(local[0] * SWAY_GAIN), tx = clampSway(-local[2] * SWAY_GAIN);
       springStep(this.sz, tz, dt, SWAY_SPRING.k, SWAY_SPRING.c);
@@ -114,6 +126,7 @@ export class AccessorySway {
     this.sx = { x: 0, v: 0 };
     this.sz = { x: 0, v: 0 };
     this.history.length = 0;
+    this.gaps.length = 0;
   }
 }
 
@@ -167,6 +180,20 @@ export function partFlex(sway: AccessorySwayPose, part: FlexingPart): PartFlex {
 /** Where in a turn the head accessory's stretch is read: HAT_LAG back, never before the start. */
 export function hatLagProgress(p: number): number {
   return Math.max(0, p - HAT_LAG);
+}
+
+/**
+ * What is left of the head accessory's lag after a turn lands (or is cut short), as a height scale:
+ * `lagged` is the turn's stretch at `hatLagProgress` of the progress it landed at (`CubeRoll.sample`,
+ * 1 at rest), `since` the ms since it landed and `turnMs` its length. It eases from `lagged` to 1 over
+ * HAT_LAG × turnMs, as (1 − u)², u = since / (HAT_LAG × turnMs): the hat finishes its lagging jiggle
+ * instead of snapping when the body lands. 1 once that is over, and for numbers that are not.
+ */
+export function hatLagLeft(lagged: number, since: number, turnMs: number): number {
+  const span = HAT_LAG * turnMs;
+  if (!(span > 0) || !Number.isFinite(lagged) || !(since < span)) return 1;
+  const w = 1 - Math.max(0, since) / span;
+  return 1 + (lagged - 1) * w * w;
 }
 
 /**

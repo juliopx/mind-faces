@@ -100,10 +100,14 @@ typedef struct mind_cubo_anim {
     float acc_last_y;
     uint8_t acc_live, acc_seen;
     /* The head accessory's sway (mc_accessory.c, AccessorySway): its springs about x and z (position,
-     * velocity), its anchor's last three places and how many are in. */
+     * velocity), its anchor's last three places, the ms between them and how many are in. */
     float sway_spring[2][2];
     float sway_hist[3][3];
+    float sway_dt[2];
     uint8_t sway_n;
+    /* The lag a landed turn left the head accessory (accessoryMotion.ts hatLagLeft): its stretch minus 1
+     * at the lagged landing progress, the clock it landed at and the turn's length (0: none). */
+    float hat_left, hat_left_at, hat_left_ms;
 
     /* cubeView.ts draw */
     float sleep_head, sleep_eyes;

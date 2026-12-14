@@ -2140,8 +2140,9 @@ static void parity_motion(FILE *f, char *line, size_t cap)
 {
     static mind_cubo_anim_t a;
     int npaths = 0, nframes = 0, nlags = 0, nbends = 0, bad = 0, first_bad = -1, expect = 0, frames = 0, swung = 0, rang = 0;
-    float dt = 16, height = 1, hat = 1, ride[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, sway[2] = {0, 0};
-    float spring[2][2] = {{0, 0}, {0, 0}}, hist[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+    int turn_frames = 0, uneven = 0, eased = 0;
+    float dt = 16, last_dt = 16, height = 1, hat = 1, ride[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, sway[2] = {0, 0};
+    float spring[2][2] = {{0, 0}, {0, 0}}, hist[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}}, gaps[2] = {0, 0};
     uint8_t n = 0;
     const mc_acc_body_t *acc = NULL;
     mc_mount_t mount;
@@ -2163,19 +2164,19 @@ static void parity_motion(FILE *f, char *line, size_t cap)
             for (char *x; nv < 64 && (x = strtok_r(NULL, " ", &save)); ) v[nv++] = strtof(x, NULL);
             const int index = id ? mind_cubo_accessory_index(id) : -1;
             acc = index >= 0 ? mc_acc_body_of(index) : NULL;
-            CHECK(shape_id && mind_cubo_avatar_index(shape_id) == shape && acc && nv == 5 + 4 + 9 + 9,
+            CHECK(shape_id && mind_cubo_avatar_index(shape_id) == shape && acc && nv == 4 + 4 + 9 + 9,
                   "a scripted head path of a known shape and hat (%s, %s, %d numbers)", shape_id ? shape_id : "?", id ? id : "?", nv);
-            if (!acc || nv != 27) break;
+            if (!acc || nv != 26) break;
             mind_cubo_anim_init(&a, MIND_CUBO_IDLE, 1);
             mc_anim_set_avatar(&a, shape);
             if (v[0] != 0) mind_cubo_anim_set_spin(&a, true);
-            dt = v[2];
-            frames = (int)v[3] + (int)v[4];
-            for (int i = 0; i < 3; i++) a.turn_axis[i] = v[5 + i];
-            a.turn_angle = v[8];
+            turn_frames = (int)v[2];
+            frames = (int)v[2] + (int)v[3];
+            for (int i = 0; i < 3; i++) a.turn_axis[i] = v[4 + i];
+            a.turn_angle = v[7];
             const mc_avatar_shape_t *sh = mc_avatar_shape(shape);
-            mc_turn_variation(&v[9], !sh->rolls && a.turn_angle == 0, &a.turn_var);
-            for (int i = 0; i < 9; i++) a.base[i / 3][i % 3] = v[18 + i];
+            mc_turn_variation(&v[8], !sh->rolls && a.turn_angle == 0, &a.turn_var);
+            for (int i = 0; i < 9; i++) a.base[i / 3][i % 3] = v[17 + i];
             a.turning = 1;
             a.turn_start = 0;
             a.clock = 0;
@@ -2189,14 +2190,19 @@ static void parity_motion(FILE *f, char *line, size_t cap)
             continue;
         } else if (!strcmp(tok, "sway")) {
             const int fr = atoi(strtok_r(NULL, " ", &save));
+            const char *dts = strtok_r(NULL, " ", &save);
+            dt = dts ? strtof(dts, NULL) : -1;
             for (char *x; nv < 64 && (x = strtok_r(NULL, " ", &save)); ) v[nv++] = strtof(x, NULL);
-            ok = acc && nv == 3 + 9 + 9 + 1 + 3 && fr == expect && fr < frames;
+            ok = acc && dt >= 0 && nv == 3 + 9 + 9 + 1 + 3 && fr == expect && fr < frames;
+            uneven += fr > 0 && (dt != last_dt || dt == 0);
+            last_dt = dt;
             expect++;
             if (ok) {
                 a.clock += dt;
                 mc_body_t b;
                 mc_anim_body(&a, dt, &b);
                 DIFF(0, 1 + b.hat_m1, v[22]);
+                eased += fr >= turn_frames && fabsf(v[22] - 1) > 1e-4f; /* landed, the hat's lag easing out */
                 memcpy(ride, b.ride, sizeof ride);
                 height = 1 + b.stretch_m1;
                 hat = 1 + b.hat_m1;
@@ -2215,7 +2221,7 @@ static void parity_motion(FILE *f, char *line, size_t cap)
                 mc_head_matrix(v[0], v[1], v[2], head);
                 mind_cubo_mat_mul(head, b.ride, carry);
                 mc_acc_sway_anchor(carry, &mount, anchor, frame);
-                mc_acc_sway_step(spring, hist, &n, anchor, frame, dt, false, sway);
+                mc_acc_sway_step(spring, hist, gaps, &n, anchor, frame, dt, false, sway);
                 DIFF(1, sway[0], v[23]);
                 DIFF(1, sway[1], v[24]);
                 if (fabsf(sway[0]) + fabsf(sway[1]) > 0.01f) swung++;
@@ -2253,6 +2259,8 @@ static void parity_motion(FILE *f, char *line, size_t cap)
         if (!ok) { bad++; if (first_bad < 0) first_bad = nframes + nlags + nbends; }
     }
 #undef DIFF
+    CHECK(npaths >= 4 && uneven >= 20 && eased >= 4, "the paths run on uneven frames (%d) and ease the hat's lag out after landing (%d frames)",
+          uneven, eased);
     CHECK(npaths >= 3 && nframes >= 250 && nlags >= 50 && nbends >= 120 && bad == 0,
           "the secondary motion agrees: %d paths, %d frames, %d placed, %d bends, %d rows differ (first %d)", npaths, nframes, nlags, nbends, bad, first_bad);
     CHECK(swung >= 40, "the hats sway on the scripted paths (%d frames past 0.01 rad)", swung);
@@ -2458,8 +2466,23 @@ static void test_accessory_motion(void)
     static mind_cubo_anim_t a;
     const int gorro = mind_cubo_accessory_index("gorro");
     for (int i = 0; i < MC_ACC_BODY_COUNT; i++)
-        CHECK(mc_acc_bodies()[i].nparts <= 8, "%s: its parts fit the pieces' maps (%d)", mind_cubo_accessory_name(mc_acc_bodies()[i].accessory),
-              mc_acc_bodies()[i].nparts);
+        CHECK(mc_acc_bodies()[i].nparts > 0 && mc_acc_bodies()[i].nparts <= MF_ACCESSORY_PARTS_MAX, "%s: its parts fit the pieces' maps (%d)",
+              mind_cubo_accessory_name(mc_acc_bodies()[i].accessory), mc_acc_bodies()[i].nparts);
+    /* uneven frames (a dropped one, a frame of no time) on an anchor at a steady speed: no sway */
+    {
+        static const float DTS[] = {16, 33, 16, 0, 25, 50, 9, 16, 33, 16};
+        float spring[2][2] = {{0, 0}, {0, 0}}, hist[3][3], gaps[2], out[2], t = 0, most = 0;
+        static const float I[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+        uint8_t n = 0;
+        for (int f = 0; f < 200; f++) {
+            const float dt = DTS[f % 10];
+            t += dt / 1000;
+            const float anchor[3] = {3 + 400 * t, 50 - 100 * t, 1 + 250 * t};
+            mc_acc_sway_step(spring, hist, gaps, &n, anchor, I, dt, false, out);
+            most = fmaxf(most, fabsf(out[0]) + fabsf(out[1]));
+        }
+        CHECK(most < 1e-4f, "a steady speed on uneven frames does not sway the hat (%.2g rad at most)", most);
+    }
     /* a spin swings the hat and lags its jiggle */
     mind_cubo_anim_init(&a, MIND_CUBO_IDLE, 7);
     mc_anim_set_avatar(&a, mind_cubo_avatar_index("bola"));
@@ -2472,11 +2495,20 @@ static void test_accessory_motion(void)
         mind_cubo_anim_tick(&a, 16);
         const mind_cubo_dress_t *d = &a.scene.dress;
         most = fmaxf(most, fabsf(d->hat_sway[0]) + fabsf(d->hat_sway[1]));
-        lagging += fabsf(d->hat_stretch_m1 - a.scene.stretch_m1) > 1e-3f;
+        lagging += fabsf(d->hat_stretch_m1) > 1e-3f; /* the hat's over the body's */
     }
     CHECK(most > 0.02f, "a spin swings the hat (%.3f rad at most)", most);
     CHECK(lagging > frames / 3, "the hat's jiggle lags the body's (%d of %d frames differ)", lagging, frames);
-    CHECK(!a.turning && a.scene.dress.hat_stretch_m1 == 0, "landed, the hat's stretch is the body's at rest (%g)", a.scene.dress.hat_stretch_m1);
+    /* landed, the hat's lag eases out over HAT_LAG of the turn, then the hat stretches as the body */
+    const float at_landing = a.scene.dress.hat_stretch_m1;
+    int easing = 0;
+    for (int i = 0; i < 20; i++) {
+        mind_cubo_anim_tick(&a, 16);
+        easing += a.scene.dress.hat_stretch_m1 != 0;
+    }
+    CHECK(!a.turning && at_landing != 0 && easing >= 1 && easing < 10 && a.scene.dress.hat_stretch_m1 == 0,
+          "landed, the hat's lag eases out (%g at landing, %d frames) and it stretches as the body (%g)", at_landing, easing,
+          a.scene.dress.hat_stretch_m1);
     /* another hat starts its sway over; none leaves it at 0 */
     mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_HEAD, mind_cubo_accessory_index("copa"), MIND_CUBO_DEFAULT_COLOUR);
     CHECK(a.sway_n == 0 && a.sway_spring[0][0] == 0 && a.sway_spring[1][1] == 0, "another hat: the sway at rest");
@@ -2558,15 +2590,16 @@ static void test_accessory_motion(void)
     mesh_render(&neck, &gl, y, MIND_CUBO_RGB888);
     const int scarf_px = px_differ(x, y);
     CHECK(tie_px > 0 && tie_px < bend_px && scarf_px == 0, "the bow tie bends a little (%d px), the scarf not at all (%d px)", tie_px, scarf_px);
-    /* the hat's own stretch: the body stretched and the hat not, or both */
+    /* the hat's own stretch, over the body's: 0 stretches it as the body (a scene built by hand), 1 / 1.12 - 1
+     * leaves it as at rest */
     mind_cubo_scene_t tall = sc;
     tall.stretch_m1 = 0.12f;
     tall.dress.hat_stretch_m1 = 0;
     mesh_render(&tall, &gl, x, MIND_CUBO_RGB888);
-    tall.dress.hat_stretch_m1 = 0.12f;
+    tall.dress.hat_stretch_m1 = 1 / 1.12f - 1;
     mesh_render(&tall, &gl, y, MIND_CUBO_RGB888);
     const int own_px = px_differ(x, y);
-    CHECK(own_px > 100, "the hat stretches by its own height scale, not the body's (%d px differ)", own_px);
+    CHECK(own_px > 100, "a 0 hat stretch follows the body's, another is the hat's own (%d px differ)", own_px);
     printf("   accessory motion: a spin sways the hat %.3f rad; drawn bends %d px (pompom %d), bow tie %d, scarf %d; own stretch %d px\n",
            most, bend_px, moved[2], tie_px, scarf_px, own_px);
     free(x); free(y); free(work);
@@ -3467,8 +3500,9 @@ static void test_avatar_anim(void)
     CHECK(bad == 0 && spins >= 12 * 5 && hops >= 24, "every shape lands at rest (or on a rest pose of its own): %d wrong, %d spins, %d hops", bad, spins, hops);
     /* 11316 with the avatars; the face accessories add 228: their springs, the scene's dress and the
      * shapes' brow flag; the body accessories 116: the dress's six colours, the ride and the track; their
-     * secondary motion 68: the sway's springs and anchors, and the dress's sway and hat stretch */
-    CHECK(sizeof(mind_cubo_anim_t) <= 11728, "the motion's state is no bigger than with the body accessories' motion (%zu bytes)", sizeof(mind_cubo_anim_t));
+     * secondary motion 88: the sway's springs, anchors and their dts, the lag a landed turn left the hat,
+     * and the dress's sway and hat stretch */
+    CHECK(sizeof(mind_cubo_anim_t) <= 11748, "the motion's state is no bigger than with the body accessories' motion (%zu bytes)", sizeof(mind_cubo_anim_t));
 }
 
 /* A feature pixel on idle's pastel: some blue (not the black around) and darker than the body (sum

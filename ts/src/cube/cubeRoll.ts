@@ -7,6 +7,7 @@ import {
   wobbleMatrix, type FaceTurn, type Mat3, type TurnVariation, type Vec3,
 } from './cubeGeometry.js';
 import { RIDE_AT_REST, accessoryRide, type AccessoryRide } from './accessoryMount.js';
+import { hatLagLeft, hatLagProgress } from './accessoryMotion.js';
 import { FACE_AT_REST, faceSpinPose, type FaceSpinPose } from './cubeRig.js';
 import { mixRgb, pastelOf, type CubeState, type Rgb } from './cubePalette.js';
 
@@ -144,6 +145,9 @@ export class CubeRoll {
   private leaving: number | null = null;
   /** A wake roll landed since the last frame was reported. */
   private wokeNow = false;
+  /** The lag the last turn to land left the head accessory (accessoryMotion.ts `hatLagLeft`): its
+   *  stretch at the lagged progress it landed at, when (the roll's clock) and its length. */
+  private lagLeft: { lagged: number; at: number; ms: number } | null = null;
   private colours: StateColours | null;
 
   constructor({ state, glyph, random = Math.random, rest = REST, turns = CUBE_TURNS, colours }: {
@@ -193,6 +197,7 @@ export class CubeRoll {
   jump(): void {
     if (this.turn) this.base = this.landed(this.turn);
     this.turn = null;
+    this.lagLeft = null;
     this.leaving = null;
     this.wokeNow = false;
     this.stateNow = this.target.state;
@@ -253,11 +258,23 @@ export class CubeRoll {
   }
 
   private land(turn: Turn): void {
+    const p = this.progressOf(turn);
+    this.lagLeft = { lagged: this.poseAt(turn, hatLagProgress(p)).stretch, at: turn.start + turn.ms * p, ms: turn.ms };
     this.base = this.landed(turn);
     if (turn.face !== null && !turn.swapped) this.glyphNow = turn.face;
     if (turn.wakes) this.wokeNow = true;
     this.colourNow = turn.to;
     this.turn = null;
+  }
+
+  /** What a landed turn left of the head accessory's lag `ago` ms before now, as a height scale
+   *  (accessoryMotion.ts `hatLagLeft`): 1 once it has eased out, or with no turn landed. */
+  hatLagLeft(ago = 0): number {
+    const left = this.lagLeft;
+    if (!left) return 1;
+    const scale = hatLagLeft(left.lagged, this.clock - ago - left.at, left.ms);
+    if (scale === 1 && ago === 0) this.lagLeft = null;
+    return scale;
   }
 
   /** The running turn's pose at progress q in [0, 1], as `step` draws it there (a motion blur samples

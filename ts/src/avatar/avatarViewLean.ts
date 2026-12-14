@@ -218,6 +218,8 @@ export class AvatarView implements RigRenderer {
   private readonly accessoryMotion = new FaceAccessoryMotion();
   /** The head accessory's sway (accessoryMotion.ts): its parts bend with it, the bow tie's a little. */
   private readonly sway = new AccessorySway();
+  /** A mounted head accessory was drawn with motion on the last frame (stepSway). */
+  private swayOn = false;
   private traits: { glyph: string; traits: FaceTraits } | null = null;
   private accessories: AvatarAccessories = {};
   private accessoriesKey = '{}';
@@ -651,7 +653,8 @@ export class AvatarView implements RigRenderer {
       const at = turn ? this.roll.sample(q)! : frame;
       const spun = this.spin.sample(ago);
       const head = mul(headTurn, spun.matrix);
-      const hat = hatStretch(turn ? this.roll.sample(hatLagProgress(q))!.stretch : 1, spun.stretch);
+      const lagged = (turn ? this.roll.sample(hatLagProgress(q))!.stretch : 1) * this.roll.hatLagLeft(ago);
+      const hat = hatStretch(lagged, spun.stretch);
       return { world: mul(head, at.orientation), carry: mul(head, at.ride.ride), height: at.stretch * spun.stretch, hat, track: at.ride.track, jitter };
     };
     const travel = (ms: number) => edgeTravel(Array.from({ length: TRAVEL_PIECES + 1 }, (_, k) => {
@@ -672,7 +675,8 @@ export class AvatarView implements RigRenderer {
     const id = this.accessories.head?.id;
     const mesh = id && isBodyAccessory(id) && this.env.accessories ? this.env.accessories.get(id) : undefined;
     const mount = mesh && this.bodyWorn().some((w) => w.id === id) ? accessoryMountOn(mesh, this.shape.id, track) : null;
-    if (!mount || this.env.reducedMotion()) { this.sway.reset(); return NO_SWAY; }
+    this.swayOn = !!mount && !this.env.reducedMotion();
+    if (!mount || !this.swayOn) { this.sway.reset(); return NO_SWAY; }
     return this.sway.step(swayAnchor(carry, mount), swayFrame(carry, mount), dt);
   }
 
@@ -711,14 +715,16 @@ export class AvatarView implements RigRenderer {
       const moving = frame.progress !== null || this.spin.turning;
       const turned = mul(headTurn, spin.matrix);
       const carry = mul(turned, frame.ride.ride);
-      const lagged = frame.progress === null ? 1 : this.roll.sample(hatLagProgress(frame.progress))?.stretch ?? 1;
+      // the hat's lagging jiggle: the turn's a little earlier, and what a landed turn left of it
+      const left = this.roll.hatLagLeft();
+      const lagged = (frame.progress === null ? 1 : this.roll.sample(hatLagProgress(frame.progress))?.stretch ?? 1) * left;
       const moments = moving && this.shutterMs > 0
         ? this.blurred(headTurn, frame)
         : stillMoments(mul(turned, frame.orientation), carry, frame.stretch * spin.stretch, hatStretch(lagged, spin.stretch), frame.ride.track);
       const sway = this.stepSway(carry, frame.ride.track, dt);
       // A swinging accessory redraws the body every frame, as a turn does, until its springs settle
-      // (the key holds the bends, so a settled one draws nothing new).
-      const swinging = Math.abs(sway.x) + Math.abs(sway.z) > SWAY_FORCE_RAD;
+      // (the key holds the bends, so a settled one draws nothing new); so does a hat easing out its lag.
+      const swinging = this.swayOn && (this.sway.swing > SWAY_FORCE_RAD || left !== 1);
       this.paintBody(moments, motion, frame.colour, moving || swinging, sway);
       this.nodes.plane.place(facePlaneTransform(face, spin.face, frame.faceTurn, this.placement, this.view), frame.faceOpacity);
     }
@@ -736,8 +742,8 @@ export class AvatarView implements RigRenderer {
   }
 }
 
-/** A sway past this (rad, |x| + |z|) redraws every frame, not at the drift's 30 fps: a pompom ~40 box
- *  units out moves under 0.1 px of a 200 px box below it. */
+/** A sway whose springs still swing past this (rad, `AccessorySway.swing`) redraws every frame, not at
+ *  the drift's 30 fps: a pompom ~40 box units out moves under 0.1 px of a 200 px box below it. */
 export const SWAY_FORCE_RAD = 1e-3;
 
 /** Two bodies whose every point is within this many device px of each other are the same picture. */

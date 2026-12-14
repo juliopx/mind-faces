@@ -4,6 +4,7 @@ import { NO_FLEX, type PartFlex } from '../cube/accessoryMotion.js';
 import type { Rgb } from '../cube/cubePalette.js';
 import type { LoadedAccessoryMesh } from './accessoryLoader.js';
 import type { BodyAccessoryId } from './accessoryWear.js';
+import { ACCESSORY_PARTS_MAX } from '../core/avatarAccessories.js';
 
 /*
  * How the GPU draws an avatar's body (docs/design.md), the
@@ -286,8 +287,8 @@ function clipShift(frame: BodyFrame, e: number): [number, number] {
   return [(2 * jitter[0]) / Math.max(1, frame.width), (2 * jitter[1]) / Math.max(1, frame.height) - drop / 50];
 }
 
-/** The most parts an accessory's colours are packed for (the scarf has 5). */
-export const ACCESSORY_PARTS_MAX = 8;
+/** The most parts an accessory's colours and bends are packed for (core/avatarAccessories.ts). */
+export { ACCESSORY_PARTS_MAX };
 /** Floats per accessory per exposure in its uniform block: M (12), N (12), the offset and the sets'
  *  blend (4), the shift in clip, the weight and the motion (4), a colour per part (8 × 4), and a bend per
  *  part (8 × 12: its matrix's three rows, each with its offset's component in w): 640 bytes. */

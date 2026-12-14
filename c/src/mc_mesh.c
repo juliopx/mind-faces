@@ -55,10 +55,11 @@ typedef struct {
     float set_t;
 } piece_t;
 #define MC_PIECES 2
-/* The most parts a piece is drawn with (accessorySilhouettes' ACCESSORY_PARTS_MAX; the scarf has 5). */
-#define MC_PIECE_PARTS 8
+/* The most parts a piece is drawn with (avatarShading.ts ACCESSORY_PARTS_MAX; the scarf has 5). */
+#define MC_PIECE_PARTS MF_ACCESSORY_PARTS_MAX
 /* Each piece's parts this frame (mc_body_dress): box units from the part's own (its bend with the sway,
- * then the accessory's matrix), its normals and its place. Read once per vertex: in PSRAM on the watch. */
+ * then the accessory's matrix), its normals and its place. In PSRAM on the watch (MC_COLD): every
+ * vertex reads its part's map from PSRAM, a cost the S3's dressed bench should confirm. */
 typedef struct { float m[3][3], n[3][3], off[3]; } part_map_t;
 static MC_COLD part_map_t PART_MAP[MC_PIECES][MC_PIECE_PARTS];
 
@@ -457,7 +458,8 @@ bool mc_body_dress(const mc_acc_body_t *head, const mc_acc_body_t *neck, int sha
     for (int w = 0; w < MC_PIECES; w++) {
         piece_t *pc = &B.piece[w];
         const mc_acc_body_t *acc = want[w];
-        if (!acc || !acc->adj || acc->ntris > acc_need(w)->nt || acc->nverts > acc_need(w)->nv || acc->nparts > MC_PIECE_PARTS) {
+        if (!acc || !acc->adj || acc->ntris > acc_need(w)->nt || acc->nverts > acc_need(w)->nv || acc->nparts == 0 ||
+            acc->nparts > MC_PIECE_PARTS) {
             pc->acc = NULL;
             continue;
         }

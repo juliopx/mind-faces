@@ -81,8 +81,9 @@ goldens.
 
 - **The web.** Add its literal import to `AVATAR_ACCESSORY_IMPORTERS` (`ts/src/avatar/accessoryMeshes.ts`):
   one module per accessory, so a bundler splits it out. Its part roles reach the silhouette fallback through
-  `ACCESSORY_SILHOUETTE_ROLES`, which the bake writes. At most 8 parts (`ACCESSORY_PARTS_MAX`: the shaders'
-  colours).
+  `ACCESSORY_SILHOUETTE_ROLES`, which the bake writes. At most 8 parts (`ACCESSORY_PARTS_MAX` in
+  `core/avatarAccessories.ts`, `MF_ACCESSORY_PARTS_MAX` in C: the shaders' colours and bends, the engine's
+  part maps).
 - **The work memory.** A larger accessory can raise the dressed work size. `c/host/cubo_host test` checks
   `mind_cubo_avatar_work_size()` (and `mind_cubo_avatar_work_size_bare()`) against the documented number (`c/include/mind_cubo.h`, `c/README.md`):
   if it grows, update both and say so, as the watch's RAM is the budget (`make -C c/desktop sizing`, and

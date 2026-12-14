@@ -1460,10 +1460,12 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
         mind_cubo_mat_mul(head, ride, hr);
         const int track = sc->dress.track >= 1 && sc->dress.track <= 3 ? sc->dress.track - 1 : -1;
         const float at = isfinite(sc->dress.track_at) ? sc->dress.track_at : 0; /* floorf's int of a NaN or an infinity: undefined */
-        /* the stretch as below; the head accessory's own (its lagging jiggle), checked the same way */
-        float body_y = 1 + sc->stretch_m1, hat_y = 1 + sc->dress.hat_stretch_m1;
+        /* the stretch as below; the head accessory's own (its lagging jiggle), the body's times the
+         * dress's, checked the same way (0 in the dress: the body's) */
+        float body_y = 1 + sc->stretch_m1;
         if (!(body_y > 0.25f && body_y < 4.0f)) body_y = 1;
-        if (!(hat_y > 0.25f && hat_y < 4.0f)) hat_y = 1;
+        float hat_y = body_y * (1 + sc->dress.hat_stretch_m1);
+        if (!(hat_y > 0.25f && hat_y < 4.0f)) hat_y = body_y;
         F.dressed = mc_body_dress(worn[0], worn[1], mind_cubo_avatar_drawn(), hr, track, at, body_y, hat_y, sc->dress.hat_sway);
         head_on = F.dressed && worn[0];
         if (F.dressed)
