@@ -182,9 +182,9 @@ static void rotate(float rad, float o[6])
     o[0] = c; o[1] = s; o[2] = -s; o[3] = c; o[4] = 0; o[5] = 0;
 }
 
-static mc_acc_shape_t *add_shape(mc_acc_part_t *p, uint8_t kind, uint8_t fill, float stroke, uint8_t paint, uint8_t slot)
+static mc_accface_shape_t *add_shape(mc_accface_part_t *p, uint8_t kind, uint8_t fill, float stroke, uint8_t paint, uint8_t slot)
 {
-    mc_acc_shape_t *a = &p->shapes[p->nshapes++];
+    mc_accface_shape_t *a = &p->shapes[p->nshapes++];
     memset(a, 0, sizeof *a);
     a->shape.kind = kind;
     a->shape.fill = fill;
@@ -195,16 +195,16 @@ static mc_acc_shape_t *add_shape(mc_acc_part_t *p, uint8_t kind, uint8_t fill, f
     return a;
 }
 
-static void path(mc_acc_part_t *p, const mind_cubo_seg_t *segs, uint16_t n, uint8_t fill, float stroke, uint8_t paint, uint8_t slot)
+static void path(mc_accface_part_t *p, const mind_cubo_seg_t *segs, uint16_t n, uint8_t fill, float stroke, uint8_t paint, uint8_t slot)
 {
-    mc_acc_shape_t *a = add_shape(p, MC_SHAPE_PATH, fill, stroke, paint, slot);
+    mc_accface_shape_t *a = add_shape(p, MC_SHAPE_PATH, fill, stroke, paint, slot);
     a->segs = segs;
     a->shape.nseg = n;
 }
 
-static void circle(mc_acc_part_t *p, float x, float y, float r, uint8_t fill, float stroke, uint8_t paint, uint8_t slot)
+static void circle(mc_accface_part_t *p, float x, float y, float r, uint8_t fill, float stroke, uint8_t paint, uint8_t slot)
 {
-    mc_acc_shape_t *a = add_shape(p, MC_SHAPE_ELLIPSE, fill, stroke, paint, slot);
+    mc_accface_shape_t *a = add_shape(p, MC_SHAPE_ELLIPSE, fill, stroke, paint, slot);
     a->shape.cx = x; a->shape.cy = y; a->shape.rx = a->shape.ry = r;
 }
 
@@ -255,20 +255,20 @@ static void cord_path(const float R[2], float sway, float bead[2])
 }
 
 /* A round lens: tinted, rimmed in the main colour, glared. */
-static void round_lens(mc_acc_part_t *p, float rim)
+static void round_lens(mc_accface_part_t *p, float rim)
 {
     circle(p, 0, 0, MF_ACCESSORY_LENS_ROUND_R, 1, 0, MC_PAINT_LENS, MIND_CUBO_SLOT_EYES);
     circle(p, 0, 0, MF_ACCESSORY_LENS_ROUND_R, 0, rim, MC_PAINT_MAIN, MIND_CUBO_SLOT_EYES);
     path(p, PATH_GLARE, COUNT(PATH_GLARE), 0, MF_ACCESSORY_STROKE_GLARE, MC_PAINT_GLARE, MIND_CUBO_SLOT_EYES);
 }
 
-static void sun_lens(mc_acc_part_t *p)
+static void sun_lens(mc_accface_part_t *p)
 {
     path(p, PATH_LENS_SUN, COUNT(PATH_LENS_SUN), 1, MF_ACCESSORY_STROKE_SUN_RIM, MC_PAINT_MAIN, MIND_CUBO_SLOT_EYES);
     path(p, PATH_SUN_SHINE, COUNT(PATH_SUN_SHINE), 0, MF_ACCESSORY_STROKE_SHINE, MC_PAINT_SHINE, MIND_CUBO_SLOT_EYES);
 }
 
-int mc_accface_parts(const mind_cubo_dress_t *d, const float look_l[2], const float look_r[2], mc_acc_part_t out[MC_ACC_PARTS])
+int mc_accface_parts(const mind_cubo_dress_t *d, const float look_l[2], const float look_r[2], mc_accface_part_t out[MC_ACC_PARTS])
 {
     int n = 0;
     float t[6], u[6], v[6];
@@ -281,7 +281,7 @@ int mc_accface_parts(const mind_cubo_dress_t *d, const float look_l[2], const fl
         scale(d->moustache[2] * MF_ACCESSORY_MOUSTACHE_SCALE, MF_ACCESSORY_MOUSTACHE_SCALE, u);
         mul(t, u, base);
         for (int side = 1; side >= -1; side -= 2) {
-            mc_acc_part_t *p = &out[n++];
+            mc_accface_part_t *p = &out[n++];
             p->nshapes = 0;
             scale((float)side, 1, t);
             rotate(-d->moustache[1], u);
@@ -304,10 +304,10 @@ int mc_accface_parts(const mind_cubo_dress_t *d, const float look_l[2], const fl
     const float R[2] = {MC_EYE_X + look_r[0] * MF_ACCESSORY_GLASSES_LOOK, MC_EYE_Y + look_l[1] * MF_ACCESSORY_GLASSES_LOOK};
 #define LENS(p, at, tilt) do { translate((at)[0], (at)[1], t); rotate(tilt, u); mul(t, u, v); mul(G, v, (p)->m); (p)->nshapes = 0; } while (0)
     if (eyes == ACC_MONOCLE) {
-        mc_acc_part_t *lens = &out[n++];
+        mc_accface_part_t *lens = &out[n++];
         LENS(lens, R, g[5]);
         round_lens(lens, MF_ACCESSORY_STROKE_MONOCULO_RIM);
-        mc_acc_part_t *cord = &out[n++];
+        mc_accface_part_t *cord = &out[n++];
         memcpy(cord->m, G, sizeof G);
         cord->nshapes = 0;
         float bead[2];
@@ -318,12 +318,12 @@ int mc_accface_parts(const mind_cubo_dress_t *d, const float look_l[2], const fl
     }
     const bool sun = eyes == ACC_SUN;
     for (int i = 0; i < 2; i++) {
-        mc_acc_part_t *lens = &out[n++];
+        mc_accface_part_t *lens = &out[n++];
         LENS(lens, i ? R : L, i ? g[5] : g[4]);
         if (sun) sun_lens(lens); else round_lens(lens, MF_ACCESSORY_STROKE_GAFAS_RIM);
     }
 #undef LENS
-    mc_acc_part_t *frame = &out[n++];
+    mc_accface_part_t *frame = &out[n++];
     memcpy(frame->m, G, sizeof G);
     frame->nshapes = 0;
     frame_path(sun ? 1 : 0, L, R, g[6]);

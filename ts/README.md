@@ -135,18 +135,32 @@ const view = new AvatarView(box, { shape: 'cubo', state: 'idle', glyph: '•ᴗ�
 ```
 
 A shape the loader was not given is drawn as its flat silhouette, with one console warning per loader
-and shape; the loader is not asked for it again. For a page with one shape (the cube),
-built with Vite: 16 JS files and 534 KB with `mind-faces/avatar`, 3 files and 177 KB with
-`mind-faces/avatar/lean`; inlined into one file, 535 KB (344 KB gzipped) against 177 KB (85 KB). Either
-way the page fetches the same 177 KB. `Face` (`mind-faces/react`) uses `mind-faces/avatar`'s loader.
+and shape; the loader is not asked for it again. The body accessories are the same: the lean `AvatarView`
+draws hats and neckwear only from `env.accessories`, a loader with the accessories the page offers, and
+leaves out (warned once) any it was not given. For a page with one shape (the cube),
+built with Vite (`examples/vanilla`): 25 JS files and 1,052 KB with `mind-faces/avatar` (the eight body
+accessories among them, the scarf 377 KB), 4 files and 267 KB with `mind-faces/avatar/lean`; inlined into
+one file, 1,054 KB (555 KB gzipped) against 267 KB (118 KB). Either way the page fetches the same 207 KB;
+the accessories' outlines (60 KB, their own chunk) only when a face wears one. `Face`
+(`mind-faces/react`) uses `mind-faces/avatar`'s loaders.
+
+```js
+import { createAccessoryMeshLoader } from 'mind-faces/avatar/lean';
+
+const accessories = createAccessoryMeshLoader({
+  copa: () => import('mind-faces/avatar/accessories/copa'),
+});
+new AvatarView(box, { shape: 'cubo', state: 'idle', glyph: '•ᴗ•', size: 'xl', accessories: { head: { id: 'copa' } }, env: { meshes, accessories } });
+```
 
 ## Entries
 
 | Import | What it is for | Needs |
 |---|---|---|
 | `mind-faces/avatar` | The avatar bodies (docs/design.md): the 14 shapes (`AVATAR_SHAPE_TABLE`: distance function, rest pose, turn set, face layout, size), their rest outlines as SVG paths (`AVATAR_SILHOUETTES`), the baked meshes' format (`decodeAvatarMesh`; the meshes load on demand from `src/avatar/meshes/<id>.ts`), and the renderer: the page's GPU (`avatarGpu()`: WebGPU, else WebGL2, else none), the shading and `AvatarView`, the face's one renderer | the data: nothing; the renderer: the DOM |
-| `mind-faces/avatar/lean` | `mind-faces/avatar` without the table of every shape's mesh: `AvatarView` needs `env.meshes`, a loader from `createAvatarMeshLoader({ <shape>: () => import('mind-faces/avatar/meshes/<shape>') })` with the shapes the page draws ("Only the meshes you draw") | as `mind-faces/avatar` |
+| `mind-faces/avatar/lean` | `mind-faces/avatar` without the table of every shape's and every body accessory's mesh: `AvatarView` needs `env.meshes`, a loader from `createAvatarMeshLoader({ <shape>: () => import('mind-faces/avatar/meshes/<shape>') })` with the shapes the page draws, and draws hats and neckwear only with `env.accessories`, from `createAccessoryMeshLoader` ("Only the meshes you draw") | as `mind-faces/avatar` |
 | `mind-faces/avatar/meshes/<shape>` | One shape's baked mesh (`MESH`), for the lean loader; `…/meshes/topology` is the shared triangles (`TOPOLOGY`) | nothing |
+| `mind-faces/avatar/accessories/<id>` | One body accessory's baked mesh (`ACCESSORY`: `copa`, `gorro`, `boina`, `corona`, `lazo`, `brote`, `pajarita`, `bufanda`), for the lean entry's `createAccessoryMeshLoader` | nothing |
 | `mind-faces/catalogue` | The 79 default expressions (`DEFAULT_EXPRESSIONS`: name, glyph, family), the state faces (`STATE_FACES`), glyph helpers (`faceParts`, `graphemes`), the `EXPRESSIONS.md` parser and the scanner that finds expressions in text (`findEmotions`, `EmotionScanner`) | nothing: runs on a server too |
 | `mind-faces/core` | The pure logic: the states (`FaceState`, `FACE_STATES`), which emotion to draw (`stateEmotion`, `resolveGlyph`), the emotion on show (`emotionStore`), the motion (`FaceMotion`), the mouth (`Mouth`, `charDuration`), the text driver (`TextEmotionDriver`), an avatar's accessories (`AVATAR_ACCESSORIES`, `parseAvatarAccessories`, `accessoryColours`) and an avatar's colours (`derivePalette`, `DEFAULT_PALETTE`, `NEUTRAL_TOKENS`, `harmonise`, `PASTELS`, `rollNewEntityAvatar`, `contrastReport`) | nothing: no DOM |
 | `mind-faces/cube` | The browser half of the motion: the roll and the spin (`CubeRoll`, `CubeSpin`), the rig, the painted face layer (`FacePlane`) and its accessories (`faceAccessoryParts`, `FaceAccessoryMotion`), the one shared animation loop (`faceLoop()`) and the reader of the page's state (`notifyFaceState`, `currentFaceState`). The body is `mind-faces/avatar`'s | the DOM |
@@ -207,8 +221,14 @@ dresses the face (an `AvatarAccessories` value from `mind-faces/core`; compared 
 with the same picks changes nothing). The eyes and face slots are drawn on the face plane: `gafas`,
 `gafasdesol` (they hide the eyes but the brows) and `monoculo`; `manillar`, `morsa` and `bigotito` (the
 mouth moves down under them). They react to the expression and to talking, in their own colours or, with
-`tint: true`, the body's. The head and neck slots are stored and not drawn yet. Without React, pass
-`accessories` in `AvatarView`'s options or call `view.setAccessories(…)`. The parts themselves are
+`tint: true`, the body's. The head and neck slots are drawn with the body, by the GPU: `copa`, `gorro`,
+`boina`, `corona`, `lazo` and `brote` on the head, `pajarita` and `bufanda` at the neck. They sit on each
+of the 14 shapes, ride its turns, spins and hops, blur with it and take its sheen in motion; while a head
+accessory is worn the whole face is drawn at 0.8 and a little lower, so the hat fits the box. They show at
+every size, and on the flat silhouette (no GPU, reduced motion, forced colours) as their rest outlines.
+Each one's mesh loads the first time a face wears it (5 to 9 KB a hat, the scarf 377 KB: it is built on
+each body); until then the face shows its silhouette with the accessory's outline. Without React, pass
+`accessories` in `AvatarView`'s options or call `view.setAccessories(…)`. The face parts themselves are
 `mind-faces/cube`'s (`faceAccessoryParts`, `faceTraits`, `FaceAccessoryMotion`).
 
 The motion blur is configurable: `<Face shutterMs={…} />` sets how long, in ms, each frame of a turn or of

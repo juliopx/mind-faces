@@ -6,7 +6,15 @@
  * by default; `mind-faces/avatar/lean` (`lean.ts`) is this entry with only the meshes a page names. The web
  * renderer, which needs the DOM: the page's shared GPU (`avatarGpu.ts`: WebGPU, else WebGL2, else
  * none), the shading and the motion blur (`avatarShading.ts`) and the face's renderer (`AvatarView`).
+ * The body accessories (hats, bows, a scarf): their baked format (`accessoryCodec.ts`), where they sit
+ * (`accessoryWear.ts`, `accessoryDraw.ts`), their rest outlines (`accessorySilhouettes.ts`) and their
+ * meshes, one module each loaded on demand (`accessoryMeshes.ts` over `accessories/<id>.ts`).
  */
+export * from './accessoryCodec.js';
+export * from './accessoryDraw.js';
+export * from './accessoryMeshes.js';
+export * from './accessorySilhouettes.js';
+export * from './accessoryWear.js';
 export * from './avatarGpu.js';
 export * from './avatarShading.js';
 export * from './avatarView.js';

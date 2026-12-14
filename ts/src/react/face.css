@@ -76,7 +76,7 @@
 .face[data-avatar-body='gpu'] .avatar-silhouette,
 .face:not([data-avatar-body='gpu']) .avatar-canvas { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
-  .avatar-hull { transition: fill 200ms linear; }
+  .avatar-hull, .avatar-outfit-part { transition: fill 200ms linear; }
 }
 
 /* Only a live face moves; only it gets a compositing hint. */
@@ -93,4 +93,5 @@
   .avatar-canvas { display: none; }
   .face[data-avatar-body] .avatar-silhouette { visibility: visible; }
   .avatar-hull { fill: Canvas; stroke: CanvasText; stroke-width: 2.5; transition: none; }
+  .avatar-outfit-part { fill: Canvas; stroke: CanvasText; stroke-width: 1.5; stroke-linejoin: round; transition: none; }
 }

@@ -1,5 +1,5 @@
 import type { AvatarShapeId, AvatarState, FaceSize, HarmonyScheme } from 'mind-faces/core';
-import type { FaceAccessoryId } from 'mind-faces/cube';
+import type { AvatarAccessoryId } from 'mind-faces/core';
 
 /*
  * The page's two languages: which one to show, and every text in both. No library: a dictionary per
@@ -79,10 +79,12 @@ const en = {
     konpeito: 'Konpeito', tetra: 'Tetrahedron', piramide: 'Pyramid', prismatri: 'Triangular prism', prismahex: 'Hexagonal prism',
     octaedro: 'Octahedron', tetrakonpeito: 'Tetra konpeito',
   } satisfies Readonly<Record<AvatarShapeId, string>>,
-  /** The face accessories the playground offers. */
+  /** The accessories the playground offers. */
   accessoryNames: {
+    copa: 'Top hat', gorro: 'Wool hat', boina: 'Beret', corona: 'Crown', lazo: 'Bow', brote: 'Sprout',
     gafas: 'Glasses', gafasdesol: 'Sunglasses', monoculo: 'Monocle', manillar: 'Handlebar', morsa: 'Walrus', bigotito: 'Pencil',
-  } satisfies Readonly<Record<FaceAccessoryId, string>>,
+    pajarita: 'Bow tie', bufanda: 'Scarf',
+  } satisfies Readonly<Record<AvatarAccessoryId, string>>,
   more: 'more detail',
   code: { copy: 'copy', copied: 'copied' },
   stage: {
@@ -97,7 +99,7 @@ const en = {
     tabsLabel: 'Demo controls',
     hints: {
       estado: 'What Mind is doing. Each state has its own colour and its own way of moving.',
-      forma: 'Fourteen soft bodies; the face is the same on all of them, and can wear glasses or a moustache.',
+      forma: 'Fourteen soft bodies; the face is the same on all of them. Each can wear a hat, glasses, a moustache and something at the neck.',
       color: 'Pick the idle colour. The other states, the canvases and the accents come from it.',
       expresion: (faces: number) => `${faces} named faces. The one you pick stays until you go back to the state's own.`,
       tamano: 'The three sizes, as a page gets them with nothing configured.',
@@ -107,9 +109,10 @@ const en = {
     say: 'say',
     shapeLegend: 'Body shape',
     randomEntity: 'random new entity',
-    eyesLegend: 'On the eyes',
-    faceLegend: 'On the face',
+    slotLegends: { head: 'On the head', eyes: 'On the eyes', face: 'On the face', neck: 'At the neck' } satisfies Readonly<Record<'head' | 'eyes' | 'face' | 'neck', string>>,
     noAccessory: 'nothing',
+    tint: 'In the state\'s colour',
+    tintHint: 'Every accessory takes the body\'s colour, deeper, instead of its own',
     colourLegend: (pastels: number) => `Idle colour: the ${pastels} tested pastels`,
     pastel: (index: number, count: number, hex: string) => `Pastel ${index} of ${count}, ${hex}`,
     harmonise: 'harmonise',
@@ -307,7 +310,9 @@ const es: Messages = {
     octaedro: 'Octaedro', tetrakonpeito: 'Tetra konpeito',
   },
   accessoryNames: {
+    copa: 'Sombrero de copa', gorro: 'Gorro de lana', boina: 'Boina', corona: 'Corona', lazo: 'Lazo', brote: 'Brote',
     gafas: 'Gafas', gafasdesol: 'Gafas de sol', monoculo: 'Monóculo', manillar: 'Manillar', morsa: 'Morsa', bigotito: 'Bigotito',
+    pajarita: 'Pajarita', bufanda: 'Bufanda',
   },
   more: 'más detalle',
   code: { copy: 'copiar', copied: 'copiado' },
@@ -323,7 +328,7 @@ const es: Messages = {
     tabsLabel: 'Controles de la demo',
     hints: {
       estado: 'Lo que Mind está haciendo. Cada estado tiene su color y su manera de moverse.',
-      forma: 'Catorce cuerpos blandos; la cara es la misma en todos, y puede llevar gafas o bigote.',
+      forma: 'Catorce cuerpos blandos; la cara es la misma en todos. Cada uno puede llevar sombrero, gafas, bigote y algo al cuello.',
       color: 'Elige el color del reposo. Los demás estados, los fondos y los acentos salen de él.',
       expresion: (faces: number) => `${faces} caras con nombre. La que elijas se queda hasta que vuelvas a la del estado.`,
       tamano: 'Los tres tamaños, tal como los recibe una página sin configurar nada.',
@@ -333,9 +338,10 @@ const es: Messages = {
     say: 'decir',
     shapeLegend: 'Forma del cuerpo',
     randomEntity: 'nueva entidad al azar',
-    eyesLegend: 'En los ojos',
-    faceLegend: 'En la cara',
+    slotLegends: { head: 'En la cabeza', eyes: 'En los ojos', face: 'En la cara', neck: 'Al cuello' },
     noAccessory: 'nada',
+    tint: 'Del color del estado',
+    tintHint: 'Todos los accesorios toman el color del cuerpo, más oscuro, en vez del suyo',
     colourLegend: (pastels: number) => `Color en reposo: los ${pastels} pasteles probados`,
     pastel: (index: number, count: number, hex: string) => `Pastel ${index} de ${count}, ${hex}`,
     harmonise: 'armonizar',

@@ -124,7 +124,7 @@ void mind_face_set_spin(mind_face *face, int on);
  *  cojín roll; the others go once round on a state change and hop on a face change) and face layout.
  *  Every shape but the cube is a mesh (level 4: 2,562 vertices), so it needs a size up to
  *  MIND_FACE_MAX_MESH_SIZE; the cube keeps the body the face was created with. Its work memory is
- *  allocated on the first such call, once. A shape this library does not know (a newer server's)
+ *  allocated on the first such call (bare, or dressed after a head or neck accessory), once. A shape this library does not know (a newer server's)
  *  is the cube, and returns 1. Returns 0 (nothing changes) when the face is too large for a mesh or
  *  memory ran out. */
 int mind_face_set_avatar(mind_face *face, int shape);
@@ -136,7 +136,11 @@ int mind_face_set_avatar(mind_face *face, int shape);
  *  for none; `rgb` is its main colour 0xRRGGBB, or 0xffffffff for its own. Returns 0, and changes
  *  nothing, for a slot or an index that does not exist or belongs to another slot. The eyes and face
  *  slots are drawn (glasses, sunglasses, a monocle; a moustache, which lowers the mouth) and react to
- *  the face; the head and neck slots are not drawn yet. */
+ *  the face. The head and neck slots (hats, the bow, the sprout; the bow tie, the scarf) are drawn with
+ *  a mesh body (MIND_FACE_BODY_MESH, or any shape of mind_face_set_avatar) and ride its turns; the flat
+ *  cube shows none. A head accessory zooms the whole face out to 0.8, a little lower, to make room. The
+ *  first head or neck accessory grows the mesh's work memory to hold them (mind_cubo_avatar_work_size),
+ *  once; returns 0, and changes nothing, when memory ran out. */
 int mind_face_set_accessory(mind_face *face, int slot, int index, uint32_t rgb);
 /** Every accessory takes the body's colour instead of its own. */
 void mind_face_set_accessory_tint(mind_face *face, int on);

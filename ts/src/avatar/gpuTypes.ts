@@ -56,7 +56,7 @@ export interface GpuCommandEncoderLike {
 export interface GpuRenderPassLike {
   setPipeline(pipeline: GpuObject): void;
   setBindGroup(index: number, group: GpuObject, dynamicOffsets?: number[]): void;
-  setVertexBuffer(slot: number, buffer: GpuBufferLike): void;
+  setVertexBuffer(slot: number, buffer: GpuBufferLike, offset?: number): void;
   setIndexBuffer(buffer: GpuBufferLike, format: 'uint16' | 'uint32'): void;
   setViewport(x: number, y: number, width: number, height: number, minDepth: number, maxDepth: number): void;
   setScissorRect(x: number, y: number, width: number, height: number): void;

@@ -7,6 +7,11 @@ export {
   type AccessoryPart, type AccessoryShape, type EyeLook, type FaceAccessoryId, type FaceAccessoryPose, type FaceTraits,
   type GlassesPose,
 } from './accessoryFace.js';
+export {
+  ACCESSORY_ROLL_TIP, RIDE_AT_REST, TRACK_STEPS, accessoryMatrices, accessoryMountAt, accessoryRide, blendAccessoryMounts,
+  quaternionMatrix, rollTrackPhase, trackSamples,
+  type AccessoryExposure, type AccessoryMountLike, type AccessoryRide, type AccessoryTrackPhase, type RiddenTurn,
+} from './accessoryMount.js';
 export * from './cubeDrawings.js';
 export * from './cubeGeometry.js';
 export * from './cubeMouth.js';

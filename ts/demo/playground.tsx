@@ -8,12 +8,12 @@ import {
   pickWarnings,
   type AvatarShapeId, type AvatarState, type FaceSize, type PickedState,
 } from 'mind-faces/core';
-import type { FaceAccessoryId } from 'mind-faces/cube';
+import type { AvatarAccessoryId } from 'mind-faces/core';
 import { Face } from 'mind-faces/react';
 import type { Messages } from './i18n.js';
 import { useMessages } from './language.js';
 import type { FaceSlot, Mind } from './mind.js';
-import { Choices, type Choice } from './ui.js';
+import { Choices, Switch, type Choice } from './ui.js';
 
 /*
  * The playground's controls: everything a host can ask of the face, in five calm groups. On a desktop
@@ -165,23 +165,25 @@ const shapeChoices = (names: Messages['shapeNames']): readonly Choice<AvatarShap
     ),
 }));
 
-/** What each face slot offers: nothing, or one of its accessories. */
+/** What each slot offers: nothing, or one of its accessories. */
 const SLOT_ACCESSORIES = {
+  head: ['copa', 'gorro', 'boina', 'corona', 'lazo', 'brote'],
   eyes: ['gafas', 'gafasdesol', 'monoculo'],
   face: ['manillar', 'morsa', 'bigotito'],
-} as const satisfies Readonly<Record<FaceSlot, readonly FaceAccessoryId[]>>;
+  neck: ['pajarita', 'bufanda'],
+} as const satisfies Readonly<Record<FaceSlot, readonly AvatarAccessoryId[]>>;
 const NONE = 'none';
 
 function AccessoryChoices({ slot, accessories, setAccessory }: { slot: FaceSlot } & Pick<Mind, 'accessories' | 'setAccessory'>) {
   const t = useMessages();
-  const options = useMemo<readonly Choice<FaceAccessoryId | typeof NONE>[]>(() => [
+  const options = useMemo<readonly Choice<AvatarAccessoryId | typeof NONE>[]>(() => [
     { value: NONE, label: t.playground.noAccessory },
     ...SLOT_ACCESSORIES[slot].map((id) => ({ value: id, label: t.accessoryNames[id] })),
   ], [t, slot]);
-  const worn = accessories[slot]?.id as FaceAccessoryId | undefined;
+  const worn = accessories[slot]?.id;
   return (
     <Choices
-      legend={slot === 'eyes' ? t.playground.eyesLegend : t.playground.faceLegend}
+      legend={t.playground.slotLegends[slot]}
       hideLegend={false}
       name={`accesorio-${slot}`}
       options={options}
@@ -191,14 +193,19 @@ function AccessoryChoices({ slot, accessories, setAccessory }: { slot: FaceSlot 
   );
 }
 
-const ShapePanel = memo(function ShapePanel({ shape, setShape, rollAvatar, accessories, setAccessory }: Pick<Mind, 'shape' | 'setShape' | 'rollAvatar' | 'accessories' | 'setAccessory'>) {
+const ShapePanel = memo(function ShapePanel(
+  { shape, setShape, rollAvatar, accessories, setAccessory, setAccessoryTint }:
+  Pick<Mind, 'shape' | 'setShape' | 'rollAvatar' | 'accessories' | 'setAccessory' | 'setAccessoryTint'>,
+) {
   const t = useMessages();
   const options = useMemo(() => shapeChoices(t.shapeNames), [t]);
   return (
     <>
       <Choices legend={t.playground.shapeLegend} name="forma" className="tiles" itemClass="tile" options={options} value={shape} onChange={setShape} />
-      <AccessoryChoices slot="eyes" accessories={accessories} setAccessory={setAccessory} />
-      <AccessoryChoices slot="face" accessories={accessories} setAccessory={setAccessory} />
+      {(['head', 'eyes', 'face', 'neck'] as const).map((slot) => (
+        <AccessoryChoices key={slot} slot={slot} accessories={accessories} setAccessory={setAccessory} />
+      ))}
+      <Switch label={t.playground.tint} hint={t.playground.tintHint} on={accessories.tint === true} onChange={setAccessoryTint} />
       <div className="actions">
         <button type="button" className="chip" onClick={rollAvatar}>{t.playground.randomEntity}</button>
       </div>
@@ -386,7 +393,7 @@ export function Playground({ mind, compact }: { mind: Mind; compact: boolean }) 
         <Panel {...panel('forma')} title={text.tabs.forma} hint={text.hints.forma}>
           <ShapePanel
             shape={mind.shape} setShape={mind.setShape} rollAvatar={mind.rollAvatar}
-            accessories={mind.accessories} setAccessory={mind.setAccessory}
+            accessories={mind.accessories} setAccessory={mind.setAccessory} setAccessoryTint={mind.setAccessoryTint}
           />
         </Panel>
         <Panel {...panel('color')} title={text.tabs.color} hint={text.hints.color}>

@@ -208,15 +208,22 @@ export const cssRotate3d = ({ axis, angle }: FaceTurn): string =>
 /** The face plane's CSS transform: centred on its offset (lowered by the spin's drop), then MindFace's
  *  perspective and turn, with the spin's wobble on top. The spin's wobble only turns the plane: it does
  *  not move it round the cube the way the head's own turn does. A roll's wobble (motion v2, `turn`)
- *  turns the plane on the left of the head and carries it with it, as the prototype does. */
+ *  turns the plane on the left of the head and carries it with it, as the prototype does. `view` (a
+ *  head accessory's framing, `accessoryView`) draws all of it at its zoom about the box's centre and
+ *  lowers it by its drop (box units): the plane is centred on its own centre, half its size from the
+ *  box's, so the zoom about the box's centre is a shift of (1 − zoom) × 50 % of the plane first. */
 export function facePlaneTransform(
   face: HeadAngles, spin: FaceSpinPose = FACE_AT_REST, turn: FaceTurn = NO_FACE_TURN, place?: FacePlacement,
+  view?: { readonly zoom: number; readonly drop: number },
 ): string {
   const [fx, fy] = facePlaneOffset(face, turn, place?.depth);
   const drop = (place?.drop ?? 0) + spin.drop;
   // An avatar's plane scales last, in its own plane (the prototype's quad of half-size 0.4158·s).
   const scale = place && place.scale !== 1 ? ` scale(${num(place.scale, 5)})` : '';
-  return `translate(-50%, -50%) translate(${num(fx)}cqw, ${num(fy + drop)}cqw) perspective(${num(CUBE_PERSPECTIVE, 2)}cqw) `
+  const shift = -50 * (1 - (view?.zoom ?? 1));
+  const zoom = view && (view.zoom !== 1 || view.drop !== 0)
+    ? `translate(${num(shift)}%, ${num(shift)}%) translate(0cqw, ${num(view.drop)}cqw) scale(${num(view.zoom, 5)}) ` : '';
+  return `${zoom}translate(-50%, -50%) translate(${num(fx)}cqw, ${num(fy + drop)}cqw) perspective(${num(CUBE_PERSPECTIVE, 2)}cqw) `
     + (turn.angle === 0 ? '' : `${cssRotate3d(turn)} `)
     + `rotateX(${num(face.rotX)}deg) rotateY(${num(face.rotY + spin.rotY)}deg) rotateZ(${num(face.rotZ + spin.rotZ)}deg)${scale}`;
 }

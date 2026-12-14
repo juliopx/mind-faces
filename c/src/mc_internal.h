@@ -3,6 +3,7 @@
 #define MC_INTERNAL_H
 
 #include "mind_cubo.h"
+#include "mc_mesh_accessories.h"
 
 #include <math.h>
 
@@ -219,6 +220,9 @@ float mc_spin_stretch(float phase);
  *  tests replay the library's parity table with it. */
 typedef struct {
     float orient[3][3], stretch_m1, face_turn[4], face_spin[3], motion, colour[3], face_opacity;
+    float ride[3][3];   /* what the body accessories ride before the head: the spin · the turn's ride */
+    float track_at;     /* a roll's place on its track (0 <= at < MC_ACC_TRACK_STEPS) */
+    int8_t track;       /* the track (an axis of the rest frame), -1 none */
     bool woke;
 } mc_body_t;
 void mc_anim_body(mind_cubo_anim_t *anim, float dt, mc_body_t *out);
@@ -264,6 +268,39 @@ typedef struct {
     uint8_t rgb[256][3];
 } mc_body_colours_t;
 mc_body_colours_t *mc_body_colours(void);
+/* The 16-bit targets' ordered 4 x 4 dither, one rule for the body's colours and the accessories': a
+ * tone in 8.4 fixed point (c16, 0..4080) mixes the two RGB565 levels nearest it. mc_dither_565 keeps
+ * its lower level and, per channel, how far it is to the next in 32nds; mc_dither_px is the pixel at a
+ * place of the tile, a channel one level up where that fraction and the place's threshold (odd, 1..31
+ * 32nds: mc_dither_th) reach a whole. The same as (c16 249 + th 1024) >> 15 for red and blue and
+ * (c16 253 + th 512) >> 14 for green (host test), no carry past a channel's top. */
+static inline int mc_dither_th(int x, int y)
+{
+    static const uint8_t BAYER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+    return 2 * BAYER[((y & 3) << 2) | (x & 3)] + 1;
+}
+static inline uint32_t mc_dither_565(const int c16[3])
+{
+    const uint32_t r = (uint32_t)c16[0] * 249, g = (uint32_t)c16[1] * 253, b = (uint32_t)c16[2] * 249;
+    return ((r >> 15) << 11) | ((g >> 14) << 5) | (b >> 15) | (((r >> 10) & 31) << 16) | (((g >> 9) & 31) << 21)
+        | (((b >> 10) & 31) << 26);
+}
+static inline uint16_t mc_dither_px(uint32_t e, int th, bool swapped)
+{
+    const uint32_t t = (uint32_t)th;
+    const uint16_t o = (uint16_t)((e & 0xFFFF) + (((((e >> 16) & 31) + t) >> 5) << 11) + (((((e >> 21) & 31) + t) >> 5) << 5)
+                                  + ((((e >> 26) & 31) + t) >> 5));
+    return swapped ? (uint16_t)((o >> 8) | (o << 8)) : o;
+}
+/* The body accessories' tones (mc_render.c): per material (1-3 the head accessory's main, dark and
+ * accent, 4-6 the neck's) and fresnel, the whole pixel in the target's format, at
+ * [(material - 1) * 256 + fresnel] (an RGB565 target's an mc_dither_565 entry); in the dressed work
+ * memory, NULL without it. */
+#define MC_ACC_TONES (6 * 256)
+uint32_t *mc_body_acc_tones(void);
+/* A material's tone at a fresnel by the body's rule, 8.4 fixed point: the body's table builds it for
+ * the body's colour, the accessories' for theirs. For the host test. */
+void mc_render_tone16(const uint8_t rgb[3], float km, int fresnel, int body_c16[3], int acc_c16[3]);
 /** A row of cells for `mc_body_row`, one per column of the largest box, from the mesh's work memory:
  *  one for each of the MC_BODY_TASKS tasks that may draw rows at once (the watch's two cores). NULL
  *  when all are taken; give it back with `mc_body_cells_give`. */
@@ -282,6 +319,28 @@ bool mc_body_prepare(const float m[3][3], float sx, float sy, float k, float ox,
  *  task (mc_body_work_size). */
 bool mc_body_set_mesh(const mind_cubo_mesh_t *mesh, bool self_hiding, void *work, size_t work_bytes);
 size_t mc_body_work_size(const mind_cubo_mesh_t *mesh, bool self_hiding);
+/** The work memory a mesh needs to wear the body accessories too (any head and neck accessory of this
+ *  build's level of detail): mc_body_set_mesh given that much can dress it (mc_body_dress). */
+size_t mc_body_dressed_work_size(const mind_cubo_mesh_t *mesh);
+bool mc_body_can_dress(void);
+/** This build's body accessories (the level of detail of MC_AVATAR_LEVEL, mc_avatar.c), in
+ *  BODY_ACCESSORIES order. */
+const mc_acc_body_t *mc_acc_bodies(void);
+/** The body accessories of the next frame (before mc_body_prepare): `head` and `neck` (rows of
+ *  mc_acc_bodies, NULL none) on avatar `shape`, riding `frame` (the head times the dress's ride), a
+ *  roll's `track` (-1 none) and phase. False: none is drawn (no mesh, or its work memory has no room
+ *  for them). */
+bool mc_body_dress(const mc_acc_body_t *head, const mc_acc_body_t *neck, int shape, const float frame[3][3], int track, float at);
+/** Whether the frame prepared last wears any. */
+bool mc_body_dressed(void);
+/** Which it wears: bit 0 the head accessory, bit 1 the neck's. */
+uint8_t mc_body_dressed_pieces(void);
+/** A dressed frame's row of materials, beside a row of cells from mc_body_cells_take (NULL: not
+ *  dressed, or cells of a spare task). Per pixel: bits 8-10 the material in front (0 the body; 1-3 the
+ *  head accessory's main, dark, accent; 4-6 the neck's), and with bit 14 set, the cell's cover is
+ *  shared with another surface instead of the black around: bits 11-13 its material and 0-7 its
+ *  fresnel. */
+const uint16_t *mc_body_mix(const uint16_t *cells);
 /** The tests': the band list's length, and whether every array in the work memory is aligned to its
  *  type (4 bytes for the floats and ints, 2 for the 16-bit ones). */
 int mc_body_band_cap(void);
@@ -320,6 +379,33 @@ typedef struct {
 int mc_graphemes(const char *s, mc_grapheme_t *out, int cap);
 bool mc_grapheme_has_mark(const mc_grapheme_t *g, uint32_t m);
 
+/* ── The body accessories' mounts (mc_accessory.c, cube/accessoryMount.ts) ──────────────────── */
+
+/** A mount, decoded: the point (box units), the rotation (a unit quaternion w, x, y, z) and the scale
+ *  across and up. */
+typedef struct { float p[3], q[4], s[2]; } mc_mount_t;
+/** rollTrackPhase: where a roll of the body from `base` about its own `axis` by angle · ease (q its
+ *  progress) is on the body's tracks: the track `*j` (an axis of the rest frame), `*at` on it and the
+ *  tip (R(base · axis, MF_ACCESSORY_ROLL_TIP · angle · sin πq)). */
+void mc_acc_track_phase(const float rest[3][3], const float base[3][3], const float axis[3], float angle, float ease, float q,
+                        int *j, float *at, float tip[3][3]);
+/** A baked mount's integers as numbers (mountOfInts: the quaternion normalised). */
+void mc_acc_mount_of(const mc_acc_mount_t *m, mc_mount_t *out);
+/** blendAccessoryMounts: the point and scale straight, the rotation the shorter way (nlerp). */
+void mc_acc_mount_blend(const mc_mount_t *a, const mc_mount_t *b, float t, mc_mount_t *out);
+/** accessoryMountAt: a body accessory's mount on `shape` now: the rest mount, or its tracks (a body
+ *  that rolls: cubo, cojín) blended at `track` (-1: none) and `at`. False: it has no mounts (the
+ *  scarf, built in place). */
+bool mc_acc_mount_at(const mc_acc_body_t *acc, int shape, int track, float at, mc_mount_t *out);
+/** The scarf's vertex sets for `shape` now: the two sets (`*a`, `*b`) and how far between (`*t`). */
+void mc_acc_sets_at(const mc_acc_body_t *acc, int shape, int track, float at, int *a, int *b, float *t);
+/** A body that rolls: its index among the bodies with tracks (MC_ACC_TRACK_SHAPE_COUNT), else -1. */
+int mc_acc_track_shape(int shape);
+/** accessoryMatrices: S · frame · R · diag(sx, sy, sx), its normals' S⁻¹ · frame · R · diag(1/sx, 1/sy,
+ *  1/sx) and the offset S · frame · p, S the stretch (height `height`, width 1/√ of it). `mount` NULL: a
+ *  mesh built in place (S · frame, no offset). */
+void mc_acc_matrices(const float frame[3][3], float height, const mc_mount_t *mount, float m[3][3], float n[3][3], float off[3]);
+
 /* ── The face accessories (mc_accface.c, cube/accessoryFace.ts) ───────────────────────────── */
 
 /** What a glyph does to the glasses and the moustache (faceTraits): the glasses' seven (as the dress's
@@ -347,17 +433,17 @@ typedef struct {
     const mind_cubo_seg_t *segs;
     uint8_t paint;           /* MC_PAINT_* */
     uint8_t slot;            /* whose main colour: MIND_CUBO_SLOT_EYES or MIND_CUBO_SLOT_FACE */
-} mc_acc_shape_t;
+} mc_accface_shape_t;
 typedef struct {
     float m[6];              /* part units -> face units, SVG's matrix(a, b, c, d, e, f) */
     int nshapes;
-    mc_acc_shape_t shapes[MC_ACC_PART_SHAPES];
-} mc_acc_part_t;
+    mc_accface_shape_t shapes[MC_ACC_PART_SHAPES];
+} mc_accface_part_t;
 /** The parts of what a dress wears, in drawing order (the moustache, then the eyewear), with the eyes
  *  looking by look_l and look_r (eye units: the scene's); faceAccessoryParts. Returns how many. The
  *  frame's and the cord's segments live in this file's scratch until the next call. */
 int mc_accface_parts(const mind_cubo_dress_t *dress, const float look_l[2], const float look_r[2],
-                     mc_acc_part_t out[MC_ACC_PARTS]);
+                     mc_accface_part_t out[MC_ACC_PARTS]);
 /** The last prepared frame's pools (mc_render.c): edges, tiles, tile index entries and shapes used, and
  *  which ran out (MC_POOL_* bits; 0: none). */
 enum { MC_POOL_EDGES = 1, MC_POOL_TILES = 2, MC_POOL_INDEX = 4, MC_POOL_PREPS = 8 };

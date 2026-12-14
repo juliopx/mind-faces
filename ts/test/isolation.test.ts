@@ -268,7 +268,7 @@ describe('mind-faces stands alone', () => {
     expect(manifest.engines).toEqual({ node: '>=22' });
     expect(manifest.publishConfig).toMatchObject({ access: 'public' });
     expect(Object.keys(manifest.exports ?? {})).toEqual([
-      './avatar', './avatar/lean', './avatar/meshes/*', './catalogue', './core', './cube', './react', './face.css', './package.json',
+      './avatar', './avatar/lean', './avatar/meshes/*', './avatar/accessories/*', './catalogue', './core', './cube', './react', './face.css', './package.json',
     ]);
   });
 });

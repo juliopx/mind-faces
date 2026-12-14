@@ -22,6 +22,7 @@ import * as cubeRoll from '../src/cube/cubeRoll.js';
 import * as avatarAccessories from '../src/core/avatarAccessories.js';
 import * as avatarShapes from '../src/core/avatarShapes.js';
 import * as accessoryFace from '../src/cube/accessoryFace.js';
+import * as accessoryMount from '../src/cube/accessoryMount.js';
 import * as shapes from '../src/avatar/shapes.js';
 import {
   EMPHASIS_WORDS, FRAME_MS, HEAD_CORRECTION_LIMIT_DEG, SACCADE_RANGE_EM, STATE_DWELL_MS,
@@ -326,6 +327,13 @@ const EXCLUDED: Record<string, { module: object; why: Record<string, string> }> 
     why: { CUBE_PASTEL: 'the cube\'s pastels: MF_AVATAR_DEFAULT_PALETTE\'s body column (palette.test.ts holds them equal), not written twice' },
   },
   'core/avatarAccessories': { module: avatarAccessories, why: {} },
+  'cube/accessoryMount': {
+    module: accessoryMount,
+    why: {
+      TRACK_STEPS: 'the tracks\' samples per quarter: the bake writes it beside the tracks (MC_ACC_TRACK_STEPS, mc_mesh_accessories.h)',
+      RIDE_AT_REST: 'the ride at rest: the identity and no track (mc_body_t)',
+    },
+  },
   'cube/accessoryFace': {
     module: accessoryFace,
     why: {

@@ -62,9 +62,6 @@ export function createAvatarMeshLoader(
   importTopology: () => Promise<AvatarTopologyModule> = importAvatarTopology,
   now: () => number = () => performance.now(),
 ): AvatarMeshLoader {
-  const loading = new Map<AvatarShapeId, Promise<LoadedAvatarMesh>>();
-  const failed = new Map<AvatarShapeId, { failures: number; until: number; failure: Promise<LoadedAvatarMesh> }>();
-  const loaded = new Map<AvatarShapeId, LoadedAvatarMesh>();
   // The triangles are decoded (and range-checked) once, for every mesh of their level.
   let topology: Promise<{ data: AvatarTopologyData; indices: Uint16Array }> | null = null;
   const topologyOnce = () => {
@@ -88,30 +85,50 @@ export function createAvatarMeshLoader(
       indices: triangles.indices, selfHiding: MESH.selfHiding,
     };
   };
+  const cache = retryingCache(fetchMesh, now);
+  return { load: cache.load, get: cache.get, retryIn: cache.retryIn };
+}
+
+/** What `retryingCache` keeps: each key's value fetched once, a failure remembered for a while. */
+export interface RetryingCache<K, V> {
+  load(key: K): Promise<V>;
+  get(key: K): V | undefined;
+  retryIn(key: K): number;
+}
+
+/**
+ * Each key fetched once (later calls share its promise); a failed fetch is remembered for MESH_RETRY_MS,
+ * doubling per failure up to MESH_RETRY_MAX_MS, and a call within that gets the same failure without
+ * fetching. The meshes' and the accessories' loaders (accessoryLoader.ts) share it.
+ */
+export function retryingCache<K, V>(fetch: (key: K) => Promise<V>, now: () => number): RetryingCache<K, V> {
+  const loading = new Map<K, Promise<V>>();
+  const failed = new Map<K, { failures: number; until: number; failure: Promise<V> }>();
+  const loaded = new Map<K, V>();
   return {
-    load(id) {
-      const pending = loading.get(id);
+    load(key) {
+      const pending = loading.get(key);
       if (pending) return pending;
-      const failure = failed.get(id);
+      const failure = failed.get(key);
       if (failure && now() < failure.until) return failure.failure;
-      const next = fetchMesh(id).then((mesh) => {
-        loaded.set(id, mesh);
-        failed.delete(id);
-        return mesh;
+      const next = fetch(key).then((value) => {
+        loaded.set(key, value);
+        failed.delete(key);
+        return value;
       });
-      loading.set(id, next);
+      loading.set(key, next);
       next.catch(() => {
-        if (loading.get(id) !== next) return;
-        loading.delete(id);
-        const failures = (failed.get(id)?.failures ?? 0) + 1;
+        if (loading.get(key) !== next) return;
+        loading.delete(key);
+        const failures = (failed.get(key)?.failures ?? 0) + 1;
         const wait = Math.min(MESH_RETRY_MAX_MS, MESH_RETRY_MS * 2 ** (failures - 1));
-        failed.set(id, { failures, until: now() + wait, failure: next });
+        failed.set(key, { failures, until: now() + wait, failure: next });
       });
       return next;
     },
-    get: (id) => loaded.get(id),
-    retryIn: (id) => {
-      const failure = failed.get(id);
+    get: (key) => loaded.get(key),
+    retryIn: (key) => {
+      const failure = failed.get(key);
       return failure ? Math.max(0, failure.until - now()) : 0;
     },
   };
