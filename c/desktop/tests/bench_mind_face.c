@@ -8,6 +8,7 @@
  *   usage: bench_mind_face [frames] [size ...]
  */
 #define _POSIX_C_SOURCE 200809L /* clock_gettime */
+#include "mind_cubo.h"
 #include "mind_face.h"
 
 #include <stdio.h>
@@ -34,8 +35,8 @@ static double run(int size, int scene, int blur, int frames)
     mind_face *f = mind_face_create(&c);
     if (!f) return -1;
     if (scene == DRESSED) {
-        mind_face_set_accessory(f, 1, 6, 0xffffffffu);  /* gafas */
-        mind_face_set_accessory(f, 2, 9, 0xffffffffu);  /* manillar */
+        mind_face_set_accessory(f, MIND_CUBO_SLOT_EYES, mind_cubo_accessory_index("gafas"), 0xffffffffu);
+        mind_face_set_accessory(f, MIND_CUBO_SLOT_FACE, mind_cubo_accessory_index("manillar"), 0xffffffffu);
     }
     for (int i = 0; i < 30; i++) mind_face_advance(f, 16); /* settle */
     static const mind_face_state ROLL[2] = {MIND_FACE_THINKING, MIND_FACE_LISTENING};

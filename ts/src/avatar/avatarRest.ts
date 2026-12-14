@@ -2,10 +2,11 @@ import type { AvatarAccessories } from '../core/avatarAccessories.js';
 import type { AvatarShapeId } from '../core/avatarShapes.js';
 import type { FaceSize } from '../core/motionConstants.js';
 import {
-  FACE_AT_REST, NO_FACE_TURN, FacePlane, faceTraits, facePlaneTransform, restAccessoryPose, rgbCss, svgNode,
+  FACE_AT_REST, NO_FACE_TURN, FacePlane, facePlaneTransform, rgbCss, svgNode,
   type CubeState, type DomWriter,
   type FacePlacement, type Rgb,
 } from '../cube/index.js';
+import { faceTraits, restAccessoryPose } from '../cube/accessoryFace.js';
 import { AVATAR_SILHOUETTES } from './silhouettes.js';
 
 /*

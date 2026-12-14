@@ -332,9 +332,10 @@ void mc_face_traits(const char *glyph, float traits[MC_FACE_TRAITS]);
 #define MC_ACCESSORY_SPRINGS 11
 void mc_accessory_springs_reset(float spring[MC_ACCESSORY_SPRINGS][2], uint8_t *seen);
 /** One frame of the springs towards `traits`: `face_y` the face plane's turn (deg, drawn), `mouth` MF's
- *  scaleY (1 at rest). Writes the dress's glasses, moustache and sway. */
+ *  scaleY (1 at rest), `quiet` lands each spring once within MF_ACCESSORY_LAND_*. Writes the dress's
+ *  glasses, moustache and sway. */
 void mc_accessory_springs_step(float spring[MC_ACCESSORY_SPRINGS][2], float *last_y, uint8_t *seen,
-                               const float traits[MC_FACE_TRAITS], float dt, float face_y, float mouth,
+                               const float traits[MC_FACE_TRAITS], float dt, float face_y, float mouth, bool quiet,
                                mind_cubo_dress_t *out);
 
 /** What a shape of an accessory is painted with: its main colour, or white at MF_ACCESSORY_ALPHA_*. */
@@ -357,7 +358,17 @@ typedef struct {
  *  frame's and the cord's segments live in this file's scratch until the next call. */
 int mc_accface_parts(const mind_cubo_dress_t *dress, const float look_l[2], const float look_r[2],
                      mc_acc_part_t out[MC_ACC_PARTS]);
+/** The last prepared frame's pools (mc_render.c): edges, tiles, tile index entries and shapes used, and
+ *  which ran out (MC_POOL_* bits; 0: none). */
+enum { MC_POOL_EDGES = 1, MC_POOL_TILES = 2, MC_POOL_INDEX = 4, MC_POOL_PREPS = 8 };
+void mc_pool_usage(int *edges, int *tiles, int *index, int *preps);
+int mc_pool_full(void);
+/** The pools' sizes in this build (MC_EDGE_POOL, MC_TILE_POOL, MC_TILE_INDEX_POOL, MC_MAX_PREP). */
+void mc_pool_sizes(int *edges, int *tiles, int *index, int *preps);
+
 /** Whether the dress hides the eyes but their brows (sunglasses). */
 bool mc_dress_hides_eyes(const mind_cubo_dress_t *dress);
+/** Whether it wears a moustache (the mouth moves down under it). */
+bool mc_dress_has_moustache(const mind_cubo_dress_t *dress);
 
 #endif

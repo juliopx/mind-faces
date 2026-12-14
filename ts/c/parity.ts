@@ -6,7 +6,7 @@ import type { CubeState } from '../src/cube/cubePalette.js';
 import { CubeRoll, CubeSpin } from '../src/cube/cubeRoll.js';
 import { DEFAULT_EXPRESSIONS } from '../src/catalogue/expressions.js';
 import {
-  FACE_ACCESSORIES, FaceAccessoryMotion, cordPoints, faceAccessoryParts, faceTraits, type FaceAccessoryPose,
+  FACE_ACCESSORIES, FaceAccessoryMotion, cordPoints, faceAccessoryParts, faceTraits, lensCentres, type FaceAccessoryPose,
   type FaceTraits,
 } from '../src/cube/accessoryFace.js';
 
@@ -182,6 +182,6 @@ function renderAccessories(lines: string[]): void {
       lines.push(['part', id, i, ...part.matrix.map(f6)].join(' '));
     });
   }
-  const { dots, bead } = cordPoints([24 + PARITY_PART_LOOK.rx * 0.3, -12 + PARITY_PART_LOOK.ey * 0.3], PARITY_PART_POSE.sway);
+  const { dots, bead } = cordPoints(lensCentres(PARITY_PART_LOOK).R, PARITY_PART_POSE.sway);
   lines.push(['cord', ...[...dots, bead].flat().map(f6)].join(' '));
 }

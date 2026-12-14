@@ -811,6 +811,19 @@ static void test_breath_and_cache(void)
     }
     printf("   quiet idle: %d of 300 frames drawn (10 s at 30 fps)\n", drawn);
     CHECK(drawn < 225, "quiet idle skips the repeated frames (%d of 300 drawn)", drawn);
+    /* dressed, the same: the springs land and the frames repeat */
+    mind_cubo_anim_init(&an, MIND_CUBO_IDLE, 3);
+    mind_cubo_anim_set_quiet(&an, true);
+    mind_cubo_anim_set_accessory(&an, MIND_CUBO_SLOT_EYES, mind_cubo_accessory_index("monoculo"), MIND_CUBO_DEFAULT_COLOUR);
+    mind_cubo_anim_set_accessory(&an, MIND_CUBO_SLOT_FACE, mind_cubo_accessory_index("morsa"), MIND_CUBO_DEFAULT_COLOUR);
+    for (int i = 0; i < 120; i++) mind_cubo_anim_tick(&an, 33);
+    int dressed = 0;
+    for (int i = 0; i < 300; i++) {
+        mind_cubo_anim_tick(&an, 33);
+        dressed += mind_cubo_render_breath(mind_cubo_anim_scene(&an), mind_cubo_anim_glyph(&an), &tb, box, W / 2, H / 2, true, &dy);
+    }
+    printf("   quiet idle, dressed: %d of 300 frames drawn\n", dressed);
+    CHECK(dressed <= drawn + 15, "dressed, quiet idle still skips the repeated frames (%d of 300 drawn, %d bare)", dressed, drawn);
     free(a); free(b);
 }
 
@@ -1939,7 +1952,7 @@ static void parity_accessories(FILE *f, char *line, size_t cap)
                 mc_face_traits(gl, tr);
                 mind_cubo_dress_t d;
                 memset(&d, 0, sizeof d);
-                mc_accessory_springs_step(spring, &last_y, &seen, tr, dt, v[0], v[1], &d);
+                mc_accessory_springs_step(spring, &last_y, &seen, tr, dt, v[0], v[1], false, &d);
                 const float got[11] = {d.glasses[0], d.glasses[1], d.glasses[2], d.glasses[3], d.glasses[4], d.glasses[5],
                                        d.glasses[6], d.moustache[0], d.moustache[1], d.moustache[2], d.sway};
                 for (int i = 0; i < 11; i++) DIFF(1, got[i], v[2 + i]);
@@ -1996,6 +2009,87 @@ static void parity_accessories(FILE *f, char *line, size_t cap)
 /* The face accessories beyond the parity table: an accented eye's brow is tagged (the one shape
  * sunglasses leave), only sunglasses hide the eyes, each accessory's parts come in drawing order, and
  * the anim fills the scene's dress from what it wears, its springs at rest when it is put on. */
+/* The watch's pools (the default sizes) at its 500-px box hold every expression in every eyewear and
+ * moustache pair, head turned and eyes aside: no shape dropped or drawn unbinned, and a fifth of the
+ * edges and the tiles to spare (the tile index has 18%: a full index only draws a shape unbinned). */
+static void test_accessory_pools(void)
+{
+    enum { BOX = 500 };
+    static uint8_t buf[BOX * BOX * 3];
+    mind_cubo_target_t t = {buf, BOX, BOX, BOX, MIND_CUBO_RGB888};
+    static const char *const EYES[] = {"gafas", "gafasdesol", "monoculo"}, *const FACE[] = {"manillar", "morsa", "bigotito"};
+    static mind_cubo_glyph_t g;
+    int most[4] = {0, 0, 0, 0}, full = 0, frames = 0;
+    for (size_t i = 0; i < sizeof ALL / sizeof ALL[0]; i++) {
+        if (!mind_cubo_glyph_set(&g, ALL[i])) continue;
+        for (int pair = 0; pair < 9; pair++) {
+            mind_cubo_scene_t s;
+            mind_cubo_scene_rest(&s, MIND_CUBO_IDLE);
+            const int v = (int)(i + (size_t)pair) % 6;
+            const mind_cubo_pose_t p = {(float)v * 3 - 6, (float)v * 4 - 9, 0, 1, v & 1 ? 1.0f : -1.0f, 0.5f,
+                                        (float)(v % 3) * 0.45f, (float)v / 5 * 2 - 1, 1};
+            mind_cubo_scene_pose(&s, &p);
+            s.dress.eyes = (uint8_t)(mind_cubo_accessory_index(EYES[pair % 3]) + 1);
+            s.dress.face = (uint8_t)(mind_cubo_accessory_index(FACE[pair / 3]) + 1);
+            s.dress.glasses[1] = 1; s.dress.moustache[2] = 1;
+            mind_cubo_invalidate();
+            mind_cubo_render(&s, &g, &t, BOX, BOX / 2, BOX / 2);
+            int now[4];
+            mc_pool_usage(&now[0], &now[1], &now[2], &now[3]);
+            full |= mc_pool_full();
+            for (int k = 0; k < 4; k++) if (now[k] > most[k]) most[k] = now[k];
+            frames++;
+        }
+    }
+    printf("   accessory pools at %d px: edges %d, tiles %d, tile index %d, shapes %d (%d frames)\n", BOX, most[0], most[1],
+           most[2], most[3], frames);
+    CHECK(frames > 600 && full == 0, "dressed, no pool runs out at the watch's box (full 0x%x)", full);
+    int size[4];
+    mc_pool_sizes(&size[0], &size[1], &size[2], &size[3]);
+    CHECK(most[0] * 5 <= size[0] * 4 && most[1] * 5 <= size[1] * 4 && most[2] < size[2] && most[3] <= size[3],
+          "a fifth of the edges and the tiles to spare: edges %d of %d, tiles %d of %d, index %d of %d, shapes %d of %d", most[0], size[0],
+          most[1], size[1], most[2], size[2], most[3], size[3]);
+}
+
+/* The anim's wiring of the face accessories (mind_cubo_anim_tick): a moustache moves with the talking
+ * mouth, the monocle's cord swings when the head turns, and a happy face lifts the glasses. */
+static void test_accessory_anim(void)
+{
+    static mind_cubo_anim_t a;
+    mind_cubo_anim_init(&a, MIND_CUBO_IDLE, 5);
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_EYES, mind_cubo_accessory_index("monoculo"), MIND_CUBO_DEFAULT_COLOUR);
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_FACE, mind_cubo_accessory_index("morsa"), MIND_CUBO_DEFAULT_COLOUR);
+    for (int i = 0; i < 60; i++) mind_cubo_anim_tick(&a, 16);
+    mind_cubo_anim_set_state(&a, MIND_CUBO_SPEAKING);
+    float lo = 1e9f, hi = -1e9f;
+    for (int i = 0; i < 200; i++) {
+        mind_cubo_anim_set_level(&a, (float)(i % 20) / 19.0f);
+        mind_cubo_anim_tick(&a, 16);
+        if (i > 100) {
+            const float dy = a.scene.dress.moustache[0];
+            if (dy < lo) lo = dy;
+            if (dy > hi) hi = dy;
+        }
+    }
+    CHECK(hi - lo > 0.3f, "speaking, the moustache moves with the mouth (%.3f .. %.3f)", lo, hi);
+    mind_cubo_anim_init(&a, MIND_CUBO_IDLE, 5);
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_EYES, mind_cubo_accessory_index("monoculo"), MIND_CUBO_DEFAULT_COLOUR);
+    for (int i = 0; i < 30; i++) mind_cubo_anim_tick(&a, 16);
+    mind_cubo_anim_look_at(&a, 1, 0);
+    float sway = 0;
+    for (int i = 0; i < 40; i++) {
+        mind_cubo_anim_tick(&a, 16);
+        if (fabsf(a.scene.dress.sway) > fabsf(sway)) sway = a.scene.dress.sway;
+    }
+    CHECK(fabsf(sway) > 0.02f, "a head turn swings the monocle's cord (%.3f)", sway);
+    mind_cubo_anim_init(&a, MIND_CUBO_IDLE, 5);
+    mind_cubo_anim_set_accessory(&a, MIND_CUBO_SLOT_EYES, mind_cubo_accessory_index("gafas"), MIND_CUBO_DEFAULT_COLOUR);
+    mind_cubo_anim_set_glyph(&a, "\xE1\xB5\x94\xE1\x97\x9C\xE1\xB5\x94"); /* ᵔᗜᵔ */
+    for (int i = 0; i < 200; i++) mind_cubo_anim_tick(&a, 16);
+    CHECK(fabsf(a.scene.dress.glasses[0] - MF_ACCESSORY_GLASSES_HAPPY_DY) < 0.05f, "a happy face lifts the glasses (%.3f)",
+          a.scene.dress.glasses[0]);
+}
+
 static void test_face_accessories(void)
 {
     static mind_cubo_glyph_t g;
@@ -2024,6 +2118,11 @@ static void test_face_accessories(void)
     CHECK(counts[0] == 3 && counts[1] == 3 && counts[2] == 2 && counts[3] == 2 && counts[4] == 2 && counts[5] == 2,
           "the parts: a pair's lenses and frame, the monocle and its cord, a moustache's halves");
     CHECK(!hides[0] && hides[1] && !hides[2] && !hides[3], "only sunglasses hide the eyes");
+    memset(&d, 0, sizeof d);
+    d.face = (uint8_t)(mind_cubo_accessory_index("morsa") + 1);
+    const bool moustache = mc_dress_has_moustache(&d);
+    d.face = (uint8_t)(mind_cubo_accessory_index("gafas") + 1); /* not a face accessory: no moustache */
+    CHECK(moustache && !mc_dress_has_moustache(&d), "only a moustache lowers the mouth");
     static mind_cubo_anim_t a;
     mind_cubo_anim_init(&a, MIND_CUBO_IDLE, 3);
     for (int i = 0; i < 10; i++) mind_cubo_anim_tick(&a, 16);
@@ -2748,6 +2847,8 @@ int cubo_tests(void)
 {
     test_parity();
     test_face_accessories();
+    test_accessory_pools();
+    test_accessory_anim();
     test_motion_v2();
     test_spans();
     test_face_spin();

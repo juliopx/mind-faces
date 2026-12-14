@@ -641,6 +641,10 @@
 #define MF_ACCESSORY_SPRING_SUBSTEPS (2) /* ACCESSORY_SPRING_SUBSTEPS */
 #define MF_ACCESSORY_CORD_KICK (18.0f) /* CORD_KICK: per design deg/ms of the face's turn (its drawn rotY over MF_HEAD_GAIN) */
 #define MF_ACCESSORY_CORD_SWING (1.2f) /* ± CORD_SWING_MAX: clamped to [-v, +v] */
+#define MF_ACCESSORY_LAND_X (0.0001f) /* ACCESSORY_LAND.x: quiet mode: a spring this close lands */
+#define MF_ACCESSORY_LAND_V (0.001f) /* ACCESSORY_LAND.v: and this slow (units/s) */
+#define MF_ACCESSORY_CORD_LAND_X (0.002f) /* CORD_LAND.x: the cord lands sooner */
+#define MF_ACCESSORY_CORD_LAND_V (0.02f) /* CORD_LAND.v */
 
 /* ── The default expressions (catalogue/expressions.ts) ── */
 

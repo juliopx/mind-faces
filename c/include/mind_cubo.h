@@ -108,7 +108,9 @@ bool mind_cubo_glyph_set(mind_cubo_glyph_t *glyph, const char *utf8);
 
 /** The face accessories a frame draws (docs/design.md, "The face layer"), in front of the features:
  *  the eyewear and the moustache, their colours and how the face moves them. mind_cubo_anim_tick fills
- *  it from what the anim wears (mind_cubo_anim_set_accessory); all 0 is nothing worn. */
+ *  it every frame from what the anim wears (mind_cubo_anim_set_accessory); all 0 is nothing worn. A
+ *  dress built by hand (a scene of your own) must set the scale fields too: glasses[1] and moustache[2]
+ *  are 1 at rest, and 0 draws the accessory with no size. */
 typedef struct {
     uint8_t eyes, face;      /* the eyes and face slots' accessory: its MF_AVATAR_ACCESSORIES index + 1
                               * (gafas, gafasdesol, monoculo; manillar, morsa, bigotito), 0 none */

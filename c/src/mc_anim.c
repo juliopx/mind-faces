@@ -988,6 +988,9 @@ void mc_anim_body(mind_cubo_anim_t *a, float dt, mc_body_t *b)
 
 /* The face accessories (FaceAccessoryMotion): what the face wears, its colours, and its springs one
  * frame on towards the glyph on show; the face's turn kicks the monocle's cord. */
+typedef char mc_acc_springs_fit[sizeof ((mind_cubo_anim_t *)0)->acc_spring / sizeof ((mind_cubo_anim_t *)0)->acc_spring[0]
+                                == MC_ACCESSORY_SPRINGS ? 1 : -1];
+
 static void dress(mind_cubo_anim_t *a, mind_cubo_scene_t *s, float dt, float mouth)
 {
     mind_cubo_dress_t *d = &s->dress;
@@ -1008,7 +1011,7 @@ static void dress(mind_cubo_anim_t *a, mind_cubo_scene_t *s, float dt, float mou
     }
     float traits[MC_FACE_TRAITS];
     mc_face_traits(a->glyph_now, traits);
-    mc_accessory_springs_step(a->acc_spring, &a->acc_last_y, &a->acc_seen, traits, dt, a->face[1], mouth, d);
+    mc_accessory_springs_step(a->acc_spring, &a->acc_last_y, &a->acc_seen, traits, dt, a->face[1], mouth, a->quiet != 0, d);
 }
 
 void mind_cubo_anim_tick(mind_cubo_anim_t *a, float dt)

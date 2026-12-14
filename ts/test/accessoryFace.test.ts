@@ -120,6 +120,18 @@ describe('the springs', () => {
     expect(motion.step(faceTraits('•_•'), 16, 0, 1).glasses).toEqual(NEUTRAL_GLASSES);
   });
 
+  it('land exactly in quiet mode (the C engine\'s), and only creep without it', () => {
+    const traits = faceTraits('ᵔᗜᵔ');
+    const quiet = new FaceAccessoryMotion(), web = new FaceAccessoryMotion();
+    let q = quiet.step(traits, 16, 0, 1, true), w = web.step(traits, 16, 0, 1);
+    for (let i = 0; i < 400; i++) { q = quiet.step(traits, 16, 0, 1, true); w = web.step(traits, 16, 0, 1); }
+    expect(q.glasses.dy).toBe(traits.glasses.dy);
+    expect(q.moustache.angle).toBe(traits.moustache.curl);
+    expect(q.sway).toBe(0);
+    expect(w.glasses.dy).not.toBe(traits.glasses.dy);
+    expect(w.glasses.dy).toBeCloseTo(traits.glasses.dy, 6);
+  });
+
   it('draw no random numbers', () => {
     const random = vi.spyOn(Math, 'random');
     const motion = new FaceAccessoryMotion();

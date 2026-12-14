@@ -30,6 +30,11 @@ bool mc_dress_hides_eyes(const mind_cubo_dress_t *d)
     return face_kind(d->eyes) == ACC_SUN;
 }
 
+bool mc_dress_has_moustache(const mind_cubo_dress_t *d)
+{
+    return face_kind(d->face) >= ACC_MANILLAR;
+}
+
 /* ── faceTraits ───────────────────────────────────────────────────────────────────────────── */
 
 static bool in_list(const char *list, uint32_t cp)
@@ -95,6 +100,13 @@ static float spring_step(float s[2], float target, float dt, float k, float c)
     return s[0];
 }
 
+/* Quiet mode: a spring close enough, and slow enough, lands on its target (ACCESSORY_LAND, CORD_LAND). */
+static float land(float s[2], float target, float near_x, float near_v)
+{
+    if (fabsf(target - s[0]) < near_x && fabsf(s[1]) < near_v) { s[0] = target; s[1] = 0; }
+    return s[0];
+}
+
 void mc_accessory_springs_reset(float spring[MC_ACCESSORY_SPRINGS][2], uint8_t *seen)
 {
     static const float NEUTRAL[MC_FACE_TRAITS] = {0, 1, 0, 0, 0, 0, 0, 0, 0, 1};
@@ -106,17 +118,21 @@ void mc_accessory_springs_reset(float spring[MC_ACCESSORY_SPRINGS][2], uint8_t *
 }
 
 void mc_accessory_springs_step(float spring[MC_ACCESSORY_SPRINGS][2], float *last_y, uint8_t *seen,
-                               const float traits[MC_FACE_TRAITS], float dt, float face_y, float mouth,
+                               const float traits[MC_FACE_TRAITS], float dt, float face_y, float mouth, bool quiet,
                                mind_cubo_dress_t *out)
 {
     float x[MC_FACE_TRAITS];
-    for (int i = 0; i < MC_FACE_TRAITS; i++) x[i] = spring_step(spring[i], traits[i], dt, MF_ACCESSORY_SPRING_K, MF_ACCESSORY_SPRING_C);
+    for (int i = 0; i < MC_FACE_TRAITS; i++) {
+        x[i] = spring_step(spring[i], traits[i], dt, MF_ACCESSORY_SPRING_K, MF_ACCESSORY_SPRING_C);
+        if (quiet) x[i] = land(spring[i], traits[i], MF_ACCESSORY_LAND_X, MF_ACCESSORY_LAND_V);
+    }
     const float turn = !*seen || !(dt > 0) ? 0.0f : (face_y - *last_y) / MC_HEAD_GAIN / dt;
     *last_y = face_y;
     *seen = 1;
     float *cord = spring[MC_FACE_TRAITS];
     cord[1] -= turn * MF_ACCESSORY_CORD_KICK;
     spring_step(cord, 0, dt, MF_ACCESSORY_CORD_SPRING_K, MF_ACCESSORY_CORD_SPRING_C);
+    if (quiet) land(cord, 0, MF_ACCESSORY_CORD_LAND_X, MF_ACCESSORY_CORD_LAND_V); /* CORD_LAND: it rings longest */
     cord[0] = cord[0] > MF_ACCESSORY_CORD_SWING ? MF_ACCESSORY_CORD_SWING
             : cord[0] < -MF_ACCESSORY_CORD_SWING ? -MF_ACCESSORY_CORD_SWING : cord[0];
     for (int i = 0; i < 7; i++) out->glasses[i] = x[i];
@@ -283,6 +299,8 @@ int mc_accface_parts(const mind_cubo_dress_t *d, const float look_l[2], const fl
     scale(g[1], g[1], t);
     mul(v, t, G);
     const float L[2] = {-MC_EYE_X + look_l[0] * MF_ACCESSORY_GLASSES_LOOK, MC_EYE_Y + look_l[1] * MF_ACCESSORY_GLASSES_LOOK};
+    /* both lenses at the left eye's height: the eyes look up and down together (the scene's look_l[1]
+     * and look_r[1] are the same ey), as lensCentres */
     const float R[2] = {MC_EYE_X + look_r[0] * MF_ACCESSORY_GLASSES_LOOK, MC_EYE_Y + look_l[1] * MF_ACCESSORY_GLASSES_LOOK};
 #define LENS(p, at, tilt) do { translate((at)[0], (at)[1], t); rotate(tilt, u); mul(t, u, v); mul(G, v, (p)->m); (p)->nshapes = 0; } while (0)
     if (eyes == ACC_MONOCLE) {

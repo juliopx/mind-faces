@@ -64,6 +64,9 @@ glasses, sunglasses and a monocle; the handlebar, walrus and pencil moustaches (
   a smile curls a moustache up, a frown down, an open mouth lifts and narrows it. Springs (k 240, c 17, two
   half steps, the frame clamped to 50 ms) ease the pose there, and talking pulls the moustache down with the
   mouth. The monocle's cord is a third spring kicked by the face's turn, drawn as seven evenly spaced dots.
+  Another eyewear or moustache starts the springs at rest; a new colour, the tint or a body accessory keeps
+  them. In the C engine's quiet mode each spring lands on its target once it is close and slow (the cord
+  sooner, once its swing is invisible), so a dressed face's frames repeat as a bare one's do.
 - **They change the face.** Sunglasses hide the eyes but their brows (the shapes tagged `brow`); a bar eye
   loses its bar. A moustache lowers the mouth under it (to 7 face units from −4).
 - **Colour.** Each is painted in its main colour (`accessoryColours`, the slot's `--cube-acc` on the web); a

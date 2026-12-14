@@ -94,6 +94,9 @@ export class FacePlane {
   private readonly mouth: SVGGElement;
   private readonly mouthPlace: SVGGElement;
   private readonly plain: SVGGElement;
+  /** The pose the accessories were last painted at, and the eyes' look then. */
+  private accessoryPose: FaceAccessoryPose | null = null;
+  private accessoryLook: EyeLook = NO_LOOK;
   /** The face accessories: the moustache's slot under the glasses'. */
   private readonly accessories: { face: AccessorySlotNodes; eyes: AccessorySlotNodes };
   private tint = false;
@@ -156,6 +159,9 @@ export class FacePlane {
       slot.id = null;
       this.dress(slot, pick);
     }
+    // The parts are built anew at rest: back to the pose they were painted at (a still face paints
+    // none until it moves again).
+    if (this.accessoryPose) this.paintAccessories(this.accessoryPose, this.accessoryLook);
   }
 
   /** Draw a glyph's eyes and mouth (nothing when it is already the one drawn). */
@@ -239,6 +245,8 @@ export class FacePlane {
 
   /** The accessories at a pose, the glasses on eyes that look this way. */
   paintAccessories(pose: FaceAccessoryPose, look: EyeLook = NO_LOOK): void {
+    this.accessoryPose = pose;
+    this.accessoryLook = look;
     for (const slot of [this.accessories.face, this.accessories.eyes]) {
       if (!slot.id) continue;
       faceAccessoryParts(slot.id, pose, look).forEach((part, i) => {

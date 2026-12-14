@@ -5,11 +5,12 @@ import { SLEEP_BREATH_RATE, type FaceSize } from '../core/motionConstants.js';
 import type { AvatarPalette } from '../core/palette.js';
 import {
   ANGULAR_MOTION_GAIN, ANGULAR_MOTION_MAX, FACE_AT_REST, HEAD_GAIN, HeadFollow, BOX_UNITS_PER_MF_EM, CUBE_STATES,
-  CubeRoll, CubeSpin, DomWriter, FaceAccessoryMotion, NO_FACE_TURN, cubeDesignPx, eyeLook, faceTraits,
-  facePlaneTransform, formatNumber as num, type FaceTraits,
+  CubeRoll, CubeSpin, DomWriter, NO_FACE_TURN, cubeDesignPx, eyeLook,
+  facePlaneTransform, formatNumber as num,
   headMatrix, mul, rgbCss, type CubeState, type FacePlacement, type Mat3, type RigDrawRequest, type RigFrame,
   type RigRenderer, type RollFrame, type StateColours, type Turn,
 } from '../cube/index.js';
+import { FaceAccessoryMotion, faceTraits, type FaceTraits } from '../cube/accessoryFace.js';
 import { buildAvatarRest, paintAvatarRest, type AvatarRestNodes } from './avatarRest.js';
 import { avatarGpu, type AvatarBackend, type AvatarGpu, type AvatarSurface } from './avatarGpu.js';
 import {
@@ -236,8 +237,13 @@ export class AvatarView implements RigRenderer {
   /** What the avatar wears, from the next frame (a still face repaints at once). The same value again
    *  changes nothing. */
   setAccessories(accessories: AvatarAccessories | null | undefined): void {
+    const before = this.accessories;
     if (!this.takeAccessories(accessories) || this.disposed) return;
-    this.accessoryMotion.reset();
+    // Another eyewear or moustache starts at rest; a colour, the tint or a body accessory keeps the
+    // springs where they are (as mind_cubo_anim_set_accessory).
+    if (before.eyes?.id !== this.accessories.eyes?.id || before.face?.id !== this.accessories.face?.id) {
+      this.accessoryMotion.reset();
+    }
     if (!this.isLive) this.paintRest();
     else this.nodes.plane.setAccessories(this.accessories);
   }

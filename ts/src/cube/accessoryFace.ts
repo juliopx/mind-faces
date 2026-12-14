@@ -1,7 +1,7 @@
 import { faceParts } from '../catalogue/index.js';
 import type { AvatarAccessoryId } from '../core/avatarAccessories.js';
 import { HEAD_GAIN } from './cubeRig.js';
-import type { Shape } from './cubeDrawings.js';
+import { FACE_LAYOUT, type Shape } from './cubeDrawings.js';
 
 /*
  * The face accessories (docs/design.md, "The face layer"): the glasses, the sunglasses and the monocle
@@ -217,6 +217,18 @@ export function springStep(s: Spring, target: number, dt: number, k: number = FA
   return s.x;
 }
 
+/** Quiet mode (the C engine's mind_cubo_anim_set_quiet): a spring this close to its target, and this
+ *  slow (units/s), lands on it, so the frames repeat. */
+export const ACCESSORY_LAND = { x: 1e-4, v: 1e-3 } as const;
+/** The cord lands sooner: it rings for seconds after each turn of the head, and at this swing its end
+ *  moves by under 0.02 face units (MONOCLE_CORD.endSwing of it). */
+export const CORD_LAND = { x: 2e-3, v: 2e-2 } as const;
+
+function land(s: Spring, target: number, near: { x: number; v: number } = ACCESSORY_LAND): number {
+  if (Math.abs(target - s.x) < near.x && Math.abs(s.v) < near.v) { s.x = target; s.v = 0; }
+  return s.x;
+}
+
 /** One frame of the face accessories: the glasses' pose, the moustache's and the cord's swing. */
 export interface FaceAccessoryPose {
   glasses: GlassesPose;
@@ -257,17 +269,23 @@ export class FaceAccessoryMotion {
   }
 
   /** One frame: `faceRotY` is the face plane's turn (deg, as drawn: the lagging copy of the head),
-   *  `mouth` MF's scaleY (1 at rest). */
-  step(traits: FaceTraits, dt: number, faceRotY: number, mouth: number): FaceAccessoryPose {
+   *  `mouth` MF's scaleY (1 at rest). `quiet`: each spring lands on its target once within
+   *  ACCESSORY_LAND (the web never asks for it; the C engine's quiet mode does). */
+  step(traits: FaceTraits, dt: number, faceRotY: number, mouth: number, quiet = false): FaceAccessoryPose {
+    const ease = (s: Spring, target: number): number => {
+      springStep(s, target, dt);
+      return quiet ? land(s, target) : s.x;
+    };
     const glasses = {} as GlassesPose;
-    for (const key of GLASSES_KEYS) glasses[key] = springStep(this.glasses[key], traits.glasses[key], dt);
-    const curl = springStep(this.curl, traits.moustache.curl, dt);
-    const lift = springStep(this.lift, traits.moustache.lift, dt);
-    const wide = springStep(this.wide, traits.moustache.wide, dt);
+    for (const key of GLASSES_KEYS) glasses[key] = ease(this.glasses[key], traits.glasses[key]);
+    const curl = ease(this.curl, traits.moustache.curl);
+    const lift = ease(this.lift, traits.moustache.lift);
+    const wide = ease(this.wide, traits.moustache.wide);
     const turn = this.lastRotY === null || !(dt > 0) ? 0 : (faceRotY - this.lastRotY) / HEAD_GAIN / dt;
     this.lastRotY = faceRotY;
     this.cord.v -= turn * CORD_KICK;
     springStep(this.cord, 0, dt, CORD_SPRING.k, CORD_SPRING.c);
+    if (quiet) land(this.cord, 0, CORD_LAND);
     this.cord.x = Math.max(-CORD_SWING_MAX, Math.min(CORD_SWING_MAX, this.cord.x));
     return poseOf(glasses, curl, lift, wide, mouth, this.cord.x);
   }
@@ -401,6 +419,13 @@ const SUN_LENS: AccessoryShape[] = [
   strokeShape(SUN_SHINE_PATH, ACCESSORY_STROKES.shine, 'shine'),
 ];
 
+/** Where the lenses sit (face units): on the eyes, moved by GLASSES_LOOK of their look; both at the eyes'
+ *  shared height, as the eyes look up and down together. */
+export function lensCentres(look: EyeLook): { L: [number, number]; R: [number, number] } {
+  const y = FACE_LAYOUT.eyeY + look.ey * GLASSES_LOOK;
+  return { L: [-FACE_LAYOUT.eyeX + look.lx * GLASSES_LOOK, y], R: [FACE_LAYOUT.eyeX + look.rx * GLASSES_LOOK, y] };
+}
+
 /**
  * An accessory's parts in drawing order, in face units (before the face's own layout): a moustache's
  * two halves; a pair's left lens, right lens and frame; the monocle's lens and its cord. The moustache
@@ -416,8 +441,7 @@ export function faceAccessoryParts(id: FaceAccessoryId, pose: FaceAccessoryPose,
   }
   const g = pose.glasses;
   const G = affineMul(affineMul(translate(g.dx, g.dy), rotate(g.rot)), scale(g.s, g.s));
-  const L: [number, number] = [-24 + look.lx * GLASSES_LOOK, -12 + look.ey * GLASSES_LOOK];
-  const R: [number, number] = [24 + look.rx * GLASSES_LOOK, -12 + look.ey * GLASSES_LOOK];
+  const { L, R } = lensCentres(look);
   const lens = (at: readonly [number, number], tilt: number, shapes: readonly AccessoryShape[]): AccessoryPart =>
     ({ matrix: affineMul(G, affineMul(translate(at[0], at[1]), rotate(tilt))), shapes });
   if (id === 'monoculo') {

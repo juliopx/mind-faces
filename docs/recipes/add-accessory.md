@@ -34,9 +34,10 @@ Everything lives in `ts/src/cube/accessoryFace.ts` and its C port `c/src/mc_accf
 - **What it does to the face.** Sunglasses hide the eyes but the shapes tagged `brow`
   (`cubeDrawings.ts asBrow`, `mc_glyph.c as_brow`); a moustache lowers the mouth to
   `MOUTH_Y_MOUSTACHE`. A new effect of this kind goes into `facePlane.ts` and `mc_render.c` together.
-- **The pools.** A face accessory adds shapes, edges and tiles to the renderer's pools. Run
-  `make -C c/desktop sizing` (it draws every expression in every eyewear and moustache pair) and check
-  the watch's 500-px box with `mc_pool_usage`; `MC_MAX_PREP` counts the most shapes at once.
+- **The pools.** A face accessory adds shapes, edges and tiles to the renderer's pools. Two checks draw
+  every expression in every eyewear and moustache pair: the host test at the watch's 500-px box
+  (`test_accessory_pools`: nothing runs out, a fifth of the edges and tiles to spare) and
+  `make -C c/desktop sizing` at 2048 px. `MC_MAX_PREP` counts the most shapes at once.
 - **The parity rows.** `ts/c/parity.ts` writes each accessory's part matrices at a fixed pose (`part`
   rows) and `c/host/tests.c` replays them: a new accessory is covered once it is in `FACE_ACCESSORIES`.
 - **The golden sheets.** `c/host/main.c` (`ACC_FACE_IDS`) draws `acc-<id>.png`: every shape at rest,

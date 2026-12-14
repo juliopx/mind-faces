@@ -36,6 +36,7 @@
 #include <string.h>
 
 #define MC_MAX_PREP 28 /* the features' 18 and the most accessory shapes at once (a moustache and glasses: 9) */
+typedef char mc_max_prep_fits[MC_MAX_PREP >= 3 * MIND_CUBO_MAX_SHAPES + 9 ? 1 : -1];
 #ifndef MC_EDGE_POOL
 #define MC_EDGE_POOL 512          /* the worst default glyph needs 228 at a 500-px box (321 at 2048), 379
                                    * in glasses and a moustache (617 at 2048: desktop/ raises it) */
@@ -44,10 +45,10 @@
 /* The tile pools are sized for the watch's boxes; a build for larger boxes raises them (desktop/,
  * with what its largest box needs). Full, a shape is not binned: the same pixels, slower. */
 #ifndef MC_TILE_POOL
-#define MC_TILE_POOL 1024         /* 418; 921 in sunglasses and a moustache */
+#define MC_TILE_POOL 1280         /* 418; 905 in eyewear and a moustache (host/tests.c: a fifth to spare) */
 #endif
 #ifndef MC_TILE_INDEX_POOL
-#define MC_TILE_INDEX_POOL 4608   /* 3221; 3830 in glasses and a moustache (16-bit indices: at most 65535) */
+#define MC_TILE_INDEX_POOL 4608   /* 3221; 3799 in eyewear and a moustache (16-bit indices: at most 65535) */
 #endif
 typedef char mc_tile_index_fits[MC_TILE_INDEX_POOL <= 65535 ? 1 : -1];
 
@@ -402,6 +403,9 @@ static struct {
 static int dirty_next;
 
 MC_COLD static mc_flat_t flat_tmp;
+/* Which pool the frame being prepared ran out of (MC_POOL_* bits): a shape dropped (edges, preps) or
+ * drawn unbinned (tiles, index). Cleared by each preparation. */
+static uint8_t pool_full;
 MC_COLD static mind_cubo_part_t mouth_now;
 
 /* Part units -> screen px (forward), for the boxes and the tiles. */
@@ -1116,7 +1120,7 @@ static bool add_edges(const mc_flat_t *f, prep_t *p)
         if (n < 1) continue;
         int ne = n > 1 ? n : 1; /* a lone point: a zero-length edge (a dot cap) */
         for (int i = 0; i < ne; i++) {
-            if (F.nedges >= MC_EDGE_POOL) return false;
+            if (F.nedges >= MC_EDGE_POOL) { pool_full |= MC_POOL_EDGES; return false; }
             int j = i + 1 < n ? i + 1 : 0;
             bool closing = j == 0;
             if (closing && n > 1 && !f->sub_closed[s] && !p->fill) continue;
@@ -1142,7 +1146,8 @@ static void bin_tiles(prep_t *p, const part_map_t *mp, const float r1[3], const 
     p->ntx = (p->x1 - p->x0 + MC_TILE - 1) / MC_TILE;
     p->nty = (p->y1 - p->y0 + MC_TILE - 1) / MC_TILE;
     int nt = p->ntx * p->nty;
-    if (nt <= 0 || F.ntiles + nt > MC_TILE_POOL) return;
+    if (nt <= 0) return;
+    if (F.ntiles + nt > MC_TILE_POOL) { pool_full |= MC_POOL_TILES; return; }
     int t0 = F.ntiles;
     /* two passes: count, then fill (counts in tile_start, shifted) */
     MC_COLD static uint16_t count[MC_TILE_POOL];
@@ -1165,7 +1170,7 @@ static void bin_tiles(prep_t *p, const part_map_t *mp, const float r1[3], const 
     }
     int total = 0;
     for (int t = 0; t < nt; t++) total += count[t0 + t];
-    if (F.nindex + total > MC_TILE_INDEX_POOL) return;
+    if (F.nindex + total > MC_TILE_INDEX_POOL) { pool_full |= MC_POOL_INDEX; return; }
     int at = F.nindex;
     for (int t = 0; t < nt; t++) { F.tile_start[t0 + t] = (uint16_t)at; at += count[t0 + t]; count[t0 + t] = 0; }
     F.tile_start[t0 + nt] = (uint16_t)at;
@@ -1185,7 +1190,7 @@ static void bin_tiles(prep_t *p, const part_map_t *mp, const float r1[3], const 
 static void prep_shape(const mind_cubo_shape_t *sh, const mind_cubo_seg_t *segs, int pi, uint8_t layer,
                        const part_map_t *mp, const float r1[3], const float r2[3], float k, float scale_px, float tol)
 {
-    if (F.nprep >= MC_MAX_PREP) return;
+    if (F.nprep >= MC_MAX_PREP) { pool_full |= MC_POOL_PREPS; return; }
     prep_t *p = &F.preps[F.nprep];
     memset(p, 0, sizeof *p);
     p->part = pi;
@@ -1545,6 +1550,7 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
 
     /* The face: the plane's transform and the parts. */
     F.nprep = 0; F.nedges = 0; F.ntiles = 0; F.nindex = 0;
+    pool_full = 0;
     float fop = clamp01(sc->face_opacity);
     F.eye_alpha = MC_FEATURE_ALPHA * fop;
     const bool dressed = sc->dress.eyes || sc->dress.face;
@@ -1586,7 +1592,7 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
         const mind_cubo_part_t *parts[3] = {&glyph->left, &mouth_now, &glyph->right};
         const bool hide_eyes = mc_dress_hides_eyes(&sc->dress);
         /* a moustache lowers the mouth under it */
-        const float mouth_y = sc->dress.face ? MF_ACCESSORY_MOUTH_Y_MOUSTACHE : MC_MOUTH_Y;
+        const float mouth_y = mc_dress_has_moustache(&sc->dress) ? MF_ACCESSORY_MOUTH_Y_MOUSTACHE : MC_MOUTH_Y;
         for (int pi = 0; pi < 3 && glyph->parts; pi++) {
             const mind_cubo_part_t *part = parts[pi];
             part_map_t *mp = &F.maps[pi];
@@ -2054,13 +2060,18 @@ MC_HOT static void render_rows(const mind_cubo_target_t *tg, int y0, int y1, int
     }
 }
 
-#ifdef MC_STATS
-/* Pool high-water marks (host sizing). */
+/* The last prepared frame's pools: what it used, and which ran out (host sizing and tests). */
 void mc_pool_usage(int *edges, int *tiles, int *index, int *preps)
 {
     *edges = F.nedges; *tiles = F.ntiles; *index = F.nindex; *preps = F.nprep;
 }
-#endif
+
+int mc_pool_full(void) { return pool_full; }
+
+void mc_pool_sizes(int *edges, int *tiles, int *index, int *preps)
+{
+    *edges = MC_EDGE_POOL; *tiles = MC_TILE_POOL; *index = MC_TILE_INDEX_POOL; *preps = MC_MAX_PREP;
+}
 
 bool mind_cubo_render_breath(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
                              const mind_cubo_target_t *tg, int box_px, int cx, int cy, bool whole_px, int *dy)

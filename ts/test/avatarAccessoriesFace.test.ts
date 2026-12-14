@@ -5,7 +5,8 @@ import { FRAME_MS } from '../src/core/motionConstants.js';
 import { accessoryColours } from '../src/core/avatarAccessories.js';
 import { hexToRgb } from '../src/core/colour.js';
 import { DEFAULT_PALETTE } from '../src/core/palette.js';
-import { FACE_LAYOUT, MOUTH_Y_MOUSTACHE, rgbCss } from '../src/cube/index.js';
+import { MOUTH_Y_MOUSTACHE } from '../src/cube/accessoryFace.js';
+import { FACE_LAYOUT, rgbCss } from '../src/cube/index.js';
 import { settle, setup } from './fixtures/avatarEnv.js';
 
 /*
@@ -76,5 +77,29 @@ describe('the face accessories on the web', () => {
     const nodes = root.querySelector('.cube-acc-eyes')!.firstElementChild;
     view.setAccessories({ eyes: { id: 'gafas' } });
     expect(root.querySelector('.cube-acc-eyes')!.firstElementChild).toBe(nodes);
+  });
+
+  it('keep the springs when only the colour, the tint or a body accessory changes', async () => {
+    const { root, view } = setup({ glyph: 'ᵔᗜᵔ', accessories: { eyes: { id: 'gafas' } } });
+    await settle();
+    const lens = () => root.querySelector('.cube-acc-eyes > g')!.getAttribute('transform');
+    for (let i = 0; i < 300; i++) view.draw(frame());
+    const settled = lens();
+    expect(settled).not.toBe('matrix(1,0,0,1,-24,-12)');
+    view.setAccessories({ eyes: { id: 'gafas', colour: '#123456' } });
+    view.draw(frame());
+    expect(lens()).toBe(settled);
+    view.setAccessories({ eyes: { id: 'gafas', colour: '#123456' }, tint: true, head: { id: 'copa' } });
+    view.draw(frame());
+    expect(lens()).toBe(settled);
+  });
+
+  it('keep their pose through a size change on a still face', () => {
+    const { root, view } = setup({ glyph: 'ᵔᗜᵔ', accessories: { eyes: { id: 'gafas' } } });
+    const lens = () => root.querySelector('.cube-acc-eyes > g')!.getAttribute('transform');
+    const before = lens();
+    expect(before).toMatch(/^matrix\(/);
+    view.setSize('md');
+    expect(lens()).toBe(before);
   });
 });

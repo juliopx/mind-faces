@@ -12,7 +12,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-void mc_pool_usage(int *edges, int *tiles, int *index, int *preps);
 
 #define GLYPH_OF(name, glyph, family) glyph,
 
@@ -35,7 +34,7 @@ int main(void)
     if (!buf) return 1;
     mind_cubo_target_t t = {buf, box, box, box, MIND_CUBO_RGBA8888_PREMUL};
     static mind_cubo_glyph_t g;
-    int most[4] = {0, 0, 0, 0};
+    int most[4] = {0, 0, 0, 0}, full = 0;
     for (size_t i = 0; i < sizeof ALL / sizeof ALL[0]; i++) {
         if (!mind_cubo_glyph_set(&g, ALL[i])) continue;
         for (int v = 0; v < 12; v++) {
@@ -50,13 +49,14 @@ int main(void)
             mind_cubo_render(&s, &g, &t, box, box / 2, box / 2);
             int now[4];
             mc_pool_usage(&now[0], &now[1], &now[2], &now[3]);
+            full |= mc_pool_full();
             for (int k = 0; k < 4; k++) if (now[k] > most[k]) most[k] = now[k];
         }
     }
     free(buf);
     printf("box %d: edges %d of %d, tiles %d of %d, tile index %d of %d, shapes %d (of 28)\n", box, most[0], MC_EDGE_POOL, most[1],
            MC_TILE_POOL, most[2], MC_TILE_INDEX_POOL, most[3]);
-    const int ok = most[0] * 4 <= MC_EDGE_POOL * 3 && most[1] * 4 <= MC_TILE_POOL * 3 && most[2] * 4 <= MC_TILE_INDEX_POOL * 3;
+    const int ok = !full && most[0] * 4 <= MC_EDGE_POOL * 3 && most[1] * 4 <= MC_TILE_POOL * 3 && most[2] * 4 <= MC_TILE_INDEX_POOL * 3;
     printf(ok ? "pools: a quarter or more to spare\n" : "FAIL: a pool is full at the largest face\n");
     return ok ? 0 : 1;
 }
