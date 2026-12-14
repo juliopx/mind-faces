@@ -6,6 +6,7 @@ import {
   rotAxis, snapToRest, sphereDirection, spinMatrix, spinMotion, spinPhase, spinStretch, spinTurnStretch,
   wobbleMatrix, type FaceTurn, type Mat3, type TurnVariation, type Vec3,
 } from './cubeGeometry.js';
+import { RIDE_AT_REST, accessoryRide, type AccessoryRide } from './accessoryMount.js';
 import { FACE_AT_REST, faceSpinPose, type FaceSpinPose } from './cubeRig.js';
 import { mixRgb, pastelOf, type CubeState, type Rgb } from './cubePalette.js';
 
@@ -63,6 +64,9 @@ export type StateColours = Readonly<Record<CubeState, Rgb>>;
 export interface TurnPose {
   orientation: Mat3;
   stretch: number;
+  /** What the body accessories ride (cube/accessoryMount.ts): the wobble and a spin's turn, and a roll's
+   *  place on the body's tracks. */
+  ride: AccessoryRide;
 }
 
 export interface Turn {
@@ -93,6 +97,8 @@ export interface RollFrame {
   orientation: Mat3;
   /** The body's height scale from the turn's jiggle (1 at rest); the width is 1/√ of it. */
   stretch: number;
+  /** What the body accessories ride (RIDE_AT_REST at rest). */
+  ride: AccessoryRide;
   /** The painted face's share of the wobble (angle 0 at rest). */
   faceTurn: FaceTurn;
   /** How fast the roll moves it now, 0-1 (0 at rest). */
@@ -269,6 +275,7 @@ export class CubeRoll {
     return {
       orientation: mul(wobble, turned),
       stretch: jiggleStretch(turn.variation, p) * (turn.kind === 'spin' ? spinTurnStretch(p) : turn.kind === 'hop' ? hopStretch(p) : 1),
+      ride: accessoryRide(turn, this.base, this.rest, p),
     };
   }
 
@@ -294,6 +301,7 @@ export class CubeRoll {
 
     let orientation = this.base;
     let stretch = 1;
+    let ride = RIDE_AT_REST;
     let faceTurn = NO_FACE_TURN;
     let motion = 0;
     let colour = this.colourNow;
@@ -303,7 +311,7 @@ export class CubeRoll {
     if (turn) {
       const p = this.progressOf(turn);
       progress = p;
-      ({ orientation, stretch } = this.poseAt(turn, p));
+      ({ orientation, stretch, ride } = this.poseAt(turn, p));
       faceTurn = faceTurnOf(turn.variation, p);
       motion = turn.kind === 'hop' ? hopMotion(p) : rollMotion(p, turn.angle, turn.ms);
       colour = mixRgb(turn.from, turn.to, rollEase(p));
@@ -313,6 +321,7 @@ export class CubeRoll {
         this.land(turn);
         orientation = this.base;
         stretch = 1;
+        ride = RIDE_AT_REST;
         faceTurn = NO_FACE_TURN;
         colour = this.colourNow;
         faceOpacity = 1;
@@ -321,7 +330,7 @@ export class CubeRoll {
     }
     const woke = this.wokeNow;
     this.wokeNow = false;
-    return { orientation, stretch, faceTurn, motion, colour, glyph: this.glyphNow, faceOpacity, progress, woke };
+    return { orientation, stretch, ride, faceTurn, motion, colour, glyph: this.glyphNow, faceOpacity, progress, woke };
   }
 }
 

@@ -164,3 +164,131 @@ bool mind_cubo_anim_accessory_colours(const mind_cubo_anim_t *a, int slot, const
     darken(main, MF_ACCESSORY_DARKEN_OWN, out[1]);
     return true;
 }
+
+/* ── The body accessories' mounts (cube/accessoryMount.ts) ──────────────────────────────────── */
+
+void mc_acc_track_phase(const float rest[3][3], const float base[3][3], const float axis[3], float angle, float ease, float q,
+                        int *j, float *at, float tip[3][3])
+{
+    /* the axis in the rest frame: base = rest · Q, so it is restᵀ · base · axis = ±e_j */
+    float rt[3][3], rb[3][3], in_rest[3], world[3];
+    for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) rt[r][c] = rest[c][r];
+    mind_cubo_mat_mul(rt, base, rb);
+    mc_mat_apply(rb, axis, in_rest);
+    int k = 0;
+    for (int i = 1; i < 3; i++) if (fabsf(in_rest[i]) > fabsf(in_rest[k])) k = i;
+    const float sign = in_rest[k] < 0 ? -1.0f : 1.0f;
+    const float tip_angle = (float)MF_ACCESSORY_ROLL_TIP * angle * sinf(MC_PI * q);
+    const float psi = sign * (angle * ease - tip_angle), quarter = MC_PI / 2;
+    float wrapped = fmodf(psi, quarter);
+    if (wrapped < 0) wrapped += quarter;
+    if (wrapped >= quarter) wrapped -= quarter;
+    float a = wrapped / quarter * (float)MC_ACC_TRACK_STEPS;
+    if (a > (float)MC_ACC_TRACK_STEPS - 1e-4f) a = (float)MC_ACC_TRACK_STEPS - 1e-4f;
+    *j = k;
+    *at = a;
+    mc_mat_apply(base, axis, world);
+    mind_cubo_rot_axis(world, tip_angle, tip);
+}
+
+void mc_acc_mount_of(const mc_acc_mount_t *m, mc_mount_t *out)
+{
+    float n = 0;
+    for (int i = 0; i < 4; i++) { out->q[i] = (float)m->q[i] / (float)MC_ACC_QUAT_ONE; n += out->q[i] * out->q[i]; }
+    n = n > 0 ? 1 / sqrtf(n) : 1;
+    for (int i = 0; i < 4; i++) out->q[i] *= n;
+    for (int i = 0; i < 3; i++) out->p[i] = (float)m->p[i] / (float)MC_ACC_POS_ONE;
+    for (int i = 0; i < 2; i++) out->s[i] = (float)m->s[i] / (float)MC_ACC_SCALE_ONE;
+}
+
+void mc_acc_mount_blend(const mc_mount_t *a, const mc_mount_t *b, float t, mc_mount_t *out)
+{
+    const float dot = a->q[0] * b->q[0] + a->q[1] * b->q[1] + a->q[2] * b->q[2] + a->q[3] * b->q[3];
+    const float sign = dot < 0 ? -1.0f : 1.0f;
+    float q[4], n = 0;
+    for (int i = 0; i < 4; i++) { q[i] = a->q[i] + (sign * b->q[i] - a->q[i]) * t; n += q[i] * q[i]; }
+    n = n > 0 ? 1 / sqrtf(n) : 1;
+    for (int i = 0; i < 4; i++) out->q[i] = q[i] * n;
+    for (int i = 0; i < 3; i++) out->p[i] = a->p[i] + (b->p[i] - a->p[i]) * t;
+    for (int i = 0; i < 2; i++) out->s[i] = a->s[i] + (b->s[i] - a->s[i]) * t;
+}
+
+int mc_acc_track_shape(int shape)
+{
+    /* TRACK_SHAPES: cubo, cojín (MF_AVATAR_SHAPES rows 0 and 2) */
+    return shape == 0 ? 0 : shape == 2 ? 1 : -1;
+}
+
+/* trackSamples: the samples [track][k] and [track][k + 1] a phase lies between, and how far. */
+static void track_samples(int track, float at, int *a, int *b, float *t)
+{
+    int k = (int)floorf(at);
+    if (k < 0) k = 0;
+    if (k > MC_ACC_TRACK_STEPS - 1) k = MC_ACC_TRACK_STEPS - 1;
+    float f = at - (float)k;
+    *t = f < 0 ? 0 : (f > 1 ? 1 : f);
+    *a = track * (MC_ACC_TRACK_STEPS + 1) + k;
+    *b = *a + 1;
+}
+
+bool mc_acc_mount_at(const mc_acc_body_t *acc, int shape, int track, float at, mc_mount_t *out)
+{
+    if (!acc || !acc->mounts || shape < 0 || shape >= MC_AVATAR_SHAPE_COUNT) return false;
+    const int ts = mc_acc_track_shape(shape);
+    if (track < 0 || track > 2 || ts < 0 || !acc->tracks) { mc_acc_mount_of(&acc->mounts[shape], out); return true; }
+    int a, b;
+    float t;
+    track_samples(track, at, &a, &b, &t);
+    const mc_acc_mount_t *samples = acc->tracks + (size_t)ts * MC_ACC_TRACK_SAMPLES;
+    mc_mount_t ma, mb;
+    mc_acc_mount_of(&samples[a], &ma);
+    mc_acc_mount_of(&samples[b], &mb);
+    mc_acc_mount_blend(&ma, &mb, t, out);
+    return true;
+}
+
+void mc_acc_sets_at(const mc_acc_body_t *acc, int shape, int track, float at, int *a, int *b, float *t)
+{
+    const int ts = mc_acc_track_shape(shape);
+    *a = *b = shape < 0 || shape >= MC_AVATAR_SHAPE_COUNT ? 0 : shape;
+    *t = 0;
+    if (track < 0 || track > 2 || ts < 0 || acc->nsets < MC_AVATAR_SHAPE_COUNT + MC_ACC_TRACK_SHAPE_COUNT * MC_ACC_TRACK_SAMPLES) return;
+    track_samples(track, at, a, b, t);
+    *a += MC_AVATAR_SHAPE_COUNT + ts * MC_ACC_TRACK_SAMPLES;
+    *b += MC_AVATAR_SHAPE_COUNT + ts * MC_ACC_TRACK_SAMPLES;
+}
+
+static void quat_matrix(const float q[4], float r[3][3])
+{
+    const float w = q[0], x = q[1], y = q[2], z = q[3];
+    r[0][0] = 1 - 2 * (y * y + z * z); r[0][1] = 2 * (x * y - w * z);     r[0][2] = 2 * (x * z + w * y);
+    r[1][0] = 2 * (x * y + w * z);     r[1][1] = 1 - 2 * (x * x + z * z); r[1][2] = 2 * (y * z - w * x);
+    r[2][0] = 2 * (x * z - w * y);     r[2][1] = 2 * (y * z + w * x);     r[2][2] = 1 - 2 * (x * x + y * y);
+}
+
+void mc_acc_matrices(const float frame[3][3], float height, const mc_mount_t *mount, float m[3][3], float n[3][3], float off[3])
+{
+    const float h = height > 0 && isfinite(height) ? height : 1, w = 1 / sqrtf(h);
+    const float S[3] = {w, h, w};
+    float placed[3][3];
+    float sx = 1, sy = 1;
+    if (mount) {
+        float r[3][3];
+        quat_matrix(mount->q, r);
+        mind_cubo_mat_mul(frame, r, placed);
+        sx = mount->s[0] > 0 ? mount->s[0] : 1;
+        sy = mount->s[1] > 0 ? mount->s[1] : 1;
+        float fp[3];
+        mc_mat_apply(frame, mount->p, fp);
+        for (int i = 0; i < 3; i++) off[i] = S[i] * fp[i];
+    } else {
+        memcpy(placed, frame, sizeof placed);
+        off[0] = off[1] = off[2] = 0;
+    }
+    const float D[3] = {sx, sy, sx};
+    for (int i = 0; i < 3; i++)
+        for (int c = 0; c < 3; c++) {
+            m[i][c] = S[i] * placed[i][c] * D[c];
+            n[i][c] = placed[i][c] / (S[i] * D[c]);
+        }
+}

@@ -1,7 +1,14 @@
 import { AVATAR_SHAPES, type AvatarShapeId } from '../src/core/avatarShapes.js';
 import { seededRandom } from '../src/core/random.js';
 import { avatarShape } from '../src/avatar/shapes.js';
-import { mul } from '../src/cube/cubeGeometry.js';
+import { drawTurnVariation, hopStretch, jiggleStretch, mul, spinTurnStretch, type Vec3 } from '../src/cube/cubeGeometry.js';
+import type { Mat3 } from '../src/cube/cubeMatrix.js';
+import { accessoryMatrices, accessoryRide, blendAccessoryMounts, trackSamples } from '../src/cube/accessoryMount.js';
+import { bytesFromBase64 } from '../src/avatar/meshCodec.js';
+import { mountOfInts, type AccessoryBakeData } from '../src/avatar/accessoryCodec.js';
+import { ACCESSORY as COPA } from '../src/avatar/accessories/copa.js';
+import { ACCESSORY as CORONA } from '../src/avatar/accessories/corona.js';
+import { ACCESSORY as LAZO } from '../src/avatar/accessories/lazo.js';
 import type { CubeState } from '../src/cube/cubePalette.js';
 import { CubeRoll, CubeSpin } from '../src/cube/cubeRoll.js';
 import { DEFAULT_EXPRESSIONS } from '../src/catalogue/expressions.js';
@@ -41,6 +48,18 @@ import {
  *   `pose <the eleven of acc> <lx> <rx> <ey>`, then `part <id> <index> <a> <b> <c> <d> <e> <f>`: each
  *     accessory's parts at that pose and look, and
  *   `cord <x0> <y0> … <bx> <by>`: the monocle cord's dots and bead at a swing.
+ *
+ * Then the body accessories' mounts (cube/accessoryMount.ts), after a line `mounts`, free of random
+ * numbers: scripted turns (the turn's nine draws written out, not drawn), each frame's ride and where an
+ * accessory is placed with it:
+ *   `path <shape> <index> <spin 0|1> <ms> <dt> <frames> <ax> <ay> <az> <angle> <u0> … <u8> <base 9>`: a turn
+ *     of the shape from `base` (axis, angle, length and its variation's draws), with the thinking spin on
+ *     from its first frame or not; progress at frame f is (f + 1) dt / ms;
+ *   `ride <frame> <f 9> <stretch> <track> <at>`: the frame the accessories ride (the spin · the ride: what
+ *     goes between the head and the mount), the body's height scale, the track (-1 none) and the phase;
+ *   `place <frame> <id> <a 9> <b 9> <t> <m 9> <n 9> <o 3>`: an accessory placed on that frame: its mount
+ *     blended from two baked mounts (their integers; the same at rest), its matrix, its normals' and its
+ *     offset (accessoryMatrices).
  */
 
 export const PARITY_SEED = 20261210;
@@ -127,6 +146,7 @@ export function renderMotionParity(): string {
     renderRun(lines, PARITY_SEED + 1 + i, PARITY_SHAPE_FRAMES, PARITY_SHAPE_EVENTS, id);
   });
   renderAccessories(lines);
+  renderMounts(lines);
   return `${lines.join('\n')}\n`;
 }
 
@@ -184,4 +204,83 @@ function renderAccessories(lines: string[]): void {
   }
   const { dots, bead } = cordPoints(lensCentres(PARITY_PART_LOOK).R, PARITY_PART_POSE.sway);
   lines.push(['cord', ...[...dots, bead].flat().map(f6)].join(' '));
+}
+
+// ── The body accessories' mounts ──────────────────────────────────────────────────────────────
+
+/** A scripted turn: a shape, the turn (no random numbers: its variation's draws are written out),
+ *  where it starts from and whether the thinking spin runs through it. */
+interface MountPath {
+  readonly shape: AvatarShapeId;
+  readonly axis: Vec3;
+  readonly angle: number;
+  readonly ms: number;
+  readonly u: readonly number[];
+  readonly spin: boolean;
+  /** The base as the rest pose times this (a symmetry of the body: a landed roll's). */
+  readonly turned: Mat3;
+}
+
+const I3: Mat3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+const norm3 = (v: Vec3): Vec3 => { const n = Math.hypot(v[0], v[1], v[2]); return [v[0] / n, v[1] / n, v[2] / n]; };
+
+/** A cubo roll a half turn about its own x from a landed quarter (its y on the view's -z), a spin shape's
+ *  turn once round, a hop, and a cushion roll under the thinking spin. */
+export const PARITY_MOUNT_PATHS: readonly MountPath[] = [
+  { shape: 'cubo', axis: [1, 0, 0], angle: -Math.PI, ms: 900, u: [0.31, 0.72, 0.4, 0.15, 0.88, 0.6, 0.27, 0.53, 0.66], spin: false, turned: [[0, -1, 0], [1, 0, 0], [0, 0, 1]] },
+  { shape: 'bola', axis: norm3([0.2, 0.95, -0.25]), angle: 2 * Math.PI, ms: 1300, u: [0.8, 0.1, 0.45, 0.62, 0.3, 0.2, 0.9, 0.41, 0.35], spin: false, turned: I3 },
+  { shape: 'gota', axis: [0, 1, 0], angle: 0, ms: 520, u: [0.12, 0.55, 0.7, 0.33, 0.81, 0.05, 0.47, 0.6, 0.5], spin: false, turned: I3 },
+  { shape: 'cojin', axis: [0, 0, 1], angle: Math.PI / 2, ms: 700, u: [0.5, 0.95, 0.21, 0.74, 0.18, 0.66, 0.1, 0.38, 0.72], spin: true, turned: I3 },
+];
+export const PARITY_MOUNT_DT = 16;
+/** Which accessories are placed on a path's frames, every PARITY_PLACE_EVERY frames: a hat, the crown,
+ *  the bow (each mounted), and none built in place (the scarf blends its vertex sets, no mount). */
+const PLACED: ReadonlyArray<readonly [string, AccessoryBakeData]> = [['copa', COPA], ['corona', CORONA], ['lazo', LAZO]];
+export const PARITY_PLACE_EVERY = 5;
+
+function mountInts16(data: AccessoryBakeData, which: 'mounts' | 'cubo' | 'cojin'): number[] {
+  if (data.placement !== 'mount') throw new Error('a mounted accessory');
+  const bytes = bytesFromBase64(which === 'mounts' ? data.mounts : data.tracks[which]);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), out: number[] = [];
+  for (let i = 0; i < bytes.length / 2; i++) out.push(view.getInt16(i * 2, true));
+  return out;
+}
+
+function renderMounts(lines: string[]): void {
+  lines.push('mounts');
+  for (const path of PARITY_MOUNT_PATHS) {
+    const body = avatarShape(path.shape), index = AVATAR_SHAPES.indexOf(path.shape);
+    const base = mul(body.rest, path.turned);
+    const kind = body.turns.kind === 'roll' ? 'roll' as const : path.angle === 0 ? 'hop' as const : 'spin' as const;
+    let draw = 0;
+    const variation = drawTurnVariation(() => path.u[draw++]!, kind === 'hop');
+    const turn = { kind, axis: path.axis, angle: path.angle, variation };
+    const frames = Math.ceil(path.ms / PARITY_MOUNT_DT) - 1;
+    lines.push(['path', path.shape, index, path.spin ? 1 : 0, path.ms, PARITY_MOUNT_DT, frames, ...path.axis.map(f6), f6(path.angle),
+      ...path.u, ...base.flat().map(f6)].join(' '));
+    const spin = new CubeSpin();
+    if (path.spin) spin.set(true);
+    for (let f = 0; f < frames; f++) {
+      const p = Math.min(1, ((f + 1) * PARITY_MOUNT_DT) / path.ms);
+      const s = spin.step(PARITY_MOUNT_DT);
+      const { ride, track } = accessoryRide(turn, base, body.rest, p);
+      const frame = mul(s.matrix, ride);
+      const turnStretch = jiggleStretch(variation, p) * (kind === 'spin' ? spinTurnStretch(p) : kind === 'hop' ? hopStretch(p) : 1);
+      const height = turnStretch * s.stretch;
+      lines.push(['ride', f, ...frame.flat().map(f6), f6(height), track ? track.axis : -1, f6(track ? track.at : 0)].join(' '));
+      if (f % PARITY_PLACE_EVERY !== 0) continue;
+      for (const [id, data] of PLACED) {
+        const rest = mountInts16(data, 'mounts').slice(index * 9, index * 9 + 9);
+        let a = rest, b = rest, t = 0;
+        if (track && (path.shape === 'cubo' || path.shape === 'cojin')) {
+          const all = mountInts16(data, path.shape), at = trackSamples(track);
+          a = all.slice(at.a * 9, at.a * 9 + 9); b = all.slice(at.b * 9, at.b * 9 + 9); t = at.t;
+        }
+        const mount = blendAccessoryMounts(mountOfInts(a), mountOfInts(b), t);
+        const placed = accessoryMatrices(frame, height, mount);
+        lines.push(['place', f, id, ...a, ...b, f6(t), ...placed.matrix.flat().map(f6), ...placed.normal.flat().map(f6),
+          ...placed.offset.map(f6)].join(' '));
+      }
+    }
+  }
 }

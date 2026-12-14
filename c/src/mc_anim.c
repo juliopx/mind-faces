@@ -649,7 +649,13 @@ static void roll(mind_cubo_anim_t *a, const float *to, const char *face, float m
     a->turn_wakes = wakes;
 }
 
-typedef struct { float orient[3][3], stretch, face_turn[4], motion, colour[3], face_opacity; bool woke; } roll_frame_t;
+typedef struct {
+    float orient[3][3], stretch, face_turn[4], motion, colour[3], face_opacity, ride[3][3], track_at;
+    int8_t track;
+    bool woke;
+} roll_frame_t;
+
+static const float IDENTITY3[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
 
 static void roll_step(mind_cubo_anim_t *a, roll_frame_t *f)
 {
@@ -683,6 +689,9 @@ static void roll_step(mind_cubo_anim_t *a, roll_frame_t *f)
     f->motion = 0;
     memcpy(f->colour, a->colour, sizeof f->colour);
     f->face_opacity = 1;
+    memcpy(f->ride, IDENTITY3, sizeof f->ride);
+    f->track = -1;
+    f->track_at = 0;
     if (a->turning) {
         float p = turn_progress(a), e = mind_cubo_roll_ease(p);
         const int kind = turn_kind(a);
@@ -698,10 +707,27 @@ static void roll_step(mind_cubo_anim_t *a, roll_frame_t *f)
         }
         /* the wobble on the left (world space), zero at both ends; the face rides 0.6 of it */
         const float wob = mind_cubo_turn_wobble(&a->turn_var, p);
+        /* what the body accessories ride (accessoryRide): the wobble, times a spin's turn, or the tip of
+         * a roll with its place on the body's tracks */
+        float wm[3][3];
+        mind_cubo_rot_axis(a->turn_var.axis, wob, wm);
+        if (kind == TURN_ROLL) {
+            float rest[3][3], tip[3][3];
+            int j;
+            mc_avatar_rest(a->avatar, rest);
+            mc_acc_track_phase(rest, a->base, a->turn_axis, a->turn_angle, e, p, &j, &f->track_at, tip);
+            f->track = (int8_t)j;
+            mind_cubo_mat_mul(wm, tip, f->ride);
+        } else if (kind == TURN_SPIN) {
+            float r[3][3];
+            mind_cubo_rot_axis(a->turn_axis, a->turn_angle * e, r);
+            mind_cubo_mat_mul(wm, r, f->ride);
+        } else {
+            memcpy(f->ride, wm, sizeof f->ride);
+        }
         if (wob != 0) {
-            float wm[3][3], rolled[3][3];
+            float rolled[3][3];
             memcpy(rolled, f->orient, sizeof rolled);
-            mind_cubo_rot_axis(a->turn_var.axis, wob, wm);
             mind_cubo_mat_mul(wm, rolled, f->orient);
             memcpy(f->face_turn, a->turn_var.axis, 3 * sizeof(float));
             f->face_turn[3] = MF_FACE_WOBBLE_SHARE * wob;
@@ -721,6 +747,9 @@ static void roll_step(mind_cubo_anim_t *a, roll_frame_t *f)
         }
         if (p >= 1) {
             land(a);
+            memcpy(f->ride, IDENTITY3, sizeof f->ride);
+            f->track = -1;
+            f->track_at = 0;
             memcpy(f->orient, a->base, sizeof f->orient);
             f->stretch = 0;
             memset(f->face_turn, 0, sizeof f->face_turn);
@@ -972,11 +1001,15 @@ void mc_anim_body(mind_cubo_anim_t *a, float dt, mc_body_t *b)
     float sp[3][3], spin_stretch;
     if (spin_step(a, dt, sp, &spin_stretch)) {
         mind_cubo_mat_mul(sp, fr.orient, b->orient);
+        mind_cubo_mat_mul(sp, fr.ride, b->ride); /* the thinking spin on the left of the ride too */
         b->motion = fmaxf(fr.motion, fminf(MF_ANGULAR_MOTION_MAX, (360.0f / SPIN_PERIOD_MS) * MF_ANGULAR_MOTION_GAIN));
     } else {
         memcpy(b->orient, fr.orient, sizeof b->orient);
+        memcpy(b->ride, fr.ride, sizeof b->ride);
         b->motion = fr.motion;
     }
+    b->track = fr.track;
+    b->track_at = fr.track_at;
     /* the jiggle times the spin's stretch, as height scales */
     b->stretch_m1 = fr.stretch + spin_stretch + fr.stretch * spin_stretch;
     memcpy(b->face_turn, fr.face_turn, sizeof b->face_turn);
@@ -991,11 +1024,19 @@ void mc_anim_body(mind_cubo_anim_t *a, float dt, mc_body_t *b)
 typedef char mc_acc_springs_fit[sizeof ((mind_cubo_anim_t *)0)->acc_spring / sizeof ((mind_cubo_anim_t *)0)->acc_spring[0]
                                 == MC_ACCESSORY_SPRINGS ? 1 : -1];
 
-static void dress(mind_cubo_anim_t *a, mind_cubo_scene_t *s, float dt, float mouth)
+static void dress(mind_cubo_anim_t *a, mind_cubo_scene_t *s, const mc_body_t *b, float dt, float mouth)
 {
     mind_cubo_dress_t *d = &s->dress;
     memset(d, 0, sizeof *d);
     float rgb[3][3];
+    /* the body accessories: their colours and the frame they ride (accessoryRide) */
+    if (mind_cubo_anim_accessory_colours(a, MIND_CUBO_SLOT_HEAD, s->colour, d->head_rgb)) d->head = a->accessory[MIND_CUBO_SLOT_HEAD];
+    if (mind_cubo_anim_accessory_colours(a, MIND_CUBO_SLOT_NECK, s->colour, d->neck_rgb)) d->neck = a->accessory[MIND_CUBO_SLOT_NECK];
+    if (d->head || d->neck) {
+        memcpy(d->ride, b->ride, sizeof d->ride);
+        d->track = (uint8_t)(b->track >= 0 ? b->track + 1 : 0);
+        d->track_at = b->track >= 0 ? b->track_at : 0;
+    }
     if (mind_cubo_anim_accessory_colours(a, MIND_CUBO_SLOT_EYES, s->colour, rgb)) {
         d->eyes = a->accessory[MIND_CUBO_SLOT_EYES];
         memcpy(d->eyes_rgb, rgb[0], sizeof d->eyes_rgb);
@@ -1104,7 +1145,7 @@ void mind_cubo_anim_tick(mind_cubo_anim_t *a, float dt)
     float g = amp < 1 ? amp : 1;
     s->mouth_open = mc_clamp01((mouth - 1) / (MC_MOUTH_MAX_OPEN - 1)) * g;
     s->mouth_press = mc_clamp01((1 - mouth) / (1 - MC_MOUTH_LABIAL)) * g;
-    dress(a, s, dt, mouth);
+    dress(a, s, &fr, dt, mouth);
 
     /* what the renderer asks of the motion: a slower breath asleep, the wake blink */
     a->breath_rate = a->roll_state == MIND_CUBO_SLEEPING ? SLEEP_BREATH_RATE : 1;

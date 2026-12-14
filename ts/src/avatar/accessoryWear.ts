@@ -8,7 +8,7 @@ import { REST, apply, mul, rotAxis, type Mat3, type Vec3 } from '../cube/cubeMat
  * from the approved accessories prototype (not in this repository: the `sh.up` lines under `SHAPES`,
  * `anchorZ` and `settle`). The accessory bake (`tools/accessory-bake.ts`) seats every accessory on every
  * body with this table and the bodies' distance functions; nothing here runs at draw time but the roll
- * tracks' convention (`rollTrackPhase`), which the renderer and the bake share.
+ * tracks' convention (`rollTrackPhase`, cube/accessoryMount.ts), which the renderer and the bake share.
  *
  * Spaces: view space at rest, box units, y up, z towards the viewer (`shapes.ts`).
  */
@@ -95,39 +95,6 @@ export const BOX_PER_FACE_UNIT = 0.693;
 export const TRACK_SHAPES = ['cubo', 'cojin'] as const satisfies readonly AvatarShapeId[];
 export type TrackShapeId = (typeof TRACK_SHAPES)[number];
 
-/** A track's samples per quarter turn: sample k is the mount on the body turned k/8 of a quarter. */
-export const TRACK_STEPS = 8;
-
-/**
- * Through a roll, the body accessories' frame tips with the body by this share of the turn's angle times
- * sin(πq), on top of the wobble. The prototype's `Vacc` tipped them 0.16; that swung a hat on the cube up to
- * 29° about the roll's axis, across the eyes (its top hat needed 32 box units of lift to clear them, a
- * quarter of that tip still 6). At 0 the accessories ride the wobble only and the track re-seats them on
- * the turning body, so a hat stays on its top and follows its slope (`seatHat`'s settle).
- */
-export const ACCESSORY_ROLL_TIP = 0;
-
-/**
- * Where a roll is on its track. A roll turns the body `angle` (±π/2 or ±π) about its own `axis` (a unit
- * axis of its frame) from `base` (its rest pose times a symmetry of the body, `snapToRest`), eased:
- * `base · R(axis, angle · ease)`. The accessories ride the frame `wobble · tip`, with
- * tip = R(base · axis, ROLL_TIP · angle · sin(πq)), and in that frame the body is
- * `rest · R(e_j, ψ) · (a symmetry)` with e_j the rest frame's axis the roll's axis lands on. The body
- * repeats every quarter turn about e_j (the cube's and the cushion's symmetry), so one track per axis,
- * sampled over a quarter, serves every roll about it: ψ is taken modulo π/2 and the sample is ψ / (π/16).
- * Returns the track (`axis`: 0, 1, 2), the position on it (`at`, 0 ≤ at < TRACK_STEPS) and the tip.
- */
-export function rollTrackPhase(rest: Mat3, base: Mat3, axis: Vec3, angle: number, ease: number, q: number): { axis: 0 | 1 | 2; at: number; tip: Mat3 } {
-  // The axis in the rest frame: base = rest · Q, so it is Q · axis = ±e_j.
-  const restT: Mat3 = [[rest[0][0], rest[1][0], rest[2][0]], [rest[0][1], rest[1][1], rest[2][1]], [rest[0][2], rest[1][2], rest[2][2]]];
-  const inRest = apply(mul(restT, base), axis);
-  let j: 0 | 1 | 2 = 0;
-  for (const k of [1, 2] as const) if (Math.abs(inRest[k]) > Math.abs(inRest[j])) j = k;
-  const sign = inRest[j] < 0 ? -1 : 1;
-  const tipAngle = ACCESSORY_ROLL_TIP * angle * Math.sin(Math.PI * q);
-  const psi = sign * (angle * ease - tipAngle);
-  const quarter = Math.PI / 2;
-  const wrapped = ((psi % quarter) + quarter) % quarter;
-  const at = Math.min(TRACK_STEPS - 1e-9, wrapped / quarter * TRACK_STEPS);
-  return { axis: j, at, tip: rotAxis(apply(base, axis), tipAngle) };
-}
+// The tracks' convention (TRACK_STEPS, ACCESSORY_ROLL_TIP, rollTrackPhase) is the renderers': it lives
+// with the rest of the mount's motion in cube/accessoryMount.ts, which the bake hashes too.
+export { ACCESSORY_ROLL_TIP, TRACK_STEPS, rollTrackPhase } from '../cube/accessoryMount.js';

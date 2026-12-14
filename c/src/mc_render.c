@@ -1259,7 +1259,7 @@ static void prep_shape(const mind_cubo_shape_t *sh, const mind_cubo_seg_t *segs,
 static void prep_accessories(const mind_cubo_scene_t *sc, float fs, const float Hi[3][3], float plane_x, float plane_y,
                              const float r1[3], const float r2[3], float k)
 {
-    MC_COLD static mc_acc_part_t parts[MC_ACC_PARTS];
+    MC_COLD static mc_accface_part_t parts[MC_ACC_PARTS];
     const mind_cubo_dress_t *d = &sc->dress;
     const float fop = clamp01(sc->face_opacity);
     layer_make(&F.layers[LAYER_EYES], d->eyes_rgb, fop);
@@ -1271,7 +1271,7 @@ static void prep_accessories(const mind_cubo_scene_t *sc, float fs, const float 
     const int n = mc_accface_parts(d, sc->look_l, sc->look_r, parts);
     const float s = 100.0f / MC_FACE_WIDTH;
     for (int i = 0; i < n; i++) {
-        const mc_acc_part_t *part = &parts[i];
+        const mc_accface_part_t *part = &parts[i];
         part_map_t *mp = &F.maps[3 + i];
         memset(mp, 0, sizeof *mp);
         mp->acc = true;
@@ -1296,7 +1296,7 @@ static void prep_accessories(const mind_cubo_scene_t *sc, float fs, const float 
         const float sv = sqrtf(fmaxf(f[0] * f[0] + f[1] * f[1], f[2] * f[2] + f[3] * f[3]));
         const float scale_px = k * (MC_FACE_WIDTH / 100.0f) * sv * 1.4f, tol = 0.1f / scale_px;
         for (int j = 0; j < part->nshapes; j++) {
-            const mc_acc_shape_t *a = &part->shapes[j];
+            const mc_accface_shape_t *a = &part->shapes[j];
             const uint8_t layer = a->paint != MC_PAINT_MAIN ? (uint8_t)(LAYER_LENS + a->paint - MC_PAINT_LENS)
                                 : a->slot == MIND_CUBO_SLOT_FACE ? LAYER_FACE : LAYER_EYES;
             prep_shape(&a->shape, a->segs, 3 + i, layer, mp, r1, r2, k, scale_px, tol);

@@ -219,6 +219,9 @@ float mc_spin_stretch(float phase);
  *  tests replay the library's parity table with it. */
 typedef struct {
     float orient[3][3], stretch_m1, face_turn[4], face_spin[3], motion, colour[3], face_opacity;
+    float ride[3][3];   /* what the body accessories ride before the head: the spin · the turn's ride */
+    float track_at;     /* a roll's place on its track (0 <= at < MC_ACC_TRACK_STEPS) */
+    int8_t track;       /* the track (an axis of the rest frame), -1 none */
     bool woke;
 } mc_body_t;
 void mc_anim_body(mind_cubo_anim_t *anim, float dt, mc_body_t *out);
@@ -320,6 +323,35 @@ typedef struct {
 int mc_graphemes(const char *s, mc_grapheme_t *out, int cap);
 bool mc_grapheme_has_mark(const mc_grapheme_t *g, uint32_t m);
 
+/* ── The body accessories' mounts (mc_accessory.c, cube/accessoryMount.ts) ──────────────────── */
+
+#include "mc_mesh_accessories.h"
+
+/** A mount, decoded: the point (box units), the rotation (a unit quaternion w, x, y, z) and the scale
+ *  across and up. */
+typedef struct { float p[3], q[4], s[2]; } mc_mount_t;
+/** rollTrackPhase: where a roll of the body from `base` about its own `axis` by angle · ease (q its
+ *  progress) is on the body's tracks: the track `*j` (an axis of the rest frame), `*at` on it and the
+ *  tip (R(base · axis, MF_ACCESSORY_ROLL_TIP · angle · sin πq)). */
+void mc_acc_track_phase(const float rest[3][3], const float base[3][3], const float axis[3], float angle, float ease, float q,
+                        int *j, float *at, float tip[3][3]);
+/** A baked mount's integers as numbers (mountOfInts: the quaternion normalised). */
+void mc_acc_mount_of(const mc_acc_mount_t *m, mc_mount_t *out);
+/** blendAccessoryMounts: the point and scale straight, the rotation the shorter way (nlerp). */
+void mc_acc_mount_blend(const mc_mount_t *a, const mc_mount_t *b, float t, mc_mount_t *out);
+/** accessoryMountAt: a body accessory's mount on `shape` now: the rest mount, or its tracks (a body
+ *  that rolls: cubo, cojín) blended at `track` (-1: none) and `at`. False: it has no mounts (the
+ *  scarf, built in place). */
+bool mc_acc_mount_at(const mc_acc_body_t *acc, int shape, int track, float at, mc_mount_t *out);
+/** The scarf's vertex sets for `shape` now: the two sets (`*a`, `*b`) and how far between (`*t`). */
+void mc_acc_sets_at(const mc_acc_body_t *acc, int shape, int track, float at, int *a, int *b, float *t);
+/** A body that rolls: its index among the bodies with tracks (MC_ACC_TRACK_SHAPE_COUNT), else -1. */
+int mc_acc_track_shape(int shape);
+/** accessoryMatrices: S · frame · R · diag(sx, sy, sx), its normals' S⁻¹ · frame · R · diag(1/sx, 1/sy,
+ *  1/sx) and the offset S · frame · p, S the stretch (height `height`, width 1/√ of it). `mount` NULL: a
+ *  mesh built in place (S · frame, no offset). */
+void mc_acc_matrices(const float frame[3][3], float height, const mc_mount_t *mount, float m[3][3], float n[3][3], float off[3]);
+
 /* ── The face accessories (mc_accface.c, cube/accessoryFace.ts) ───────────────────────────── */
 
 /** What a glyph does to the glasses and the moustache (faceTraits): the glasses' seven (as the dress's
@@ -347,17 +379,17 @@ typedef struct {
     const mind_cubo_seg_t *segs;
     uint8_t paint;           /* MC_PAINT_* */
     uint8_t slot;            /* whose main colour: MIND_CUBO_SLOT_EYES or MIND_CUBO_SLOT_FACE */
-} mc_acc_shape_t;
+} mc_accface_shape_t;
 typedef struct {
     float m[6];              /* part units -> face units, SVG's matrix(a, b, c, d, e, f) */
     int nshapes;
-    mc_acc_shape_t shapes[MC_ACC_PART_SHAPES];
-} mc_acc_part_t;
+    mc_accface_shape_t shapes[MC_ACC_PART_SHAPES];
+} mc_accface_part_t;
 /** The parts of what a dress wears, in drawing order (the moustache, then the eyewear), with the eyes
  *  looking by look_l and look_r (eye units: the scene's); faceAccessoryParts. Returns how many. The
  *  frame's and the cord's segments live in this file's scratch until the next call. */
 int mc_accface_parts(const mind_cubo_dress_t *dress, const float look_l[2], const float look_r[2],
-                     mc_acc_part_t out[MC_ACC_PARTS]);
+                     mc_accface_part_t out[MC_ACC_PARTS]);
 /** The last prepared frame's pools (mc_render.c): edges, tiles, tile index entries and shapes used, and
  *  which ran out (MC_POOL_* bits; 0: none). */
 enum { MC_POOL_EDGES = 1, MC_POOL_TILES = 2, MC_POOL_INDEX = 4, MC_POOL_PREPS = 8 };

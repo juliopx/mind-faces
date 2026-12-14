@@ -41,7 +41,7 @@ export const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** The files whose bytes decide the outputs, relative to the package. */
 export const ACCESSORY_BAKE_INPUTS = [
   'src/core/avatarShapes.ts', 'src/core/avatarAccessories.ts', 'src/avatar/shapes.ts', 'src/avatar/accessoryWear.ts',
-  'src/avatar/accessoryCodec.ts', 'src/avatar/meshCodec.ts', 'src/cube/cubeMatrix.ts', 'src/cube/cubeGeometry.ts',
+  'src/avatar/accessoryCodec.ts', 'src/avatar/meshCodec.ts', 'src/cube/cubeMatrix.ts', 'src/cube/cubeGeometry.ts', 'src/cube/accessoryMount.ts',
   'tools/accessoryBuild.ts', 'tools/accessorySeat.ts', 'tools/accessoryBakeOutputs.ts',
 ] as const;
 

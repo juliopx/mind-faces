@@ -493,6 +493,8 @@
 #define MF_ACCESSORY_DARKEN_OWN (0.2) /* ACCESSORY_DARKEN.own: the lightness an accessory's dark colour loses (HSL, times 1 - this) */
 #define MF_ACCESSORY_DARKEN_TINTED (0.25) /* ACCESSORY_DARKEN.tinted: the same, for a tinted accessory */
 #define MF_ACCESSORY_TINT_ACCENT_WHITE (0.55) /* ACCESSORY_TINT_ACCENT_WHITE: how far toward white the body's colour goes for a tinted accessory's accent */
+#define MF_ACCESSORY_VIEW_ZOOM (0.8f) /* HEAD_ACCESSORY_VIEW.zoom: the whole view's scale about the box's centre while a head accessory is worn */
+#define MF_ACCESSORY_VIEW_DROP (3.5f) /* HEAD_ACCESSORY_VIEW.drop: box units: how far the view is lowered then */
 /* AVATAR_ACCESSORY_TABLE: row i is core/avatarAccessories.ts AVATAR_ACCESSORIES[i] (the watch stores i); slot: one of ACCESSORY_SLOTS (its index is the slot's); main and accent: the default colours (the accent is the main one when the accessory has one colour) */
 /* X(id, slot, main, accent) */
 #define MF_AVATAR_ACCESSORIES(X) \
@@ -510,6 +512,10 @@
   X("bigotito", FACE, 0x3c2a22u, 0x3c2a22u) \
   X("pajarita", NECK, 0xd4485au, 0xd4485au) \
   X("bufanda", NECK, 0xe5604cu, 0xf6e8d3u)
+
+/* ── The body accessories' mounts (cube/accessoryMount.ts) ── */
+
+#define MF_ACCESSORY_ROLL_TIP (0.0f) /* ACCESSORY_ROLL_TIP: through a roll the accessories tip with the body by this share of the angle times sin(πq) (0: they ride the wobble, the track re-seats them) */
 
 /* ── The face accessories (cube/accessoryFace.ts) ── */
 

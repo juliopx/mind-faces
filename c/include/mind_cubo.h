@@ -106,21 +106,35 @@ bool mind_cubo_glyph_set(mind_cubo_glyph_t *glyph, const char *utf8);
 
 /* ── The scene: everything one frame draws (resolved, in drawing units) ───────────────────── */
 
-/** The face accessories a frame draws (docs/design.md, "The face layer"), in front of the features:
- *  the eyewear and the moustache, their colours and how the face moves them. mind_cubo_anim_tick fills
- *  it every frame from what the anim wears (mind_cubo_anim_set_accessory); all 0 is nothing worn. A
- *  dress built by hand (a scene of your own) must set the scale fields too: glasses[1] and moustache[2]
- *  are 1 at rest, and 0 draws the accessory with no size. */
+/** The accessories a frame draws (docs/design.md, "Accessories"). The face's (the eyewear and the
+ *  moustache, in front of the features): their colours and how the face moves them. The body's (a hat,
+ *  a bow or a sprout on the head; a bow tie or a scarf at the neck), drawn with the body by the mesh
+ *  renderer (mind_cubo_set_avatar's work memory; a custom mesh or the drawn cube shows none): their three
+ *  colours and the frame they ride. mind_cubo_anim_tick fills it every frame from what the anim wears
+ *  (mind_cubo_anim_set_accessory); all 0 is nothing worn. A dress built by hand (a scene of your own)
+ *  must set the scale fields too: glasses[1] and moustache[2] are 1 at rest, and 0 draws the accessory
+ *  with no size; its `ride` all 0 is the identity. */
 typedef struct {
     uint8_t eyes, face;      /* the eyes and face slots' accessory: its MF_AVATAR_ACCESSORIES index + 1
                               * (gafas, gafasdesol, monoculo; manillar, morsa, bigotito), 0 none */
-    uint8_t reserved[2];     /* 0: the scene is compared byte by byte */
+    uint8_t head, neck;      /* the head and neck slots' (copa, gorro, boina, corona, lazo, brote;
+                              * pajarita, bufanda), the same way. A head accessory zooms the whole view
+                              * out (MF_ACCESSORY_VIEW_ZOOM, lowered by MF_ACCESSORY_VIEW_DROP) */
     float eyes_rgb[3];       /* each one's main colour, 0-255 */
     float face_rgb[3];
     float glasses[7];        /* the glasses' pose (cube/accessoryFace.ts GlassesPose): drop, scale, turn
                               * (rad), shift, each lens's tilt (rad, left, right) and the bridge's rise */
     float moustache[3];      /* the moustache's drop, turn (rad) and width (1 as drawn) */
     float sway;              /* the monocle cord's swing (-1.2 .. 1.2) */
+    float head_rgb[3][3];    /* the head and neck accessories' main, dark and accent colours, 0-255 */
+    float neck_rgb[3][3];
+    float ride[3][3];        /* the frame the body accessories ride, between the head and their mount
+                              * (cube/accessoryMount.ts): the thinking spin times the turn's wobble (and a
+                              * spin's turn); all 0 is the identity, at rest */
+    float track_at;          /* a roll's place on the body's track (0 .. 8, MC_ACC_TRACK_STEPS) */
+    uint8_t track;           /* the track: the rest frame's axis + 1 (1, 2, 3), 0 none (at rest, or a
+                              * body that does not roll) */
+    uint8_t pad[3];          /* 0: the scene is compared byte by byte */
 } mind_cubo_dress_t;
 
 typedef struct {

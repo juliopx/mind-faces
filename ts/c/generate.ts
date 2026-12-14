@@ -21,7 +21,7 @@ import {
   HOP_MOTION, HOP_SQUASH, HOP_SQUASH_FADE, HOP_WOBBLE_RAD, SPIN_TURN_BULGE, SPIN_TURN_JITTER, SPIN_TURN_MIN_MS,
 } from '../src/core/motionConstants.js';
 import {
-  ACCESSORY_DARKEN, ACCESSORY_SLOTS, ACCESSORY_TINT_ACCENT_WHITE, AVATAR_ACCESSORIES, AVATAR_ACCESSORY_TABLE,
+  ACCESSORY_DARKEN, ACCESSORY_SLOTS, HEAD_ACCESSORY_VIEW, ACCESSORY_TINT_ACCENT_WHITE, AVATAR_ACCESSORIES, AVATAR_ACCESSORY_TABLE,
 } from '../src/core/avatarAccessories.js';
 import { AVATAR_SHAPES } from '../src/core/avatarShapes.js';
 import { GAMUT_SEARCH, SRGB_CHROMA_CEILING } from '../src/core/oklab.js';
@@ -42,6 +42,7 @@ import {
   GLASSES_LOOK, GLASSES_REACTION, LENS_ROUND_R, LENS_SUN_PATH, MONOCLE_CORD, MOUSTACHE_PATHS, MOUSTACHE_REACTION,
   MOUSTACHE_SCALE, MOUSTACHE_Y, MOUTH_Y_MOUSTACHE, SUN_SHINE_PATH,
 } from '../src/cube/accessoryFace.js';
+import { ACCESSORY_ROLL_TIP } from '../src/cube/accessoryMount.js';
 import {
   ANGULAR_MOTION_GAIN, ANGULAR_MOTION_MAX, CUBE_CORNER_RADIUS, CUBE_FACES, CUBE_HALF,
   CUBE_SPIN_PERIOD_MS, SPIN_TURN_DRAWS, TURN_VARIATION_DRAWS, CUBE_VERTICES, FACE_DEPTH, FACE_WIDTH, LIGHT, MAX_LIGHT,
@@ -585,12 +586,19 @@ export function cConstants(): CGroup[] {
         double('ACCESSORY_DARKEN_OWN', ACCESSORY_DARKEN.own, 'ACCESSORY_DARKEN.own', 'the lightness an accessory\'s dark colour loses (HSL, times 1 - this)'),
         double('ACCESSORY_DARKEN_TINTED', ACCESSORY_DARKEN.tinted, 'ACCESSORY_DARKEN.tinted', 'the same, for a tinted accessory'),
         double('ACCESSORY_TINT_ACCENT_WHITE', ACCESSORY_TINT_ACCENT_WHITE, 'ACCESSORY_TINT_ACCENT_WHITE', 'how far toward white the body\'s colour goes for a tinted accessory\'s accent'),
+        float('ACCESSORY_VIEW_ZOOM', HEAD_ACCESSORY_VIEW.zoom, 'HEAD_ACCESSORY_VIEW.zoom', 'the whole view\'s scale about the box\'s centre while a head accessory is worn'),
+        float('ACCESSORY_VIEW_DROP', HEAD_ACCESSORY_VIEW.drop, 'HEAD_ACCESSORY_VIEW.drop', 'box units: how far the view is lowered then'),
         table('AVATAR_ACCESSORIES', ['id', 'slot', 'main', 'accent'],
           AVATAR_ACCESSORIES.map((id) => {
             const row = AVATAR_ACCESSORY_TABLE[id];
             return [str(id), ident(row.slot), { type: 'colour', value: hex(row.main) }, { type: 'colour', value: hex(row.accent) }];
           }), 'AVATAR_ACCESSORY_TABLE',
           'row i is core/avatarAccessories.ts AVATAR_ACCESSORIES[i] (the watch stores i); slot: one of ACCESSORY_SLOTS (its index is the slot\'s); main and accent: the default colours (the accent is the main one when the accessory has one colour)'),
+      ],
+    },
+    {
+      title: 'The body accessories\' mounts', file: 'cube/accessoryMount.ts', entries: [
+        float('ACCESSORY_ROLL_TIP', ACCESSORY_ROLL_TIP, 'ACCESSORY_ROLL_TIP', 'through a roll the accessories tip with the body by this share of the angle times sin(πq) (0: they ride the wobble, the track re-seats them)'),
       ],
     },
     {

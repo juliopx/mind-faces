@@ -1912,8 +1912,11 @@ static void parity_run_done(const parity_run_t *r)
 /* The face accessories' rows of the parity table (after `accessories`): faceTraits of the defaults and a
  * few made-up glyphs, the springs through a scripted face (its inputs on each row, free of random
  * numbers), each accessory's part matrices at a fixed pose and look, and the monocle cord's dots. */
+static void parity_mounts(FILE *f, char *line, size_t cap);
+
 static void parity_accessories(FILE *f, char *line, size_t cap)
 {
+    bool mounts = false;
     int ntraits = 0, nacc = 0, nparts = 0, ncord = 0, bad_traits = 0, bad_acc = 0, bad_parts = 0, bad_cord = 0, first_acc = -1;
     double worst[4] = {0, 0, 0, 0}; /* traits, springs, parts, cord */
     static const double TOL[4] = {1e-5, 2e-4, 1e-5, 1e-4};
@@ -1921,7 +1924,7 @@ static void parity_accessories(FILE *f, char *line, size_t cap)
     uint8_t seen = 0;
     mc_accessory_springs_reset(spring, &seen);
     float pose[11] = {0}, look_l[2] = {0, 0}, look_r[2] = {0, 0};
-    static mc_acc_part_t parts[MC_ACC_PARTS];
+    static mc_accface_part_t parts[MC_ACC_PARTS];
     const mind_cubo_seg_t *cord = NULL;
     float bead[2] = {0, 0};
     int ncord_pts = 0;
@@ -1993,6 +1996,9 @@ static void parity_accessories(FILE *f, char *line, size_t cap)
             if (ok) { DIFF(3, bead[0], v[nv - 2]); DIFF(3, bead[1], v[nv - 1]); }
             if (!ok) bad_cord++;
             ncord++;
+        } else if (!strcmp(tok, "mounts")) {
+            mounts = true;
+            break;
         } else {
             CHECK(0, "an unknown row among the accessories: %s", tok);
         }
@@ -2004,6 +2010,113 @@ static void parity_accessories(FILE *f, char *line, size_t cap)
     CHECK(ncord == 1 && bad_cord == 0, "the monocle cord agrees");
     printf("   parity (accessories): %d traits, %d frames, %d parts; worst |C - TS|: traits %.2g, springs %.2g, parts %.2g, cord %.2g\n",
            ntraits, nacc, nparts, worst[0], worst[1], worst[2], worst[3]);
+    CHECK(mounts, "the table has the body accessories' mounts");
+    if (mounts) parity_mounts(f, line, cap);
+}
+
+/* The body accessories' mounts (after `mounts`): scripted turns, free of random numbers (their draws are
+ * on the `path` row), replayed through the motion itself (mc_anim_body with the turn put in place), so
+ * the ride each frame is what mind_cubo_anim_tick hands the renderer; and on some frames, accessories
+ * placed with it from the mounts on the row (the library's level of detail's: the arithmetic is
+ * compared, not this build's tables). */
+static void parity_mounts(FILE *f, char *line, size_t cap)
+{
+    static mind_cubo_anim_t a;
+    int npaths = 0, nrides = 0, nplaces = 0, bad_rides = 0, bad_places = 0, first_bad = -1, tracked = 0, frames = 0, expect = 0;
+    float dt = 16, height = 1, frame[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, at = 0;
+    int track = -1;
+    double worst[3] = {0, 0, 0}; /* ride, track phase, placed */
+    static const double TOL[3] = {5e-5, 2e-4, 2e-4};
+#define DIFF(i, g, w) do { const double d_ = fabs((double)(g) - (double)(w)); if (d_ > worst[i]) worst[i] = d_; if (!(d_ <= TOL[i])) ok = false; } while (0)
+    while (fgets(line, (int)cap, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char *save = NULL, *tok = strtok_r(line, " ", &save);
+        if (!tok) continue;
+        float v[64];
+        int nv = 0;
+        if (!strcmp(tok, "path")) {
+            const char *id = strtok_r(NULL, " ", &save);
+            const int shape = atoi(strtok_r(NULL, " ", &save));
+            for (char *x; nv < 64 && (x = strtok_r(NULL, " ", &save)); ) v[nv++] = strtof(x, NULL);
+            CHECK(id && mind_cubo_avatar_index(id) == shape && nv == 4 + 4 + 9 + 9, "a scripted path of a known shape (%s, %d numbers)", id ? id : "?", nv);
+            if (nv != 26) break;
+            mind_cubo_anim_init(&a, MIND_CUBO_IDLE, 1);
+            mc_anim_set_avatar(&a, shape);
+            if (v[0] != 0) mind_cubo_anim_set_spin(&a, true);
+            const float ms = v[1];
+            dt = v[2];
+            frames = (int)v[3];
+            for (int i = 0; i < 3; i++) a.turn_axis[i] = v[4 + i];
+            a.turn_angle = v[7];
+            const mc_avatar_shape_t *sh = mc_avatar_shape(shape);
+            const bool hop = !sh->rolls && a.turn_angle == 0;
+            mc_turn_variation(&v[8], hop, &a.turn_var);
+            for (int i = 0; i < 9; i++) a.base[i / 3][i % 3] = v[17 + i];
+            a.turning = 1;
+            a.turn_start = 0;
+            a.clock = 0;
+            a.turn_ms = ms;
+            a.turn_has_face = 0;
+            memcpy(a.turn_from, a.colour, sizeof a.colour);
+            memcpy(a.turn_to, a.colour, sizeof a.colour);
+            expect = 0;
+            npaths++;
+        } else if (!strcmp(tok, "ride")) {
+            const int n = atoi(strtok_r(NULL, " ", &save));
+            for (char *x; nv < 64 && (x = strtok_r(NULL, " ", &save)); ) v[nv++] = strtof(x, NULL);
+            bool ok = nv == 12 && n == expect && n < frames;
+            expect++;
+            if (ok) {
+                a.clock += dt;
+                mc_body_t b;
+                mc_anim_body(&a, dt, &b);
+                for (int i = 0; i < 9; i++) DIFF(0, b.ride[i / 3][i % 3], v[i]);
+                DIFF(0, 1 + b.stretch_m1, v[9]);
+                if (b.track != (int)v[10]) ok = false;
+                else if (b.track >= 0) { DIFF(1, b.track_at, v[11]); tracked++; }
+                memcpy(frame, b.ride, sizeof frame);
+                height = 1 + b.stretch_m1;
+                track = b.track;
+                at = b.track_at;
+            }
+            if (!ok) { bad_rides++; if (first_bad < 0) first_bad = nrides; }
+            nrides++;
+        } else if (!strcmp(tok, "place")) {
+            strtok_r(NULL, " ", &save); /* the frame */
+            const char *id = strtok_r(NULL, " ", &save);
+            for (char *x; nv < 64 && (x = strtok_r(NULL, " ", &save)); ) v[nv++] = strtof(x, NULL);
+            bool ok = id && mind_cubo_accessory_index(id) >= 0 && nv == 9 + 9 + 1 + 21;
+            if (ok) {
+                mc_acc_mount_t ia, ib;
+                for (int i = 0; i < 3; i++) { ia.p[i] = (int16_t)v[i]; ib.p[i] = (int16_t)v[9 + i]; }
+                for (int i = 0; i < 4; i++) { ia.q[i] = (int16_t)v[3 + i]; ib.q[i] = (int16_t)v[12 + i]; }
+                for (int i = 0; i < 2; i++) { ia.s[i] = (int16_t)v[7 + i]; ib.s[i] = (int16_t)v[16 + i]; }
+                mc_mount_t ma, mb, m;
+                mc_acc_mount_of(&ia, &ma);
+                mc_acc_mount_of(&ib, &mb);
+                /* the blend's t is this build's, from the ride row's phase (the library's is on the row) */
+                float t = v[18];
+                if (track >= 0) { const float k = floorf(at); t = at - (k > MC_ACC_TRACK_STEPS - 1 ? MC_ACC_TRACK_STEPS - 1 : k); }
+                DIFF(1, t, v[18]);
+                mc_acc_mount_blend(&ma, &mb, t, &m);
+                float M[3][3], N[3][3], o[3];
+                mc_acc_matrices(frame, height, &m, M, N, o);
+                for (int i = 0; i < 9; i++) DIFF(2, M[i / 3][i % 3], v[19 + i]);
+                for (int i = 0; i < 9; i++) DIFF(2, N[i / 3][i % 3], v[28 + i]);
+                for (int i = 0; i < 3; i++) DIFF(2, o[i], v[37 + i]);
+            }
+            if (!ok) { bad_places++; printf("   placed differently: %s\n", id ? id : "?"); }
+            nplaces++;
+        } else {
+            CHECK(0, "an unknown row among the mounts: %s", tok);
+        }
+    }
+#undef DIFF
+    CHECK(npaths >= 4 && nrides >= 150 && bad_rides == 0, "the rides agree frame by frame: %d of %d differ (first %d)", bad_rides, nrides, first_bad);
+    CHECK(tracked >= 80, "the rolls' frames are on their tracks (%d)", tracked);
+    CHECK(nplaces >= 60 && bad_places == 0, "the placed accessories agree: %d of %d differ", bad_places, nplaces);
+    printf("   parity (mounts): %d paths, %d frames, %d placed; worst |C - TS|: ride %.2g, track %.2g, placed %.2g\n",
+           npaths, nrides, nplaces, worst[0], worst[1], worst[2]);
 }
 
 /* The face accessories beyond the parity table: an accented eye's brow is tagged (the one shape
@@ -2105,7 +2218,7 @@ static void test_face_accessories(void)
     int counts[6];
     static const char *const IDS[6] = {"gafas", "gafasdesol", "monoculo", "manillar", "morsa", "bigotito"};
     bool hides[6];
-    static mc_acc_part_t parts[MC_ACC_PARTS];
+    static mc_accface_part_t parts[MC_ACC_PARTS];
     const float look[2] = {0, 0};
     for (int k = 0; k < 6; k++) {
         memset(&d, 0, sizeof d);
@@ -2758,8 +2871,8 @@ static void test_avatar_anim(void)
     }
     CHECK(bad == 0 && spins >= 12 * 5 && hops >= 24, "every shape lands at rest (or on a rest pose of its own): %d wrong, %d spins, %d hops", bad, spins, hops);
     /* 11316 with the avatars; the face accessories add 228: their springs, the scene's dress and the
-     * shapes' brow flag */
-    CHECK(sizeof(mind_cubo_anim_t) <= 11544, "the motion's state is no bigger than with the face accessories (%zu bytes)", sizeof(mind_cubo_anim_t));
+     * shapes' brow flag; the body accessories 116: the dress's six colours, the ride and the track */
+    CHECK(sizeof(mind_cubo_anim_t) <= 11660, "the motion's state is no bigger than with the body accessories (%zu bytes)", sizeof(mind_cubo_anim_t));
 }
 
 /* A feature pixel on idle's pastel: some blue (not the black around) and darker than the body (sum
