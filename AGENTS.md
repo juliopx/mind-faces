@@ -17,6 +17,7 @@ criteria. Run pnpm commands in `ts/`.
 | C desktop library tests | `make -C c/desktop test` |
 | Regenerate the C header and the parity table from TypeScript | `c/host/sync_faces.sh` (`--check` only compares) |
 | Re-bake the avatar meshes | `pnpm bake:avatar` |
+| Re-bake the body accessories (meshes, mounts, roll tracks) | `pnpm bake:accessories` (`--check` only compares) |
 | Compare the C renderer with its golden images | `pnpm goldens` |
 | Rewrite the golden images (only for a visual change you meant) | `pnpm goldens:update` |
 | The ESP32 example (needs ESP-IDF 5.4+) | `idf.py set-target esp32s3 && idf.py build` in `examples/esp32-lvgl`; CI builds it |
@@ -24,8 +25,9 @@ criteria. Run pnpm commands in `ts/`.
 ## Traps
 
 - **Generated files are never edited by hand.** `c/src/mind_faces.h`, `ts/c/mind_faces.h`,
-  `c/host/motion_parity.txt`, `c/src/mc_mesh_shapes*`, `c/src/mc_mesh_cube.c`, `ts/src/avatar/meshes/**`,
-  `ts/src/avatar/silhouettes.ts` and `c/host/goldens/*.png`. Change the source, regenerate, commit both;
+  `c/host/motion_parity.txt`, `c/src/mc_mesh_shapes*`, `c/src/mc_mesh_accessories*`, `c/src/mc_mesh_cube.c`,
+  `ts/src/avatar/meshes/**`, `ts/src/avatar/silhouettes.ts`, `ts/src/avatar/accessories/**`,
+  `ts/src/avatar/accessorySilhouettes.ts` and `c/host/goldens/*.png`. Change the source, regenerate, commit both;
   the table of sources and commands is in `CONTRIBUTING.md`, "The golden rule".
 - **TypeScript and C must draw and move the same.** The C renderer and motion are a hand-written port: a
   change to how the face looks or moves goes into `ts/src/**` and `c/src/**` in the same change. The parity

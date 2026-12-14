@@ -13,7 +13,7 @@ order; this page adds what to check at each one and what they do not list.
 |---|---|
 | 1. Append the id to `AVATAR_SHAPES` | At the end of the list, never in the middle; lowercase, Spanish like the others ([`design.md`](../design.md) says why) |
 | 2. Its row in `AVATAR_SHAPE_TABLE` | `pnpm vitest run test/avatarShapes.test.ts test/avatarTurns.test.ts` |
-| 3. `pnpm bake:avatar` | It exits 0. A shape over its outline limit fails the bake: stop and report the numbers (see "When to ask the maintainer") |
+| 3. `pnpm bake:avatar`, its `ACCESSORY_WEAR` row and `pnpm bake:accessories` | Both exit 0. A shape over its outline limit fails the first: stop and report the numbers (see "When to ask the maintainer"). The wear row is the accessories' up and lean on the shape (`ts/src/avatar/accessoryWear.ts`; `FORWARD` unless the shape sits tilted); the accessory bake then seats every body accessory on it, and fails while one covers an eye or sinks too deep: tune the row (an up, an `anchorZ`, a `settle`, places for the bow) and run it again. A shape that rolls also needs tracks (`TRACK_SHAPES`) |
 | 4. `c/host/sync_faces.sh` | `c/host/sync_faces.sh --check` passes; the new row is in `MF_AVATAR_SHAPES` |
 | 5. The C counts and `NAMES` | `make -C c/host && c/host/cubo_host test` and `make -C c/desktop test` |
 | 6. `pnpm goldens:update` | Open the new sheet in `c/host/goldens/`: every state and moment looks right |

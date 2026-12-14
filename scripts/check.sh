@@ -16,7 +16,8 @@
 #      FetchContent and against an installed copy (find_package), and run;
 #   6. the C renderer's golden images (ts/tools/goldens.ts);
 #   7. the Vitest suite;
-#   8. the avatar bake is fresh (ts/tools/avatar-bake.ts, the slowest step, about two minutes).
+#   8. the avatar bake is fresh (ts/tools/avatar-bake.ts, the slowest step, about two minutes);
+#   9. the accessory bake is fresh and passes its checks (ts/tools/accessory-bake.ts, a few seconds).
 #
 # Needs Node and pnpm (ts/package.json's packageManager), a C99 and a C++ compiler, make and
 # python3; cmake is optional (its step is skipped without it). macOS and Linux. The ESP-IDF example
@@ -102,5 +103,7 @@ step "TypeScript: Vitest suite" "See the failing tests above (cd ts && pnpm test
     sh -c 'cd "$1" && pnpm -s test' sh "$TS"
 step "generated: the avatar bake" "Run 'pnpm bake:avatar' in ts/ and commit the outputs it lists." \
     sh -c 'cd "$1" && pnpm -s bake:avatar --check' sh "$TS"
+step "generated: the accessory bake" "Run 'pnpm bake:accessories' in ts/ and commit the outputs it lists; a failed check names the accessory and the shape." \
+    sh -c 'cd "$1" && pnpm -s bake:accessories --check' sh "$TS"
 
 printf '\ncheck: all passed in %ss\n' $(($(date +%s) - STARTED))

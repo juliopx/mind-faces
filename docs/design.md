@@ -79,8 +79,8 @@ glasses, sunglasses and a monocle; the handlebar, walrus and pencil moustaches (
 ## Accessories
 
 An avatar can wear accessories: hats, glasses, moustaches and neckwear. This section is the data model. The
-face accessories are drawn (see "The face layer"); the head and neck accessories are stored and coloured,
-and drawn by a later change.
+face accessories are drawn (see "The face layer"); the head and neck accessories are stored, coloured and
+baked (below), and drawn by a later change.
 
 - **The catalogue** is `AVATAR_ACCESSORIES` in `core/avatarAccessories.ts`: 14 ids, Spanish single nouns like
   the shapes (`copa`, `gorro`, `boina`, `corona`, `lazo`, `brote`, `gafas`, `gafasdesol`, `monoculo`,
@@ -100,6 +100,35 @@ and drawn by a later change.
   (`mind_cubo_accessory_index`, `_name`, `_slot`), what a Mind wears (`mind_cubo_anim_set_accessory`; a few
   bytes in the anim, a slot stored as index + 1 so a zeroed anim wears nothing) and the colours
   (`mind_cubo_anim_accessory_colours`).
+
+### Body accessories: baked anchors and tracks
+
+The head and neck accessories are baked like the bodies (`ts/tools/accessory-bake.ts`, `pnpm
+bake:accessories`), so nothing seats them at run time.
+
+- **Seating** is the accessories prototype's, ported number for number: a hat is pushed down its up
+  axis until its brim rests on the body, then settles along the slope and stretches to fit; flat things
+  (the bow, the bow tie) lie on the surface facing its normal; the sprout plants its stem; the scarf is
+  built around each body's neck. Each shape's up direction and lean, and where the bow goes instead of
+  its own place, are `ACCESSORY_WEAR` (`ts/src/avatar/accessoryWear.ts`): the cube's up leans most of
+  the way to its rest pose's, the cushion and the drop use theirs, and the pyramid has its own height
+  and two places for the bow on a ridge.
+- **Mounts.** A mounted accessory is one mesh in its own frame and, per body, a point, a rotation and a
+  scale (across, up). Everything is integers: positions 1/512 of a box unit, the quaternion ×32767, the
+  scale ×4096; the web module and the C tables hold the same ones.
+- **Roll tracks.** The cube and the cushion roll, and an accessory must ride the turning body. Both
+  bodies repeat every quarter turn about each axis of their rest frame, so the body mid-roll is the rest
+  body turned ψ about one of those axes, whatever the roll's base, axis and direction. Each such axis has
+  a track: the seat at ψ = k·π/16 for k = 0…8, samples 0 and 8 the rest mount itself. A renderer finds
+  ψ with `rollTrackPhase` and blends the two samples around it (the quaternion normalised; the scarf's
+  vertices straight). The accessories no longer tip with the roll as in the prototype (`ACCESSORY_ROLL_TIP`
+  is 0): the tip swung a hat on the cube across the eyes.
+- **Checks.** Every part is a closed mesh (ribbons and leaves are thin slabs, so one-sided drawing never
+  opens a hole); a level stays within its triangle budget; no accessory goes deeper into the body than
+  its sink; and none covers an eye (`FACE_LAYOUT`'s eyes, each in a square as wide as the ring eye) where
+  the viewer sees it, at rest and at 64 moments of every roll. Where a hat would, the bake lifts it up its
+  axis by the least that clears; where the bow would, it slides further up. The bow is never seen
+  flat-on (12° at least). The outlines at rest are SVG paths for the silhouette fallback.
 
 ## Motion
 

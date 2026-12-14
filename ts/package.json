@@ -94,6 +94,7 @@
     "generate:c": "tsx c/cli.ts",
     "generate:parity": "tsx c/parity-cli.ts",
     "bake:avatar": "tsx tools/avatar-bake.ts",
+    "bake:accessories": "tsx tools/accessory-bake.ts",
     "goldens": "tsx tools/goldens.ts",
     "goldens:update": "tsx tools/goldens.ts --update"
   },

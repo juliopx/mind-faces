@@ -17,3 +17,12 @@ ts/tools/avatarBakeOutputs.ts text eol=lf
 c/src/mc_mesh_shapes* text eol=lf linguist-generated=true -diff
 ts/src/avatar/meshes/** linguist-generated=true -diff
 ts/src/avatar/silhouettes.ts linguist-generated=true -diff
+
+# The accessory bake (ts/tools/accessory-bake.ts), the same way: its inputs are ACCESSORY_BAKE_INPUTS in
+# ts/tools/accessoryBakeOutputs.ts (those under ts/src/avatar/ are LF above); a test checks this list.
+ts/src/core/avatarAccessories.ts text eol=lf
+ts/src/cube/cubeGeometry.ts text eol=lf
+ts/tools/accessory*.ts text eol=lf
+c/src/mc_mesh_accessories* text eol=lf linguist-generated=true -diff
+ts/src/avatar/accessories/** linguist-generated=true -diff
+ts/src/avatar/accessorySilhouettes.ts linguist-generated=true -diff
