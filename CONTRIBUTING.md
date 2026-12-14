@@ -44,6 +44,7 @@ stops at the first failure, saying what to do about it. In order:
 | C renderer: golden images | `pnpm goldens` (below) | open the diff image it names |
 | Vitest suite | `pnpm test` | see the failing tests |
 | generated: the avatar bake | `pnpm bake:avatar --check` (about two minutes) | run `pnpm bake:avatar` and commit |
+| generated: the accessory bake | `pnpm bake:accessories --check` (a few seconds): bakes the body accessories again, runs their checks (closed, budgets, depth, the eyes along the rolls, the bow) and compares the outputs | a failed check names the accessory and the body; a stale output: run `pnpm bake:accessories` and commit |
 
 The ESP-IDF example (`examples/esp32-lvgl`) is built only in CI, with ESP-IDF 5.4 and 5.5
 (`esp32-lvgl` in `.github/workflows/check.yml`), since the check does not need ESP-IDF installed. With
@@ -64,6 +65,7 @@ outputs together. The check fails while any generated file is stale.
 | `ts/c/mind_faces.h`, `c/src/mind_faces.h` | `ts/src/**` (read by `ts/c/generate.ts`) | `c/host/sync_faces.sh` |
 | `c/host/motion_parity.txt` | `ts/c/parity.ts` | `c/host/sync_faces.sh` |
 | `c/src/mc_mesh_shapes.h`, `c/src/mc_mesh_shapes_l3.c`, `c/src/mc_mesh_shapes_l4.c`, `ts/src/avatar/meshes/**`, `ts/src/avatar/silhouettes.ts` | `ts/src/avatar/shapes.ts` and the bake's other inputs (`BAKE_INPUTS` in `ts/tools/avatarBakeOutputs.ts`) | `pnpm bake:avatar` in `ts/` |
+| `c/src/mc_mesh_accessories.h`, `c/src/mc_mesh_accessories_l3.c`, `c/src/mc_mesh_accessories_l4.c`, `ts/src/avatar/accessories/**`, `ts/src/avatar/accessorySilhouettes.ts` | `ts/src/avatar/accessoryWear.ts`, `ts/tools/accessoryBuild.ts`, `ts/tools/accessorySeat.ts` and the bake's other inputs (`ACCESSORY_BAKE_INPUTS` in `ts/tools/accessoryBakeOutputs.ts`) | `pnpm bake:accessories` in `ts/` |
 | `c/src/mc_mesh_cube.c` | `c/host/make_cube_mesh.py` | `python3 host/make_cube_mesh.py 2` from `c/` |
 | `c/host/goldens/*.png` | the C renderer | `pnpm goldens:update` in `ts/` (only for a change you meant) |
 
@@ -105,7 +107,9 @@ What to check at each step, and what the steps do not list: [`docs/recipes/add-a
 2. Add its row to `AVATAR_SHAPE_TABLE` in `ts/src/avatar/shapes.ts`: the signed distance function,
    the rest pose, the turn set, the face layout and the size.
 3. `pnpm bake:avatar` in `ts/`: it bakes the meshes for the web, the watch and the desktop, and
-   fails when a mesh leaves its surface or its outline passes the limits.
+   fails when a mesh leaves its surface or its outline passes the limits. Then add the shape's row to
+   `ACCESSORY_WEAR` in `ts/src/avatar/accessoryWear.ts` and run `pnpm bake:accessories`: it seats the
+   body accessories on the new shape and fails while one crosses its eyes or sinks too deep.
 4. `c/host/sync_faces.sh`: the shape's row in the C header.
 5. In C: raise `MIND_CUBO_AVATAR_COUNT` in `c/include/mind_cubo.h` and `MIND_FACE_AVATAR_COUNT` in
    `c/desktop/include/mind_face.h`, and add the id to `NAMES` in `c/src/mc_avatar.c` (a compile-time

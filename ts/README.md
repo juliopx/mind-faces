@@ -328,6 +328,36 @@ pnpm bake:avatar --check   # fails while a committed output differs from a fresh
 one is stale, and rebakes three shapes (cubo, bola, tetrakonpeito) to compare byte for byte
 (`AVATAR_BAKE_FULL=1`: all 14). Inputs and outputs are LF on every platform (`../.gitattributes`).
 
+## The accessory bake
+
+`tools/accessory-bake.ts` builds the eight body accessories (`copa`, `gorro`, `boina`, `corona`, `lazo`,
+`brote`, `pajarita`, `bufanda`; `src/avatar/accessoryWear.ts`) from the accessories prototype's builders
+(`tools/accessoryBuild.ts`) and seats them on every body (`tools/accessorySeat.ts`, the prototype's
+`seatHat`, `seatFlat` and `mountFor`) at two levels of detail: the web's and the desktop library's, as
+drawn in the prototype, and the watch's (head at most 200 triangles, neck 250). It writes one module per
+accessory (`src/avatar/accessories/<id>.ts`: int16 positions, octahedral normals and a part byte per
+vertex, `src/avatar/accessoryCodec.ts`), the rest outlines per shape and accessory
+(`src/avatar/accessorySilhouettes.ts`) and the C tables (`../c/src/mc_mesh_accessories.h`, `_l3.c` for the
+watch and `_l4.c` for the desktop library: about 106 KB and 216 KB of flash, the scarf most of it). A
+mounted accessory is one mesh and a mount per body; the scarf is built on each body, one topology with
+its own vertices. The bodies that roll (cubo, cojín) also get a track per axis of their rest frame: the
+seat every eighth of a quarter turn, which a renderer blends between (`rollTrackPhase`).
+
+It fails (exit 1) when a part is not closed, a level is over its triangle budget, an accessory goes
+deeper into a body than its sink, a track's ends are not the rest mount, an accessory covers an eye at
+rest or at any moment of a roll, or the bow faces the viewer flat-on. Its own command and hash, apart from
+the avatar bake: it reads the bodies' distance functions but never touches their meshes. A few seconds.
+
+```sh
+pnpm bake:accessories           # bakes, checks and writes the outputs
+pnpm bake:accessories --check   # fails on a check or while a committed output differs from a fresh bake
+```
+
+The hash covers `ACCESSORY_BAKE_INPUTS` (`tools/accessoryBakeOutputs.ts`, read with LF line ends);
+`test/accessoryBake.test.ts` fails while an output is stale, rebakes every accessory to compare byte for
+byte, and checks the committed data again: closed, budgets, depth, track ends, the eyes along every roll,
+the bow.
+
 ## The C header
 
 `c/mind_faces.h` holds the library's numbers for a C engine (`mind_cubo`, in `../c`): motion, mouth,

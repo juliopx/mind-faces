@@ -46,8 +46,27 @@ Everything lives in `ts/src/cube/accessoryFace.ts` and its C port `c/src/mc_accf
 
 ## A body accessory (`head`, `neck`)
 
-*This section is filled in by the change that draws the body accessories.* Until then a head or neck
-accessory is stored and coloured but not drawn, on the web and in C.
+A body accessory is baked ahead of time and drawn from what the bake writes ([`design.md`](../design.md),
+"Body accessories: baked anchors and tracks"). *How it is drawn is filled in by the change that draws
+the body accessories;* until then a head or neck accessory is stored, coloured and baked, but not drawn.
+
+**The bake.**
+
+- **The mesh.** Add its builder to `ts/tools/accessoryBuild.ts` (`lathe`, `blob`, `tube` and `slab` are
+  there) for both levels of detail: the web's, as drawn, and the watch's, within its budget
+  (`TRIANGLE_BUDGET`: head 200 triangles, neck 250). Every part must be closed: a ribbon or a leaf is a
+  thin slab, never a single-sided sheet. Name its parts with their colour role (`main`, `dark`, `accent`).
+- **The seat.** Add the id to `BODY_ACCESSORIES` (`ts/src/avatar/accessoryWear.ts`, in catalogue order),
+  its entry in `BUILDERS` (`ts/tools/accessoryBuild.ts`) and its `SEAT_SPECS` row
+  (`ts/tools/accessorySeat.ts`): a hat with its
+  brim ring, sink and stretch; a flat thing with its place; or a new kind, which is a change to
+  `mountFor`.
+- **`pnpm bake:accessories`.** It exits 0 and logs the triangles, the deepest point and any lift. A
+  failure names the shape: over an eye (at rest or along a roll), too deep, not closed, over budget.
+  Tune the seat, never the limits. Then look at it on all 14 bodies and along the cube's rolls (the
+  silhouettes and, once drawn, the golden sheets): numbers passing is not the same as sitting well.
+- **The C tables.** `mc_mesh_accessories_l3.c` (the watch) and `_l4.c` (the desktop) are written by the
+  bake; the watch's flash is the budget to watch (the log prints each accessory's bytes).
 
 ## When to ask the maintainer
 
