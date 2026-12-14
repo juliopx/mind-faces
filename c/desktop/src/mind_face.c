@@ -49,10 +49,12 @@ struct mind_face {
     mind_cubo_glyph_t check;   /* to tell whether an expression can be drawn */
     int size;
     mind_cubo_target_t out;    /* the pixels the host reads */
-    void *mesh_work;
+    void *mesh_work;           /* the cube's mesh, bare (the mesh body undressed) */
     int mesh_body;             /* created with the mesh body (MIND_FACE_BODY_MESH) */
-    void *avatar_work;         /* any shape's work memory (mind_face_set_avatar), from its first call */
-    size_t avatar_bytes;
+    void *avatar_work;         /* any shape's work memory (mind_face_set_avatar), from its first call, */
+    size_t avatar_bytes;       /* bare, or dressed from the first head or neck accessory on */
+    int shape;                 /* the shape set */
+    int dressed;               /* a head or neck accessory was worn: the work memory has room for them */
     /* motion blur */
     int blur;                  /* sub-frames per advance (1: off) */
     mind_cubo_target_t sub;    /* the engine's sub-frame */
@@ -110,9 +112,9 @@ mind_face *mind_face_create(const mind_face_config *config)
     f->blur = 1;
     f->mesh_body = config->body == MIND_FACE_BODY_MESH;
     if (f->mesh_body) {
-        /* room for the body accessories too (mind_face_set_accessory's head and neck) */
+        /* bare: a head or neck accessory grows it (dress) */
         const mind_cubo_mesh_t *mesh = mind_cubo_mesh_cube();
-        const size_t need = mc_body_dressed_work_size(mesh);
+        const size_t need = mind_cubo_mesh_work_size(mesh);
         f->mesh_work = malloc(need);
         if (f->mesh_work) mind_cubo_set_mesh(mesh, f->mesh_work, need);
     } else {
@@ -197,9 +199,45 @@ void mind_face_set_spin(mind_face *f, int on)
     if (f) mind_cubo_anim_set_spin(&f->anim, on != 0);
 }
 
+/* The shape's work memory: the cube's own (bare, the mesh body) or the avatars' buffer, grown to
+ * `need` (a new one given to the engine before the old is freed). */
+static int set_shape_work(mind_face *f, mind_cubo_anim_t *anim, int shape)
+{
+    if (shape == 0 && !f->mesh_body) return mind_cubo_set_avatar(anim, 0, NULL, 0); /* the flat cube: never dressed */
+    if (shape == 0 && !f->dressed) return mind_cubo_set_avatar(anim, 0, f->mesh_work, mind_cubo_mesh_work_size(mind_cubo_mesh_cube()));
+    const size_t need = f->dressed ? mind_cubo_avatar_work_size() : mind_cubo_avatar_work_size_bare();
+    if (f->avatar_bytes < need) {
+        void *work = malloc(need);
+        if (!work) return 0;
+        if (!mind_cubo_set_avatar(anim, shape, work, need)) { free(work); return 0; }
+        free(f->avatar_work);
+        f->avatar_work = work;
+        f->avatar_bytes = need;
+        return 1;
+    }
+    return mind_cubo_set_avatar(anim, shape, f->avatar_work, f->avatar_bytes);
+}
+
+size_t mind_face_work_bytes(const mind_face *f)
+{
+    if (!f) return 0;
+    if (f->shape == 0 && !f->mesh_body) return 0;
+    return f->shape == 0 && !f->dressed ? mind_cubo_mesh_work_size(mind_cubo_mesh_cube()) : f->avatar_bytes;
+}
+
 int mind_face_set_accessory(mind_face *f, int slot, int index, uint32_t rgb)
 {
-    return f && mind_cubo_anim_set_accessory(&f->anim, slot, index, rgb);
+    if (!f) return 0;
+    const int body = (slot == MIND_CUBO_SLOT_HEAD || slot == MIND_CUBO_SLOT_NECK) && index >= 0 && index < MIND_CUBO_ACCESSORY_COUNT
+                     && mind_cubo_accessory_slot(index) == slot;
+    if (body && !f->dressed) {
+        /* the first body accessory: the work memory grows to hold them (with a mesh drawn now, the same
+         * shape set again, the renderer's alone: the motion keeps its turn; the flat cube, from the
+         * next shape on) */
+        f->dressed = 1;
+        if ((f->mesh_body || f->shape != 0) && !set_shape_work(f, NULL, f->shape)) { f->dressed = 0; return 0; }
+    }
+    return mind_cubo_anim_set_accessory(&f->anim, slot, index, rgb);
 }
 
 void mind_face_set_accessory_tint(mind_face *f, int on)
@@ -211,18 +249,12 @@ int mind_face_set_avatar(mind_face *f, int shape)
 {
     if (!f) return 0;
     if (shape < 0 || shape >= MIND_CUBO_AVATAR_COUNT) shape = 0; /* as the engine: a newer server's shape is the cube */
-    if (shape == 0) {
-        /* the cube as created: flat, or the hand-built mesh in its own work memory (and its face) */
-        return f->mesh_body ? mind_cubo_set_avatar(&f->anim, 0, f->mesh_work, mc_body_dressed_work_size(mind_cubo_mesh_cube()))
-                            : mind_cubo_set_avatar(&f->anim, 0, NULL, 0);
-    }
-    if (f->size > MIND_FACE_MAX_MESH_SIZE) return 0;
-    if (!f->avatar_work) {
-        f->avatar_bytes = mind_cubo_avatar_work_size();
-        f->avatar_work = malloc(f->avatar_bytes);
-        if (!f->avatar_work) return 0;
-    }
-    return mind_cubo_set_avatar(&f->anim, shape, f->avatar_work, f->avatar_bytes);
+    /* the cube as created: flat, or the hand-built mesh (in its own work memory bare, in the avatars'
+     * dressed); any other shape in the avatars' work memory */
+    if (shape != 0 && f->size > MIND_FACE_MAX_MESH_SIZE) return 0;
+    if (!set_shape_work(f, &f->anim, shape)) return 0;
+    f->shape = shape;
+    return 1;
 }
 
 void mind_face_set_palette(mind_face *f, const uint32_t body[6], const uint32_t accent[6])

@@ -548,6 +548,53 @@ static void test_body_accessories(void)
     }
 }
 
+/* The body accessories' work memory: bare until the first head or neck accessory, then grown to the
+ * dressed size (mind_cubo_avatar_work_size) and kept; the shape set again for the renderer alone, so a
+ * turn goes on. */
+static void test_body_accessory_memory(void)
+{
+    const size_t cube = mind_cubo_mesh_work_size(mind_cubo_mesh_cube()), bare = mind_cubo_avatar_work_size_bare(),
+                 dressed = mind_cubo_avatar_work_size();
+    CHECK(cube < bare && bare < dressed, "work memory: the cube %zu < any shape bare %zu < dressed %zu", cube, bare, dressed);
+    mind_face *f = make(256, 7, MIND_FACE_BODY_MESH, 0);
+    if (!f) { CHECK(0, "a mesh face"); return; }
+    CHECK(mind_face_work_bytes(f) == cube, "the mesh cube starts bare (%zu)", mind_face_work_bytes(f));
+    CHECK(mind_face_set_accessory(f, 1, 6, 0xffffffffu) && mind_face_work_bytes(f) == cube, "glasses need no more (%zu)", mind_face_work_bytes(f));
+    const size_t row = mind_face_row_bytes(f) * (size_t)mind_face_height(f);
+    uint8_t *before = malloc(row);
+    mind_face_advance(f, 300);
+    memcpy(before, mind_face_pixels(f), row);
+    CHECK(mind_face_set_accessory(f, 0, 0, 0xffffffffu) && mind_face_work_bytes(f) == dressed, "a hat grows it to the dressed size (%zu)",
+          mind_face_work_bytes(f));
+    mind_face_advance(f, 16);
+    long diff = 0;
+    for (size_t k = 0; k < row; k++) diff += mind_face_pixels(f)[k] != before[k];
+    CHECK(diff > 1500, "the hat is drawn at once (%ld bytes changed)", diff);
+    CHECK(mind_face_set_avatar(f, 6) && mind_face_work_bytes(f) == dressed && mind_face_set_avatar(f, 0) && mind_face_work_bytes(f) == dressed,
+          "dressed, every shape and the cube keep the dressed work memory");
+    mind_face_destroy(f);
+
+    f = make(256, 7, MIND_FACE_BODY_FLAT, 0);
+    if (!f) { CHECK(0, "a flat face"); free(before); return; }
+    CHECK(mind_face_set_accessory(f, 0, 2, 0xffffffffu) && mind_face_work_bytes(f) == 0, "the flat cube wears a hat with no work memory");
+    CHECK(mind_face_set_avatar(f, 6) && mind_face_work_bytes(f) == dressed, "then a shape is set up dressed (%zu)", mind_face_work_bytes(f));
+    mind_face_destroy(f);
+
+    f = make(256, 7, MIND_FACE_BODY_FLAT, 0);
+    if (!f) { CHECK(0, "a flat face"); free(before); return; }
+    CHECK(mind_face_set_avatar(f, 6) && mind_face_work_bytes(f) == bare, "a shape starts bare (%zu)", mind_face_work_bytes(f));
+    mind_face_set_state(f, MIND_FACE_THINKING);
+    mind_face_advance(f, 120);
+    const int turning = mind_face_anim(f)->turning;
+    CHECK(turning, "a state change turns the shape");
+    CHECK(mind_face_set_accessory(f, 3, 13, 0xffffffffu) && mind_face_work_bytes(f) == dressed, "a scarf grows it (%zu)", mind_face_work_bytes(f));
+    CHECK(mind_face_anim(f)->turning == turning && mind_face_anim(f)->avatar == 6, "the turn goes on through the growth");
+    mind_face_advance(f, 16);
+    CHECK(mind_cubo_avatar_drawn() == 6, "the same shape drawn, dressed");
+    mind_face_destroy(f);
+    free(before);
+}
+
 /* The avatar shapes: each drawn (level 4) and set again with no stale pixels; refused where it must be;
  * back to the cube draws what a face that never left it draws. */
 static void test_avatars(void)
@@ -614,6 +661,7 @@ int main(void)
     test_accessories();
     test_face_accessories();
     test_body_accessories();
+    test_body_accessory_memory();
     test_avatars();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

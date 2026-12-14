@@ -266,6 +266,6 @@ ranges are two runs of the same scene.)
 Without blur only what changed is drawn: the inside of the cube is filled as runs, and the edges and
 features are computed pixel by pixel. With blur, each sub-frame is drawn and summed in full over the
 region the cube covers, which is why blur grows with the area. Memory: 4 bytes per pixel, plus 12 bytes
-per pixel with blur on. The mesh body needs about 37 KB more, 148 KB with room for its body accessories
-(the mesh cube, at the library's level of detail); a shape of `mind_face_set_avatar` 570 KB, its first
-time (`mind_cubo_avatar_work_size`, any shape in any body accessories).
+per pixel with blur on. The mesh body needs about 37 KB more (the mesh cube, bare); a shape of `mind_face_set_avatar` 461 KB, its
+first time (`mind_cubo_avatar_work_size_bare`). The first head or neck accessory grows either to 570 KB
+(`mind_cubo_avatar_work_size`, any shape in any body accessories), once, and the face keeps it.
