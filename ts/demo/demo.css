@@ -300,14 +300,18 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; z-index: 30; point
 
 /* Every shape in every state. */
 .matrix-scroll { display: grid; gap: 28px; }
-.matrix { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.matrix { border-collapse: collapse; width: 100%; table-layout: fixed;
+  /* A column's width in each layout, and its header's longest word in em of the mono type (9 letters × 0.6em,
+     with room for a scrollbar the viewport counts): the headers shrink, to 9px at least, rather than overlap. */
+  --matrix-col: calc((100vw - 2 * var(--gutter)) / 6); --matrix-word: 5.8; }
 .matrix th { font: 400 11.5px/1.25 var(--font-mono); color: var(--dim); text-align: center; padding: 4px 2px; }
 .matrix td { padding: 2px 0; text-align: center; line-height: 0; }
-.matrix thead th { position: sticky; top: calc(var(--hdr) + 4px); z-index: 5; background: var(--canvas); padding-block: 8px; }
+.matrix thead th { position: sticky; top: calc(var(--hdr) + 4px); z-index: 5; background: var(--canvas); padding-block: 8px;
+  font-size: clamp(9px, calc((var(--matrix-col) - 4px) / var(--matrix-word)), 11.5px); }
 .matrix-wide thead th { position: static; }
 .matrix .matrix-shape { text-align: left; color: var(--ink); padding: 16px 0 2px 4px; }
 /* A face of the grid fits its column on a narrow phone (lg is 32px of type in a 1.88em box). */
-.matrix .face-lg { font-size: min(32px, calc((100vw - 2 * var(--gutter)) / 6 / 1.88)); }
+.matrix .face-lg { font-size: min(32px, calc(var(--matrix-col) / 1.88)); }
 
 /* The performance box (perf.tsx): closed, one small control where it is placed; open, a panel in a corner. */
 .perf { font: 400 11px/1.5 var(--font-mono); }
@@ -429,6 +433,7 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; z-index: 30; point
   .step-copy, .idea-copy { position: sticky; top: calc(var(--hdr) + 24px); }
   .pieces { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: clamp(32px, 5vw, 80px); }
   .matrix-scroll { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: clamp(32px, 5vw, 80px); }
+  .matrix { --matrix-col: calc((100vw - 2 * var(--gutter) - clamp(32px, 5vw, 80px)) / 12); }
   .matrix .face-lg { font-size: 32px; }
   .foot { grid-template-columns: 1fr; }
 }
@@ -438,4 +443,6 @@ body::before { content: ''; position: fixed; inset: 0 0 auto; z-index: 30; point
   .matrix-scroll { grid-template-columns: minmax(0, 1fr); }
   .matrix-wide th[scope='row'] { text-align: right; padding-right: 14px; width: 84px; color: var(--ink); }
   .matrix-wide thead th { vertical-align: bottom; }
+  /* 14 shapes beside the 84px of the states; the longest name's word is 11 letters ("Marshmallow"). */
+  .matrix-wide { --matrix-col: calc((min(100vw, var(--page) + 2 * var(--gutter)) - 2 * var(--gutter) - 84px) / 14); --matrix-word: 7; }
 }
