@@ -3768,6 +3768,13 @@ static uint64_t frame_hash(const uint16_t *p, size_t n)
     return h;
 }
 
+static uint64_t bytes_hash(const uint8_t *p, size_t n)
+{
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = 0; i < n; i++) { h ^= p[i]; h *= 1099511628211ull; }
+    return h;
+}
+
 /* Only the rows where the face changed are drawn again (mind_cubo_frame_rows), over the body the buffer
  * holds; the frame is the whole redraw's, and mind_cubo_frames_differ boxes what changed. */
 static void test_changed_rows(void)
@@ -3902,13 +3909,17 @@ static void test_changed_rows(void)
     /* through the two buffers (mind_cubo_swap_*): a dressed avatar that keeps still talks, blinks and
      * breathes by whole pixels, and its body turns once. What changes on the screen is inside the
      * rectangle each present returns, a mouth sends a small one, the frame after the turn draws only
-     * the face's rows (the other buffer catches up with a copy), and every frame is the whole redraw's */
-    {
+     * the face's rows (the other buffer catches up with a copy), and every frame is the whole redraw's.
+     * With 16-bit pixels and with 32-bit ones (the copy takes whole pixels). */
+    for (int deep = 0; deep < 2; deep++) {
         enum { N = 40, TURN = 20 };
+        const mind_cubo_format_t format = deep ? MIND_CUBO_XRGB8888 : MIND_CUBO_RGB565;
+        const size_t bytes = deep ? 4 : 2, line = (size_t)W * bytes;
         static mind_cubo_anim_t anim;
         static mind_cubo_scene_t want[N];
         uint64_t got[N];
-        uint16_t *screen[2] = {calloc(px, 2), calloc(px, 2)};
+        uint8_t *two[2] = {calloc(px, bytes), calloc(px, bytes)}, *whole_ref = malloc(px * bytes);
+        uint8_t *screen[2] = {calloc(px, bytes), calloc(px, bytes)};
         int whole = 0, small = 0, unsent = 0, bad_frames = 0, moved = 0;
         mind_cubo_anim_init(&anim, MIND_CUBO_IDLE, 7);
         CHECK(mind_cubo_set_avatar(&anim, 3, work, need), "malvavisco");
@@ -3923,9 +3934,8 @@ static void test_changed_rows(void)
         mind_cubo_scene_t sc = *mind_cubo_anim_scene(&anim);
         const float open = sc.blink;
         mind_cubo_swap_t sw;
-        memset(buf[0], 0, px * 2); memset(buf[1], 0, px * 2);
         mind_cubo_invalidate();
-        mind_cubo_swap_init(&sw, buf[0], buf[1], W, H, W, MIND_CUBO_RGB565);
+        mind_cubo_swap_init(&sw, two[0], two[1], W, H, W, format);
         for (int i = 0; i < N; i++) {
             sc.mouth_open = 0.5f + 0.4f * sinf((float)i * 0.9f);
             sc.blink = i % 7 == 3 ? 0.2f : open;
@@ -3944,31 +3954,33 @@ static void test_changed_rows(void)
             moved += sw.dy != dy;
             if (sent && sw.dy == dy && (u[2] - u[0]) * (u[3] - u[1]) * 8 < (int)px) small++;
             mc_split_breath(&sc, box, true, &want[i]);
-            got[i] = frame_hash(buf[sw.shown], px);
+            got[i] = bytes_hash(two[sw.shown], px * bytes);
+            if (deep) continue;
             /* the screen: the shown buffer `dy` rows down; what changed on it was sent */
-            uint16_t *const now = screen[1], *const before = screen[0];
+            uint8_t *const now = screen[1], *const before = screen[0];
             for (int y = 0; y < H; y++) {
                 const int from = y - sw.dy;
-                if (from >= 0 && from < H) memcpy(&now[(size_t)y * W], &buf[sw.shown][(size_t)from * W], (size_t)W * 2);
-                else memset(&now[(size_t)y * W], 0, (size_t)W * 2);
+                if (from >= 0 && from < H) memcpy(&now[(size_t)y * line], &two[sw.shown][(size_t)from * line], line);
+                else memset(&now[(size_t)y * line], 0, line);
             }
             for (int y = 0; y < H; y++)
                 for (int x = 0; x < W; x++)
-                    if (now[y * W + x] != before[y * W + x] && (!sent || x < u[0] || x >= u[2] || y < u[1] || y >= u[3])) unsent++;
+                    if (memcmp(&now[(size_t)y * line + (size_t)x * bytes], &before[(size_t)y * line + (size_t)x * bytes], bytes)
+                        && (!sent || x < u[0] || x >= u[2] || y < u[1] || y >= u[3])) unsent++;
             screen[0] = now; screen[1] = before;
         }
         for (int i = 0; i < N; i++) {
-            const mind_cubo_target_t t = {ref, W, H, W, MIND_CUBO_RGB565};
-            memset(ref, 0, px * 2);
+            const mind_cubo_target_t t = {whole_ref, W, H, W, format};
+            memset(whole_ref, 0, px * bytes);
             mind_cubo_invalidate();
             mind_cubo_render(&want[i], face, &t, box, W / 2, H / 2);
-            if (frame_hash(ref, px) != got[i]) bad_frames++;
+            if (bytes_hash(whole_ref, px * bytes) != got[i]) bad_frames++;
         }
-        CHECK(whole == 3, "the body is drawn whole in each buffer once and when it turns, not the frame after (%d times)", whole);
-        CHECK(bad_frames == 0, "a frame shown from two buffers = the whole redraw (%d of %d differ)", bad_frames, N);
+        CHECK(whole == 3, "%d-bit: the body is drawn whole in each buffer once and when it turns, not the frame after (%d times)", (int)bytes * 8, whole);
+        CHECK(bad_frames == 0, "%d-bit: a frame shown from two buffers = the whole redraw (%d of %d differ)", (int)bytes * 8, bad_frames, N);
         CHECK(unsent == 0, "what changes on the screen is in the rectangle sent (%d pixels outside)", unsent);
         CHECK(moved >= 4 && small * 2 > N, "a mouth sends under an eighth of the screen (%d of %d frames; the breath moved %d times)", small, N, moved);
-        free(screen[0]); free(screen[1]);
+        free(two[0]); free(two[1]); free(whole_ref); free(screen[0]); free(screen[1]);
     }
 
     if (was_on) {

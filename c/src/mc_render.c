@@ -2097,7 +2097,8 @@ bool mc_frame_catch_up(const mind_cubo_scene_t *sc, const mind_cubo_target_t *fr
     const int a = held_slot(from), b = held_slot(to);
     if (a < 0 || b < 0 || a == b || !same_view(a, b)) return false;
     if (!same_body(&dirty[a].scene, sc) || same_body(&dirty[b].scene, sc)) return false;
-    const int bytes = to->format == MIND_CUBO_RGB888 ? 3 : to->format == MIND_CUBO_RGBA8888_PREMUL ? 4 : 2;
+    const int bytes = to->format == MIND_CUBO_RGB888 ? 3
+        : to->format == MIND_CUBO_RGB565 || to->format == MIND_CUBO_RGB565_SWAPPED ? 2 : 4;
     const size_t line = (size_t)to->stride * (size_t)bytes;
     for (int ry = 0; ry < dirty[a].box; ry++) {
         const int y = dirty[a].top + ry;
