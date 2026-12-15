@@ -647,41 +647,32 @@ static void test_frame_wake(void)
 }
 
 /* Whether whole frames are too slow for the rate asked (mc_frame_slow): what the drawing task goes by
- * to draw a fast move as drafts. */
+ * to draw a fast move as drafts. It goes by the quickest whole frame it has seen. */
 static void test_frame_slow(void)
 {
-    uint8_t v = 0;
-    bool slow = false;
-    slow = mc_frame_slow(slow, &v, 20000, 40000);
-    CHECK(!slow, "a whole frame within the period: no drafts");
-    slow = mc_frame_slow(slow, &v, 40000, 40000);
-    CHECK(!slow, "exactly the period: still in time");
-    slow = mc_frame_slow(slow, &v, 48000, 40000);
-    CHECK(!slow && v == 0, "up to a quarter over the period: it keeps what it held (fast)");
-    slow = mc_frame_slow(slow, &v, 61000, 40000);
-    CHECK(!slow && v == 1, "one frame far over the period: not yet (something else may have delayed it)");
-    slow = mc_frame_slow(slow, &v, 30000, 40000);
-    CHECK(!slow && v == 0, "a frame in time after it: the count starts again");
-    slow = mc_frame_slow(slow, &v, 61000, 40000);
-    slow = mc_frame_slow(slow, &v, 45000, 40000);
-    CHECK(!slow && v == 0, "a near one between two slow ones: the count starts again too");
-    slow = mc_frame_slow(slow, &v, 61000, 40000);
-    slow = mc_frame_slow(slow, &v, 75000, 40000);
-    CHECK(slow, "two in a row far over the period: slow, drafts from now on");
-    slow = mc_frame_slow(slow, &v, 61000, 40000);
-    CHECK(slow, "and it stays slow while they are");
-    slow = mc_frame_slow(slow, &v, 50000, 40000);
-    CHECK(slow, "a quarter over the period: it keeps what it held (slow)");
-    slow = mc_frame_slow(slow, &v, 50001, 40000);
-    CHECK(slow, "a hair more: slow");
-    slow = mc_frame_slow(slow, &v, 39000, 40000);
-    CHECK(!slow && v == 0, "one whole frame in time: fast again at once");
-    slow = mc_frame_slow(slow, &v, 61000, 33000);
-    slow = mc_frame_slow(slow, &v, 41000, 33000);
-    CHECK(!slow, "against a shorter period, 41 ms is only near");
-    slow = mc_frame_slow(slow, &v, 42000, 33000);
-    slow = mc_frame_slow(slow, &v, 42000, 33000);
-    CHECK(slow, "and 42 ms twice is slow");
+    uint32_t best = 0;
+    uint8_t seen = 0;
+    CHECK(!mc_frame_slow(&best, &seen, 61000, 40000), "the first whole frame, slow: not yet known");
+    CHECK(!mc_frame_slow(&best, &seen, 75000, 40000), "the second, slow: not yet");
+    CHECK(mc_frame_slow(&best, &seen, 64000, 40000) && best == 61000, "the third, and the quickest of them far over the period: drafts");
+    CHECK(mc_frame_slow(&best, &seen, 272000, 40000), "it stays slow while they are");
+    CHECK(mc_frame_slow(&best, &seen, 50001, 40000), "the quickest a hair over a period and a quarter: still slow");
+    CHECK(!mc_frame_slow(&best, &seen, 50000, 40000), "one whole frame within a period and a quarter: this drawing keeps up, whole frames");
+    CHECK(!mc_frame_slow(&best, &seen, 93000, 40000) && !mc_frame_slow(&best, &seen, 272000, 40000) && !mc_frame_slow(&best, &seen, 84000, 40000),
+          "and late frames after it (the device busy with something else) do not bring the drafts back");
+    best = 0; seen = 0; /* another avatar: from the start */
+    CHECK(!mc_frame_slow(&best, &seen, 80000, 40000) && !mc_frame_slow(&best, &seen, 20000, 40000) && !mc_frame_slow(&best, &seen, 90000, 40000)
+          && best == 20000, "a bare shape whose first frames were late but for one: whole frames");
+    for (int i = 0; i < 300; i++) mc_frame_slow(&best, &seen, 95000, 40000);
+    CHECK(!mc_frame_slow(&best, &seen, 95000, 40000) && seen == 255, "however many late frames follow (the count stops at 255)");
+    best = 0; seen = 0;
+    mc_frame_slow(&best, &seen, 42000, 33000);
+    mc_frame_slow(&best, &seen, 41250, 33000);
+    CHECK(!mc_frame_slow(&best, &seen, 42000, 33000), "against a shorter period, 41.25 ms is just within a period and a quarter");
+    best = 0; seen = 0;
+    mc_frame_slow(&best, &seen, 42000, 33000);
+    mc_frame_slow(&best, &seen, 41251, 33000);
+    CHECK(mc_frame_slow(&best, &seen, 42000, 33000), "and a hair more is slow");
 }
 
 static void test_swap_threads(void)

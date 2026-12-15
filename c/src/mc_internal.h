@@ -384,11 +384,13 @@ uint32_t mc_frame_wake(uint32_t now, uint32_t wake, uint32_t period);
  *  the one asked; a frame far behind is followed by a period's worth of that, not by a burst. */
 uint32_t mc_frame_chain(uint32_t now, uint32_t wake, uint32_t period);
 /* The drawing task's: whether whole frames are too slow for the rate asked, so that a fast move is
- * worth drawing as drafts. `slow` is what it held, and a whole frame that took `us` of work against
- * a period of `period_us` tells: within the period, fast at once; up to a quarter over it (a fifth
- * of the rate lost), what it held; beyond, slow at the second such frame in a row (`*votes` counts
- * them), so that one frame something else delayed does not turn the next move into drafts. */
-bool mc_frame_slow(bool slow, uint8_t *votes, uint32_t us, uint32_t period_us);
+ * worth drawing as drafts. A whole frame took `us` of work; `*best_us` keeps the quickest of the
+ * `*seen` so far (both 0 to start again: another avatar, other accessories, another rate). Slow: from
+ * the third whole frame on, while even the quickest took over a period and a quarter (a fifth of the
+ * rate lost). The quickest, because whatever else the device is doing (a radio that starts, the
+ * screen's refresh) only ever makes a frame longer: a frame that kept up once shows that this drawing
+ * can, and a few late ones must not turn a sharp move into drafts. */
+bool mc_frame_slow(uint32_t *best_us, uint8_t *seen, uint32_t us, uint32_t period_us);
 /* How the frame just prepared is drawn: its whole box at its whole size, a draft of it, or only the
  * rows where the face changed. */
 enum { MC_FRAME_PART, MC_FRAME_WHOLE, MC_FRAME_DRAFT };

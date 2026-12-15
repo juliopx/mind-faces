@@ -193,11 +193,9 @@ uint32_t mc_frame_chain(uint32_t now, uint32_t wake, uint32_t period)
     return now - wake < 2 * period ? wake + period : now - period;
 }
 
-bool mc_frame_slow(bool slow, uint8_t *votes, uint32_t us, uint32_t period_us)
+bool mc_frame_slow(uint32_t *best_us, uint8_t *seen, uint32_t us, uint32_t period_us)
 {
-    if (us <= period_us) { *votes = 0; return false; }                    /* in time: fast, at once */
-    if (us <= period_us + period_us / 4) { *votes = 0; return slow; }     /* near: what it held */
-    if (slow || ++*votes < 2) return slow;
-    *votes = 0;
-    return true;
+    if (*seen < 255) ++*seen;
+    if (*seen == 1 || us < *best_us) *best_us = us;
+    return *seen >= 3 && *best_us > period_us + period_us / 4;
 }
