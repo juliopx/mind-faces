@@ -3399,8 +3399,8 @@ static void test_avatars(void)
         CHECK(odd > 0, "an odd band list was found (%d triangles)", odd);
         mind_cubo_set_avatar(NULL, 0, NULL, 0);
     }
-    CHECK(need == 192092, "the level 3 work memory is the header's 192,092 bytes (%zu)", need);
-    CHECK(mind_cubo_avatar_work_size_bare() == 134084, "the level 3 bare work memory is the header's 134,084 bytes (%zu)",
+    CHECK(need == 176456, "the level 3 work memory is the header's 176,456 bytes (%zu)", need);
+    CHECK(mind_cubo_avatar_work_size_bare() == 122716, "the level 3 bare work memory is the header's 122,716 bytes (%zu)",
           mind_cubo_avatar_work_size_bare());
     for (int s = 0; s < MIND_CUBO_AVATAR_COUNT; s++) {
         CHECK(mind_cubo_set_avatar(NULL, s, work, mind_cubo_avatar_work_size_bare()), "shape %d set with the bare work memory", s);

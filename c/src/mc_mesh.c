@@ -26,6 +26,15 @@
 
 #define BAND 8 /* rows per band */
 #define BAND_AT (MC_BODY_ROWS / BAND + 2) /* the bands' starts, and the end */
+typedef char mc_bands_fit[MC_BODY_ROWS / BAND <= 255 ? 1 : -1]; /* a band's number in 8 bits (B.tri_bands) */
+/* A vertex on the box, 1/16 px, kept in 16 bits: 2,047 px either way, far past any box a mesh is drawn
+ * in (MC_BODY_ROWS) and the accessories around it. */
+#define VERT_MAX 32767
+static inline int16_t vert16(float v)
+{
+    const int32_t i = (int32_t)v;
+    return (int16_t)(i > VERT_MAX ? VERT_MAX : (i < -VERT_MAX ? -VERT_MAX : i));
+}
 /* The steepest fresnel a triangle keeps, 20.12 per 1/16 px: across, its step per pixel (16 times
  * it) must stay under 2^31; down, it must fit in an int32. A triangle whose fresnel changes faster
  * is a sliver a fraction of a pixel across: drawn flat, at its mean. */
@@ -35,15 +44,15 @@
 /* A triangle facing the viewer, as the rows need it: between its upper and lower corners runs its
  * long edge; on the other side, one edge down to the middle corner and another from there on. */
 typedef struct {
-    int16_t y0, y1;          /* the rows whose pixel centres it holds */
-    int16_t ytop, ymid;      /* 1/16 px */
-    int32_t xtop, xmid;      /* 1/256 px */
+    int16_t ytop, ymid, ybot; /* 1/16 px: it holds the pixel centres of the rows with ytop <= cy < ybot */
+    int16_t xtop, xmid;      /* 1/16 px (x 16: the 1/256 px the edges are followed in) */
     float s_long, s_up, s_low; /* each edge's dx/dy from its upper end (1/256 px per 1/16 px) */
     /* The fresnel (20.12): k0 + gy cy + dk px; flat: dk = gy = 0. Anchored at a corner, a thin
      * triangle's terms are far larger than their sum (the fresnel, 0..255 << 12, at the centres it
      * holds): they are added modulo 2^32, which gives that sum exactly. */
     uint32_t k0, gy, dk;
-} tri_t;
+} tri_t; /* 36 bytes: a frame writes one per triangle it shows and its rows read them back, through the
+           * watch's data cache */
 /* A silhouette edge: one side faces the viewer, the other does not. */
 typedef struct { uint16_t a, b; int16_t y0, y1; float iy, il2; } rim_t; /* 1 / its height, 1 / its length squared */
 
@@ -67,12 +76,15 @@ static struct {
     const mind_cubo_mesh_t *mesh;
     mc_body_colours_t *colours;
     uint16_t *cells;         /* MC_BODY_TASKS rows of MC_BODY_ROWS cells */
-    int32_t *vx, *vy;        /* the vertices on the box, 1/16 px */
+    int16_t *vx, *vy;        /* the vertices on the box, 1/16 px (VERT_MAX: 2,047 px either way) */
     tri_t *tri;
     rim_t *rim;
     uint16_t *in_band;       /* the triangles of each band, one band after another */
     uint16_t *rim_in_band;   /* the silhouette edges of each band, the same way */
-    uint8_t *vk, *front;     /* each vertex's fresnel; whether each triangle faces the viewer */
+    uint16_t *tri_bands;     /* per listed triangle: its first band, and its last << 8 (the lists are filled from
+                              * these 2 bytes each, not from the triangles' own records read again) */
+    uint32_t *front;         /* a bit per triangle: it faces the viewer */
+    uint8_t *vk;             /* each vertex's fresnel */
     int ntri, nrim, rim_cap, band_cap, rim_band_cap;
     bool bands;              /* false: the lists did not fit, every row looks at every triangle */
     bool rim_bands;          /* false: the edges' lists did not fit, every row looks at every edge */
@@ -101,14 +113,17 @@ static struct {
 #define DEPTH_MID 16384.0f
 #define DEPTH_MAX 32767
 enum { EDGE_OUTLINE, EDGE_INNER, EDGE_MIXED }; /* the background beyond all of it, none of it, some */
+/* A listed triangle's depth: z + gx (x - x_top) + gy (y - y_top), from its top corner (tri_t's), gx per
+ * pixel across and gy per 1/16 px down. */
+typedef struct { float z, gx, gy; } plane_t;
 static MC_COLD struct {
     float *vz;               /* per vertex: its depth, DEPTH units */
-    float *tz;               /* per listed triangle: its depth at its top corner, its step per pixel
+    plane_t *tz;             /* per listed triangle: its depth at its top corner, its step per pixel
                               * across and per 1/16 px down */
     uint16_t *owner;         /* MC_BODY_TASKS rows of MC_BODY_ROWS: the listed triangle each pixel shows */
     uint32_t *bits;          /* per task, two rows of bits: the pixels one triangle covers, and two */
-    int16_t (*box)[4];       /* per listed triangle: its x from a hair left of its leftmost corner to a
-                              * hair right of its rightmost, its top and bottom corners' y (1/16 px) */
+    int16_t (*box)[2];       /* per listed triangle: its x from a hair left of its leftmost corner to a
+                              * hair right of its rightmost (1/16 px) */
     uint8_t *inner;          /* per silhouette edge: whether the body goes on beyond it (EDGE_*) */
     uint16_t *under;         /* dressed: MC_BODY_TASKS rows, the listed triangle under each pixel's owner */
     uint16_t *mix;           /* dressed: MC_BODY_TASKS rows, each pixel's materials (mc_body_mix) */
@@ -121,8 +136,8 @@ static MC_COLD struct {
 static inline int depth_at(int ti, int cy, int x)
 {
     const tri_t *t = &B.tri[ti];
-    const float *tz = &D.tz[3 * ti];
-    const float z = tz[0] + tz[2] * (float)(cy - t->ytop) + tz[1] * ((float)x + 0.5f - (float)t->xtop * (1.0f / 256));
+    const plane_t *tz = &D.tz[ti];
+    const float z = tz->z + tz->gy * (float)(cy - t->ytop) + tz->gx * ((float)x + 0.5f - (float)(t->xtop * 16) * (1.0f / 256));
     return z <= 0 ? 0 : (z >= (float)DEPTH_MAX ? DEPTH_MAX : (int)z);
 }
 
@@ -130,8 +145,8 @@ static inline int depth_at(int ti, int cy, int x)
 static inline float depth_f(int ti, int cy, int x)
 {
     const tri_t *t = &B.tri[ti];
-    const float *tz = &D.tz[3 * ti];
-    return tz[0] + tz[2] * (float)(cy - t->ytop) + tz[1] * ((float)x + 0.5f - (float)t->xtop * (1.0f / 256));
+    const plane_t *tz = &D.tz[ti];
+    return tz->z + tz->gy * (float)(cy - t->ytop) + tz->gx * ((float)x + 0.5f - (float)(t->xtop * 16) * (1.0f / 256));
 }
 
 /* A listed triangle's fresnel at the centre of pixel x of the row whose centre is cy. */
@@ -272,8 +287,8 @@ static void totals(const mind_cubo_mesh_t *mesh, bool dress, int *nv, int *nt, i
  * triangle and per silhouette edge, and the accessories' tones (MC_ACC_TONES). */
 static size_t deep_size_of(int nv, int nt, int rims, bool dress)
 {
-    size_t n = (size_t)nv * 4 + (size_t)nt * 12 + (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2
-        + (size_t)MC_BODY_TASKS * 2 * ROW_WORDS * 4 + (size_t)nt * 8 + align4((size_t)rims);
+    size_t n = (size_t)nv * 4 + (size_t)nt * sizeof(plane_t) + (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2
+        + (size_t)MC_BODY_TASKS * 2 * ROW_WORDS * 4 + (size_t)nt * 4 + align4((size_t)rims);
     if (dress) {
         n += (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 4 + align4((size_t)nt) + align4((size_t)rims);
         n += (size_t)MC_ACC_TONES * 4;
@@ -286,12 +301,22 @@ static size_t deep_size(const mind_cubo_mesh_t *mesh)
     return deep_size_of(mesh->nverts, mesh->ntris, rim_cap_of(mesh), false);
 }
 
+/* A frame's arrays, for nv vertices and nt triangles: the vertices on the box (2 x 2 bytes), the listed
+ * triangles and the silhouette edges, their band lists, each triangle's bands, the facing bits and
+ * the vertices' fresnel. The work memory is read through the watch's data cache, a line at a time:
+ * every byte less here is one less to bring in and to write back, each frame. */
+static size_t front_words(int nt) { return ((size_t)nt + 31) / 32; }
+static size_t frame_size_of(int nv, int nt, int rims, int bands, int rim_bands)
+{
+    return sizeof(mc_body_colours_t) + (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2 + (size_t)nv * 4 + (size_t)nt * sizeof(tri_t)
+        + (size_t)rims * sizeof(rim_t) + align4((size_t)bands * 2) + align4((size_t)rim_bands * 2) + align4((size_t)nt * 2)
+        + front_words(nt) * 4 + align4((size_t)nv);
+}
+
 size_t mind_cubo_mesh_work_size(const mind_cubo_mesh_t *mesh)
 {
     if (!mesh) return 0;
-    return sizeof(mc_body_colours_t) + (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2 + (size_t)mesh->nverts * 8
-        + (size_t)mesh->ntris * sizeof(tri_t) + (size_t)rim_cap_of(mesh) * sizeof(rim_t)
-        + align4((size_t)band_cap_of(mesh) * 2) + align4((size_t)rim_band_cap_of(mesh) * 2) + align4((size_t)mesh->nverts + mesh->ntris);
+    return frame_size_of(mesh->nverts, mesh->ntris, rim_cap_of(mesh), band_cap_of(mesh), rim_band_cap_of(mesh));
 }
 
 size_t mc_body_work_size(const mind_cubo_mesh_t *mesh, bool self_hiding)
@@ -304,9 +329,7 @@ size_t mc_body_dressed_work_size(const mind_cubo_mesh_t *mesh)
     if (!mesh) return 0;
     int nv, nt, rims, bands, rim_bands;
     totals(mesh, true, &nv, &nt, &rims, &bands, &rim_bands);
-    return sizeof(mc_body_colours_t) + (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2 + (size_t)nv * 8 + (size_t)nt * sizeof(tri_t)
-        + (size_t)rims * sizeof(rim_t) + align4((size_t)bands * 2) + align4((size_t)rim_bands * 2) + align4((size_t)nv + nt)
-        + deep_size_of(nv, nt, rims, true);
+    return frame_size_of(nv, nt, rims, bands, rim_bands) + deep_size_of(nv, nt, rims, true);
 }
 
 void mind_cubo_set_mesh(const mind_cubo_mesh_t *mesh, void *work, size_t work_bytes)
@@ -330,8 +353,8 @@ bool mc_body_set_mesh(const mind_cubo_mesh_t *mesh, bool self_hiding, void *work
     uint8_t *p = work; /* the 4-byte parts first */
     B.colours = (mc_body_colours_t *)p; p += sizeof(mc_body_colours_t);
     B.cells = (uint16_t *)p; p += (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2;
-    B.vx = (int32_t *)p; p += (size_t)nv * 4;
-    B.vy = (int32_t *)p; p += (size_t)nv * 4;
+    B.vx = (int16_t *)p; p += (size_t)nv * 2;
+    B.vy = (int16_t *)p; p += (size_t)nv * 2;
     B.tri = (tri_t *)p; p += (size_t)nt * sizeof(tri_t);
     B.rim_cap = rims;
     B.rim = (rim_t *)p; p += (size_t)B.rim_cap * sizeof(rim_t);
@@ -339,18 +362,19 @@ bool mc_body_set_mesh(const mind_cubo_mesh_t *mesh, bool self_hiding, void *work
     B.in_band = (uint16_t *)p; p += align4((size_t)B.band_cap * 2); /* an odd count keeps what follows aligned */
     B.rim_band_cap = rim_bands;
     B.rim_in_band = (uint16_t *)p; p += align4((size_t)rim_bands * 2);
-    B.vk = p; p += nv;
-    B.front = p; p += align4((size_t)nv + nt) - nv;
+    B.tri_bands = (uint16_t *)p; p += align4((size_t)nt * 2);
+    B.front = (uint32_t *)p; p += front_words(nt) * 4;
+    B.vk = p; p += align4((size_t)nv);
     if (self_hiding || dress) {
         D.vz = (float *)p; p += (size_t)nv * 4;
-        D.tz = (float *)p; p += (size_t)nt * 12;
+        D.tz = (plane_t *)p; p += (size_t)nt * sizeof(plane_t);
         D.bits = (uint32_t *)p; p += (size_t)MC_BODY_TASKS * 2 * ROW_WORDS * 4;
         D.owner = (uint16_t *)p; p += (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2;
         if (dress) {
             D.under = (uint16_t *)p; p += (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2;
             D.mix = (uint16_t *)p; p += (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2;
         }
-        D.box = (int16_t(*)[4])p; p += (size_t)nt * 8;
+        D.box = (int16_t(*)[2])p; p += (size_t)nt * 4;
         D.inner = p; p += align4((size_t)rims);
         if (dress) {
             B.mat = p; p += align4((size_t)nt);
@@ -385,7 +409,8 @@ bool mc_body_aligned(void)
 #define A4(q) ((uintptr_t)(const void *)(q) % 4 == 0)
 #define A2(q) ((uintptr_t)(const void *)(q) % 2 == 0)
     if (!B.mesh) return true;
-    bool ok = A4(B.colours) && A2(B.cells) && A4(B.vx) && A4(B.vy) && A4(B.tri) && A4(B.rim) && A2(B.in_band);
+    bool ok = A4(B.colours) && A2(B.cells) && A2(B.vx) && A2(B.vy) && A4(B.tri) && A4(B.rim) && A2(B.in_band) && A2(B.tri_bands)
+        && A4(B.front);
     if (B.deep) ok = ok && A4(D.vz) && A4(D.tz) && A2(D.owner) && A2(D.box) && A4(D.bits);
     return ok;
 #undef A4
@@ -419,32 +444,81 @@ static inline int iceilf(float v) { int i = (int)v; return (float)i < v ? i + 1 
 
 #define EDGE_OUT 0.6f /* px */
 
-/* Whether the body covers a point (px): inside a listed triangle's spans at the point's own height,
- * between its top and bottom corners; the triangles of the bands of its row and the rows either side
- * (one holding no centre of the point's row may still cover it). */
-static uint8_t covered_at(float x, float y)
+/* Whether a listed triangle's spans hold a point (X in 1/256 px, Y in 1/16 px) at the point's own
+ * height, between its top and bottom corners. Its reach across comes first: of a band's triangles all
+ * but a few are elsewhere along the row, told from 4 bytes each and not from the whole triangle. */
+static inline bool tri_holds(int ti, int X, int Y)
+{
+    const int16_t *bx = D.box[ti];
+    if (X < bx[0] * 16 || X >= bx[1] * 16) return false;
+    const tri_t *t = &B.tri[ti];
+    if (Y < t->ytop || Y >= t->ybot) return false;
+    const int xl = t->xtop * 16 + (int)((float)(Y - t->ytop) * t->s_long);
+    const int xs = Y < t->ymid ? t->xtop * 16 + (int)((float)(Y - t->ytop) * t->s_up)
+                               : t->xmid * 16 + (int)((float)(Y - t->ymid) * t->s_low);
+    return X >= (xl < xs ? xl : xs) && X < (xl < xs ? xs : xl);
+}
+
+/* The bands that list every triangle that may hold a point of row py: those of its row and of the rows
+ * either side (one holding no centre of the point's row may still cover it). */
+static inline void bands_around(int py, int *b0, int *b1)
+{
+    const int r0 = py - 1 < B.clip[1] ? B.clip[1] : py - 1, r1 = py + 1 >= B.clip[3] ? B.clip[3] - 1 : py + 1;
+    *b0 = r0 / BAND; *b1 = r1 / BAND;
+}
+
+/* Whether the body covers a point (px): inside any listed triangle. Not inlined: its one caller is
+ * the rows' hot code (internal RAM on the watch), which asks it for a few pixels of a frame. */
+__attribute__((noinline)) static uint8_t covered_at(float x, float y)
 {
     if (!(y >= (float)B.clip[1] && y < (float)B.clip[3] && x >= (float)B.clip[0] && x < (float)B.clip[2])) return 0;
-    const int py = (int)y, Y = (int)(y * 16.0f), X = (int)(x * 256.0f);
-    int last = -1;
-    for (int ry = py - 1; ry <= py + 1; ry++) {
-        const int band = (ry < B.clip[1] ? B.clip[1] : ry >= B.clip[3] ? B.clip[3] - 1 : ry) / BAND; /* a band of the box */
-        if (band == last) continue;
-        last = band;
+    const int Y = (int)(y * 16.0f), X = (int)(x * 256.0f);
+    int b0 = 0, b1 = 0;
+    if (B.bands) bands_around((int)y, &b0, &b1);
+    for (int band = b0; band <= b1; band++) {
+        const int i0 = B.bands ? B.band_at[band] : 0, i1 = B.bands ? B.band_at[band + 1] : B.ntri;
+        for (int i = i0; i < i1; i++)
+            if (tri_holds(B.bands ? B.in_band[i] : i, X, Y)) return 1;
+    }
+    return 0;
+}
+
+/* How many of a silhouette edge's three points the body covers (covered_at of each). The triangles of
+ * the bands around the three are read once (more bands than one point's own change nothing: a point is
+ * covered when any listed triangle holds it), and one that reaches none of the three across is told
+ * at once. */
+static int covered3(const float p[3][2])
+{
+    int X[3], Y[3], left = 0, on = 0, b0 = BAND_AT, b1 = -1, x0 = INT32_MAX, x1 = INT32_MIN;
+    for (int j = 0; j < 3; j++) {
+        const float x = p[j][0], y = p[j][1];
+        if (!(y >= (float)B.clip[1] && y < (float)B.clip[3] && x >= (float)B.clip[0] && x < (float)B.clip[2])) continue;
+        Y[j] = (int)(y * 16.0f); X[j] = (int)(x * 256.0f);
+        int a, b;
+        bands_around((int)y, &a, &b);
+        if (a < b0) b0 = a;
+        if (b > b1) b1 = b;
+        if (X[j] < x0) x0 = X[j];
+        if (X[j] > x1) x1 = X[j];
+        left |= 1 << j;
+    }
+    if (!left) return 0;
+    if (!B.bands) b0 = b1 = 0;
+    for (int band = b0; band <= b1; band++) {
         const int i0 = B.bands ? B.band_at[band] : 0, i1 = B.bands ? B.band_at[band + 1] : B.ntri;
         for (int i = i0; i < i1; i++) {
             const int ti = B.bands ? B.in_band[i] : i;
-            const int16_t *bx = D.box[ti]; /* most are elsewhere: told from 8 bytes, not the whole triangle */
-            if (Y < bx[2] || Y >= bx[3] || X < bx[0] * 16 || X >= bx[1] * 16) continue;
-            const tri_t *t = &B.tri[ti];
-            const int xl = t->xtop + (int)((float)(Y - t->ytop) * t->s_long);
-            const int xs = Y < t->ymid ? t->xtop + (int)((float)(Y - t->ytop) * t->s_up)
-                                       : t->xmid + (int)((float)(Y - t->ymid) * t->s_low);
-            if (X >= (xl < xs ? xl : xs) && X < (xl < xs ? xs : xl)) return 1;
+            const int16_t *bx = D.box[ti];
+            if (x1 < bx[0] * 16 || x0 >= bx[1] * 16) continue;
+            for (int j = 0; j < 3; j++) {
+                if (!((left >> j) & 1) || !tri_holds(ti, X[j], Y[j])) continue;
+                left &= ~(1 << j);
+                on++;
+            }
+            if (!left) return on;
         }
-        if (!B.bands) break;
     }
-    return 0;
+    return on;
 }
 
 /* ── The body accessories as pieces of the mesh ──────────────────────────────────────────────── */
@@ -562,8 +636,8 @@ static void piece_vertices(const piece_t *pc, const part_map_t *parts, int base,
         const float l2 = tn[0] * tn[0] + tn[1] * tn[1] + tn[2] * tn[2];
         const float nz = l2 > 0 ? tn[2] * mc_rsqrt(l2) : 0;
         const int v = base + i;
-        B.vx[v] = (int32_t)((ox + wx * kx) * 16.0f + 0.5f);
-        B.vy[v] = (int32_t)((oy - wy * ky) * 16.0f + 0.5f);
+        B.vx[v] = vert16((ox + wx * kx) * 16.0f + 0.5f);
+        B.vy[v] = vert16((oy - wy * ky) * 16.0f + 0.5f);
         D.vz[v] = wz * DEPTH_Q + DEPTH_MID;
         const float f = 1.0f - (nz < 0 ? 0 : (nz > 1 ? 1 : nz));
         B.vk[v] = (uint8_t)(f * f * f * 255.0f + 0.5f);
@@ -579,8 +653,8 @@ static inline __attribute__((always_inline)) void list_triangle(int t, int va, i
     /* counter-clockwise from outside, on a y-down screen: negative when it faces the viewer;
      * with two corners swapped, positive */
     const int32_t area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
-    B.front[t] = area > 0;
     if (area <= 0) return;
+    B.front[t >> 5] |= 1u << (t & 31);
     int r0, r1;
     /* the corners from the top down (ties: by x, so both triangles at an edge agree) */
     int32_t px[3] = {ax, bx, cx}, py[3] = {ay, by, cy};
@@ -598,9 +672,8 @@ static inline __attribute__((always_inline)) void list_triangle(int t, int va, i
     if (r0 > r1) return;
     if (B.dressed) B.mat[B.ntri] = mat;
     tri_t *r = &B.tri[B.ntri++];
-    r->y0 = (int16_t)r0; r->y1 = (int16_t)r1;
-    r->ytop = (int16_t)py[o0]; r->ymid = (int16_t)py[o1];
-    r->xtop = px[o0] * 16; r->xmid = px[o1] * 16;
+    r->ytop = (int16_t)py[o0]; r->ymid = (int16_t)py[o1]; r->ybot = (int16_t)py[o2];
+    r->xtop = (int16_t)px[o0]; r->xmid = (int16_t)px[o1];
     /* each edge's slope, from its two ends alone: the two triangles that share an edge find the
      * very same crossing on every row, so one's pixels end where the other's begin */
 #define SLOPE(i, j) (py[j] == py[i] ? 0.0f : (float)(px[j] - px[i]) * 16.0f * mc_rcp((float)(py[j] - py[i])))
@@ -629,30 +702,30 @@ static inline __attribute__((always_inline)) void list_triangle(int t, int va, i
         const float ia = mc_rcp((float)area);
         float gx = ((zb - za) * (float)(cy - ay) - (zc - za) * (float)(by - ay)) * ia;
         float gy = ((zc - za) * (float)(bx - ax) - (zb - za) * (float)(cx - ax)) * ia;
-        float *tz = &D.tz[3 * (B.ntri - 1)];
+        plane_t *tz = &D.tz[B.ntri - 1];
         int16_t *tb = D.box[B.ntri - 1];
         tb[0] = (int16_t)((px[0] < px[1] ? (px[0] < px[2] ? px[0] : px[2]) : (px[1] < px[2] ? px[1] : px[2])) - 1);
         tb[1] = (int16_t)((px[0] > px[1] ? (px[0] > px[2] ? px[0] : px[2]) : (px[1] > px[2] ? px[1] : px[2])) + 1);
-        tb[2] = (int16_t)py[o0];
-        tb[3] = (int16_t)py[o2];
         if (gx * 16 > -DEPTH_MID && gx * 16 < DEPTH_MID && gy * 16 > -DEPTH_MID && gy * 16 < DEPTH_MID) {
-            tz[0] = zs[o0]; tz[1] = gx * 16; tz[2] = gy;
+            tz->z = zs[o0]; tz->gx = gx * 16; tz->gy = gy;
         } else {
-            tz[0] = (za + zb + zc) * (1.0f / 3); tz[1] = tz[2] = 0;
+            tz->z = (za + zb + zc) * (1.0f / 3); tz->gx = tz->gy = 0;
         }
     }
+    B.tri_bands[B.ntri - 1] = (uint16_t)((r0 / BAND) | ((r1 / BAND) << 8));
     for (int b = r0 / BAND; b <= r1 / BAND; b++) { count[b]++; (*listed)++; }
 }
 
 /* The silhouette edges of one piece (its triangles from `t0` in the frame's, its vertices from `v0`). */
+#define FRONT(t) ((B.front[(t) >> 5] >> ((t) & 31)) & 1u)
 static void list_rims(const uint16_t *tri, const uint16_t *adj, int ntris, int t0, int v0, uint8_t mat0, const mc_acc_body_t *acc,
                       int y0, int y1)
 {
     for (int t = 0; t < ntris; t++) {
-        if (!B.front[t0 + t]) continue;
+        if (!FRONT(t0 + t)) continue;
         for (int e = 0; e < 3 && B.nrim < B.rim_cap; e++) {
             const uint16_t o = adj[3 * t + e];
-            if (o != 0xFFFF && B.front[t0 + o]) continue;
+            if (o != 0xFFFF && FRONT(t0 + o)) continue;
             rim_t *r = &B.rim[B.nrim];
             r->a = (uint16_t)(v0 + tri[3 * t + e]); r->b = (uint16_t)(v0 + tri[3 * t + (e == 2 ? 0 : e + 1)]);
             const int ya = B.vy[r->a], yb = B.vy[r->b];
@@ -668,8 +741,8 @@ static void list_rims(const uint16_t *tri, const uint16_t *adj, int ntris, int t
                            * and its middle: all three on body, none, or some (a cusp's edge) */
                 const float il = l2 > 1e-6f ? EDGE_OUT * mc_rsqrt(l2) : 0, nx = -fy * il, ny = fx * il;
                 const float ax = (float)B.vx[r->a] * 0.0625f, ay = (float)ya * 0.0625f;
-                const int on = covered_at(ax + nx, ay + ny) + covered_at(ax + 0.5f * fx + nx, ay + 0.5f * fy + ny)
-                             + covered_at(ax + fx + nx, ay + fy + ny);
+                const float out[3][2] = {{ax + nx, ay + ny}, {ax + 0.5f * fx + nx, ay + 0.5f * fy + ny}, {ax + fx + nx, ay + fy + ny}};
+                const int on = covered3(out);
                 D.inner[B.nrim] = on == 0 ? EDGE_OUTLINE : on == 3 ? EDGE_INNER : EDGE_MIXED;
             }
             if (B.dressed) B.rim_mat[B.nrim] = acc ? (uint8_t)(mat0 + acc->parts[acc->part[tri[3 * t]]].role) : 0;
@@ -690,8 +763,8 @@ bool mc_body_prepare(const float m[3][3], float sx, float sy, float k, float ox,
         const float wx = m[0][0] * p[0] + m[0][1] * p[1] + m[0][2] * p[2];
         const float wy = m[1][0] * p[0] + m[1][1] * p[1] + m[1][2] * p[2];
         const float nz = m[2][0] * n[0] + m[2][1] * n[1] + m[2][2] * n[2];
-        B.vx[i] = (int32_t)((ox + wx * kx) * 16.0f + 0.5f); /* inside the box: never negative */
-        B.vy[i] = (int32_t)((oy - wy * ky) * 16.0f + 0.5f);
+        B.vx[i] = vert16((ox + wx * kx) * 16.0f + 0.5f); /* inside the box: never negative */
+        B.vy[i] = vert16((oy - wy * ky) * 16.0f + 0.5f);
         /* the depth needs no stretch: a positive scale keeps the order */
         if (B.deep) D.vz[i] = (m[2][0] * p[0] + m[2][1] * p[1] + m[2][2] * p[2]) * DEPTH_Q + DEPTH_MID;
         /* fresnel, as the WebGL prototype's shader: nothing face-on, all edge-on, cubed */
@@ -724,6 +797,7 @@ bool mc_body_prepare(const float m[3][3], float sx, float sy, float k, float ox,
     memset(count, 0, sizeof count);
     int listed = 0;
     B.ntri = 0;
+    memset(B.front, 0, front_words(B.ntris) * 4);
     for (int t = 0; t < mesh->ntris; t++) {
         const uint16_t *v = &mesh->tri[3 * t];
         list_triangle(t, v[0], v[1], v[2], 0, y0, y1, count, &listed);
@@ -745,7 +819,7 @@ bool mc_body_prepare(const float m[3][3], float sx, float sy, float k, float ox,
         for (int b = 0; b <= nbands; b++) { B.band_at[b] = (uint16_t)at; at += b < nbands ? count[b] : 0; }
         memset(count, 0, sizeof count);
         for (int i = 0; i < B.ntri; i++)
-            for (int b = B.tri[i].y0 / BAND; b <= B.tri[i].y1 / BAND; b++) B.in_band[B.band_at[b] + count[b]++] = (uint16_t)i;
+            for (int b = B.tri_bands[i] & 255, b1 = B.tri_bands[i] >> 8; b <= b1; b++) B.in_band[B.band_at[b] + count[b]++] = (uint16_t)i;
     }
     PROF_ADD(9, tt);
     PROF_T(ts);
@@ -779,10 +853,10 @@ bool mc_body_prepare(const float m[3][3], float sx, float sy, float k, float ox,
  * [c0, c1): where its long edge and its other side cross the row (1/256 px). False: none. */
 static inline __attribute__((always_inline)) bool tri_span(const tri_t *t, int py, int cy, int c0, int c1, int *a, int *b)
 {
-    if (py < t->y0 || py > t->y1) return false;
-    const int xl = t->xtop + (int)((float)(cy - t->ytop) * t->s_long);
-    const int xs = cy < t->ymid ? t->xtop + (int)((float)(cy - t->ytop) * t->s_up)
-                                : t->xmid + (int)((float)(cy - t->ymid) * t->s_low);
+    if (cy < t->ytop || cy >= t->ybot) return false; /* the rows it was listed for (list_triangle) */
+    const int xl = t->xtop * 16 + (int)((float)(cy - t->ytop) * t->s_long);
+    const int xs = cy < t->ymid ? t->xtop * 16 + (int)((float)(cy - t->ytop) * t->s_up)
+                                : t->xmid * 16 + (int)((float)(cy - t->ymid) * t->s_low);
     *a = ((xl < xs ? xl : xs) + 127) >> 8;
     *b = (((xl < xs ? xs : xl) + 127) >> 8) - 1;
     if (*a < c0) *a = c0;
@@ -829,7 +903,7 @@ __attribute__((noinline)) static void dressed_crossings(int cy, int lo, int hi, 
         int e = x + 1;
         while (e <= hi && ((twice[e >> 5] >> (e & 31)) & 1) && owner[e] == o && under[e] == u) e++;
         if (mo != mu) {
-            const float gx = D.tz[3 * o + 1] - D.tz[3 * u + 1], gy = (D.tz[3 * o + 2] - D.tz[3 * u + 2]) * 16;
+            const float gx = D.tz[o].gx - D.tz[u].gx, gy = (D.tz[o].gy - D.tz[u].gy) * 16;
             const float g2 = gx * gx + gy * gy;
             if (g2 > 0) {
                 /* farther than the line's reach at both ends, on one side: at every pixel between (0.05
@@ -872,7 +946,7 @@ __attribute__((noinline)) static bool dressed_edge(const rim_t *r, int me, int k
         /* the edge's depth here, against the surface the pixel shows: an edge hidden behind a surface
          * of its own material (a brim's back behind the crown) is no edge between two */
         const float ze = D.vz[r->a] + s * (D.vz[r->b] - D.vz[r->a]), zo = depth_f(o, cy, px);
-        const float slack = fabsf(D.tz[3 * o + 1]) + 16 * fabsf(D.tz[3 * o + 2]) + 8;
+        const float slack = fabsf(D.tz[o].gx) + 16 * fabsf(D.tz[o].gy) + 8;
         if (!(ze >= zo - slack)) return false;
         const int al = (int)((0.5f + mc_sqrt(d2)) * 127.0f + 0.5f);
         if (al < old) {
