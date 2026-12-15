@@ -304,8 +304,8 @@ const mind_cubo_mesh_t *mind_cubo_mesh_cube(void);
 /** The work memory a mesh needs: its vertices and triangles as one frame sees them, the triangles
  *  of each band of rows (room for the largest box a mesh is drawn in, 640 px), the body's colours
  *  (the 16-bit dither table among them) and a row of cells for each of the two tasks that may draw
- *  rows at once. The same at every box: the cube's is 37,388 bytes, at the watch's 404 px too. It
- *  grows with the mesh, about 77 bytes per triangle and 9 per vertex over a fixed 13 KB. */
+ *  rows at once. The same at every box: the cube's is 36,604 bytes, at the watch's 404 px too. It
+ *  grows with the mesh, about 77 bytes per triangle and 5 per vertex over a fixed 13 KB. */
 size_t mind_cubo_mesh_work_size(const mind_cubo_mesh_t *mesh);
 /** Draws the cube's body from a mesh instead of its flat faces (for another shape, see
  *  mind_cubo_set_avatar: this one always gives the face the cube's layout, so a mesh that is not a cube
@@ -341,10 +341,10 @@ const mind_cubo_mesh_t *mind_cubo_avatar_baked_mesh(int shape);
 bool mind_cubo_avatar_self_hiding(int shape);
 /** The work memory any shape fits in wearing any body accessories (the largest mesh with its depth, and
  *  room for the largest head and neck accessories and their tones): allocate it once (PSRAM on the
- *  watch) and give it to every mind_cubo_set_avatar. Level 3: 192,092 bytes (the host tests hold it). */
+ *  watch) and give it to every mind_cubo_set_avatar. Level 3: 176,456 bytes (the host tests hold it). */
 size_t mind_cubo_avatar_work_size(void);
 /** The work memory any shape fits in bare: with it mind_cubo_set_avatar draws every shape, without its
- *  body accessories (a dress is ignored, the view not zoomed). Level 3: 134,084 bytes (the host tests
+ *  body accessories (a dress is ignored, the view not zoomed). Level 3: 122,716 bytes (the host tests
  *  hold it). Grow it to mind_cubo_avatar_work_size and call mind_cubo_set_avatar again to dress. */
 size_t mind_cubo_avatar_work_size_bare(void);
 /** The shape the renderer draws (mind_cubo_set_avatar's), or MIND_CUBO_AVATAR_CUSTOM after

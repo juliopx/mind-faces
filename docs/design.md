@@ -171,9 +171,9 @@ whatever moves it.
   (`mc_dither_565`, `mc_dither_px`). The accessories' adjacency is baked (welded by position at bake time).
 - **Levels of detail.** The web and the desktop library (level 4) draw the web's meshes; the watch (level 3)
   draws its own, within 200 triangles for a hat and 250 for neckwear (`mc_acc_bodies`).
-- **Work memory.** Dressed, a mesh body needs more work memory: `mind_cubo_avatar_work_size()` is 192,092
+- **Work memory.** Dressed, a mesh body needs more work memory: `mind_cubo_avatar_work_size()` is 176,456
   bytes at level 3 (the hexagonal prism with the largest hat and the scarf, and the accessories' 6 KB tone
-  table), where `mind_cubo_avatar_work_size_bare()`, 134,084, draws every shape undressed. With less than the
+  table), where `mind_cubo_avatar_work_size_bare()`, 122,716, draws every shape undressed. With less than the
   dressed size, the body is drawn without its accessories. The desktop library starts bare and grows to the
   dressed size on the first head or neck accessory.
 
