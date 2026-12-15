@@ -151,6 +151,25 @@ static inline float depth_f(int ti, int cy, int x)
     return tz->z + tz->gy * (float)(cy - t->ytop) + tz->gx * ((float)x + 0.5f - (float)(t->xtop * 16) * (1.0f / 256));
 }
 
+/* Two surfaces' depths along a row, to tell without asking every pixel which is nearer all along a
+ * stretch (mc_body_row). A depth runs straight along a row, so two surfaces DEPTH_APART apart at both
+ * ends of a stretch, the same one nearer, are apart at every pixel between, and by more than the one
+ * unit that settles their pixels' depths (depth_at: whole numbers), rounding included: a pixel's depth
+ * is three terms and two sums, each rounded to within 2^-24 of its size, so within 1/8 of the exact
+ * plane while the terms' sizes add up to DEPTH_TERMS or less (depth_bound; the largest is at an end),
+ * and one stepped along the row from the span's start is within 1/4. And none is clamped: both stay
+ * a unit inside the depth's range at the ends. */
+#define DEPTH_APART 2.0f
+#define DEPTH_TERMS 524288.0f
+static inline float depth_bound(int ti, int cy, int x, float *terms)
+{
+    const tri_t *t = &B.tri[ti];
+    const plane_t *tz = &D.tz[ti];
+    const float down = tz->gy * (float)(cy - t->ytop), across = tz->gx * ((float)x + 0.5f - (float)(t->xtop * 16) * (1.0f / 256));
+    *terms = fabsf(tz->z) + fabsf(down) + fabsf(across);
+    return tz->z + down + across;
+}
+
 /* A listed triangle's fresnel at the centre of pixel x of the row whose centre is cy. */
 static inline int tri_k(int ti, int cy, int x)
 {
@@ -1057,28 +1076,73 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
             i = i0 - 1;
             continue;
         }
-        /* a span over another surface: each pixel goes to the nearer, and is marked */
-        const uint32_t dk = t->dk;
-        uint32_t kf = t->k0 + t->gy * (uint32_t)cy + dk * (uint32_t)a; /* modulo 2^32: see tri_t */
-        for (int x = a; x <= b; x++, kf += dk) {
-            const int32_t k = (int32_t)kf;
-            const uint16_t v = (uint16_t)(0xFF00 | (!(dk | t->gy) ? (int)(kf >> 12) : (k < 0 ? 0 : (k >> 12 > 255 ? 255 : k >> 12))));
-            const uint32_t bit = 1u << (x & 31);
-            if (seen[x >> 5] & bit) {
-                const bool third = (twice[x >> 5] & bit) != 0;
-                twice[x >> 5] |= bit;
-                if (depth_at(ti, cy, x) <= depth_at(owner[x], cy, x)) {
-                    /* behind: dressed, it may be the surface under the owner */
-                    if (dressed && (!third || depth_at(ti, cy, x) > depth_at(under[x], cy, x))) under[x] = (uint16_t)ti;
-                    continue;
-                }
-                if (dressed) under[x] = owner[x];
-            } else {
-                seen[x >> 5] |= bit;
+        /* a span over another surface, by stretches. One nothing covers yet is written as a first
+         * span's. One a single triangle holds goes whole to the nearer of the two when their depths
+         * stay apart along it (DEPTH_APART), which most do: a hat's over the head, a scarf's over the
+         * body. Only where they come close (the line where two surfaces cross) is each pixel asked. */
+        const uint32_t dk = t->dk, kbase = t->k0 + t->gy * (uint32_t)cy; /* modulo 2^32: see tri_t */
+        const bool flat = !(dk | t->gy);
+        const uint16_t tm = dressed ? (uint16_t)(B.mat[ti] << 8) : 0;
+        float terms_a, terms_b;
+        const float za = depth_bound(ti, cy, a, &terms_a), zb = depth_bound(ti, cy, b, &terms_b);
+        const float gxn = D.tz[ti].gx, terms_n = terms_a > terms_b ? terms_a : terms_b;
+        const bool sure = terms_n <= DEPTH_TERMS && za >= 1 && zb >= 1 && za <= (float)(DEPTH_MAX - 1) && zb <= (float)(DEPTH_MAX - 1);
+        for (int x = a; x <= b;) {
+            if (!((seen[x >> 5] >> (x & 31)) & 1)) {
+                int e = x + 1;
+                while (e <= b && !((seen[e >> 5] >> (e & 31)) & 1)) e++;
+                tri_cells(t, cy, x, e - 1, cov);
+                bits_set(seen, x, e - 1);
+                for (int q = x; q < e; q++) owner[q] = (uint16_t)ti;
+                if (dressed) for (int q = x; q < e; q++) mix[q] = tm;
+                x = e;
+                continue;
             }
-            cov[x] = v;
-            owner[x] = (uint16_t)ti;
-            if (dressed) mix[x] = (uint16_t)(B.mat[ti] << 8);
+            const int o = owner[x];
+            int e = x + 1;
+            while (e <= b && ((seen[e >> 5] >> (e & 31)) & 1) && owner[e] == o) e++;
+            int side = 0; /* 1: this triangle nearer all along [x, e), -1: farther; 0: pixel by pixel */
+            if (sure && e - x > 1) {
+                float terms_o, terms_e;
+                const float o0 = depth_bound(o, cy, x, &terms_o), o1 = depth_bound(o, cy, e - 1, &terms_e);
+                const float n0 = za + gxn * (float)(x - a), n1 = za + gxn * (float)(e - 1 - a);
+                if (terms_o <= DEPTH_TERMS && terms_e <= DEPTH_TERMS && o0 >= 1 && o1 >= 1 && o0 <= (float)(DEPTH_MAX - 1)
+                    && o1 <= (float)(DEPTH_MAX - 1)) {
+                    if (n0 - o0 > DEPTH_APART && n1 - o1 > DEPTH_APART) side = 1;
+                    else if (o0 - n0 > DEPTH_APART && o1 - n1 > DEPTH_APART) side = -1;
+                }
+            }
+            uint32_t kf = kbase + dk * (uint32_t)x;
+            if (side > 0) {
+                bits_set(twice, x, e - 1);
+                for (int q = x; q < e; q++, kf += dk) {
+                    const int32_t k = (int32_t)kf;
+                    cov[q] = (uint16_t)(0xFF00 | (flat ? (int)(kf >> 12) : (k < 0 ? 0 : (k >> 12 > 255 ? 255 : k >> 12))));
+                    owner[q] = (uint16_t)ti;
+                }
+                if (dressed) for (int q = x; q < e; q++) { under[q] = (uint16_t)o; mix[q] = tm; }
+            } else if (side < 0) {
+                /* behind: dressed, it may be the surface under the owner */
+                if (dressed)
+                    for (int q = x; q < e; q++)
+                        if (!((twice[q >> 5] >> (q & 31)) & 1) || depth_at(ti, cy, q) > depth_at(under[q], cy, q)) under[q] = (uint16_t)ti;
+                bits_set(twice, x, e - 1);
+            } else {
+                for (int q = x; q < e; q++, kf += dk) {
+                    const uint32_t bit = 1u << (q & 31);
+                    const bool third = (twice[q >> 5] & bit) != 0;
+                    twice[q >> 5] |= bit;
+                    if (depth_at(ti, cy, q) <= depth_at(o, cy, q)) {
+                        if (dressed && (!third || depth_at(ti, cy, q) > depth_at(under[q], cy, q))) under[q] = (uint16_t)ti;
+                        continue;
+                    }
+                    const int32_t k = (int32_t)kf;
+                    cov[q] = (uint16_t)(0xFF00 | (flat ? (int)(kf >> 12) : (k < 0 ? 0 : (k >> 12 > 255 ? 255 : k >> 12))));
+                    owner[q] = (uint16_t)ti;
+                    if (dressed) { under[q] = (uint16_t)o; mix[q] = tm; }
+                }
+            }
+            x = e;
         }
     }
     PROF_T(tr);
@@ -1109,11 +1173,7 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
         const float il2 = r->il2;
         const int ka = B.vk[r->a], kb = B.vk[r->b];
         const float qy = (float)py + 0.5f - ay;
-        uint8_t inner = EDGE_OUTLINE;
-        if (deep) {
-            inner = D.inner[i];
-            if (inner == EDGE_UNKNOWN) D.inner[i] = inner = edge_beyond(i);
-        }
+        uint8_t inner = deep ? D.inner[i] : EDGE_OUTLINE; /* not asked yet (EDGE_UNKNOWN): by the first pixel that needs it */
         const int me = dressed ? B.rim_mat[i] : 0;
         for (int px = p0; px <= p1; px++) {
             const float qx = (float)px + 0.5f - ax;
@@ -1122,7 +1182,6 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
             const float rx = qx - s * ex, ry = qy - s * ey, d2 = rx * rx + ry * ry;
             if (d2 >= 0.25f) continue;
             const int v = cov[px], old = (v >> 8) & 127;
-            if (dressed && (v & 0x8000))
             if (dressed && (v & 0x8000)
                 && dressed_edge(r, me, ka, kb, s, d2, ex * qy - ey * qx, il2, cy, px, cov, owner, under, twice, mix)) continue;
             if (v & 0x8000) {
@@ -1132,7 +1191,9 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
                      * surfaces cover, or any by an edge with body beyond it, is not at the background
                      * (beyond it by more than 1/32 px: a centre on the edge is the edge's own) */
                     const float cr = ex * qy - ey * qx;
-                    if (inner == EDGE_INNER || (cr > 0 && cr * cr * il2 > 1.0f / 1024) || ((twice[px >> 5] >> (px & 31)) & 1)) continue;
+                    if ((cr > 0 && cr * cr * il2 > 1.0f / 1024) || ((twice[px >> 5] >> (px & 31)) & 1)) continue;
+                    if (inner == EDGE_UNKNOWN) D.inner[i] = inner = edge_beyond(i);
+                    if (inner == EDGE_INNER) continue;
                     if (inner == EDGE_MIXED) { /* this pixel's own point beyond the edge */
                         const float o = EDGE_OUT * mc_sqrt(il2);
                         if (covered_at(ax + s * ex - ey * o, ay + s * ey + ex * o)) continue;
