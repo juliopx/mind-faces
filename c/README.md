@@ -74,7 +74,11 @@ own buffers) draws a frame that moves more than that many pixels from the last o
 frame at half its size, then stretched over the box with a bilinear filter (each pixel becomes two by
 two, mixed with its neighbours), in place and with no more memory. The first frame after the move is
 drawn whole again. Off by default, as it softens the picture while it moves; on the watch the spin goes
-from 16 to 24 frames a second, and on a screen that dense the softness is not seen in motion. With your
+from 16 to 24 frames a second, and on a screen that dense the softness is not seen in motion. The task
+draws drafts only where they are needed: it times its whole frames, and while they keep up with the rate
+asked (`mind_cubo_lv_thread_fastest`) a fast move is drawn whole too. On the watch a shape that wears
+nothing turns sharp at its cap, 25 or 30 frames a second, and one with sunglasses, or fully dressed, turns
+in drafts (`mind_cubo_lv_thread_stats` counts them). With your
 own calls to `mind_cubo_prepare` and the rows functions, `mind_cubo_set_draft` asks for a draft and
 `mind_cubo_finish` stretches it once its rows are drawn. A draft needs an even box that lies whole
 inside the target; any other frame is drawn whole.

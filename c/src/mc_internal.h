@@ -383,6 +383,16 @@ uint32_t mc_frame_wake(uint32_t now, uint32_t wake, uint32_t period);
  *  by the next ones, each starting as the last ends until they are back on time, so the rate stays
  *  the one asked; a frame far behind is followed by a period's worth of that, not by a burst. */
 uint32_t mc_frame_chain(uint32_t now, uint32_t wake, uint32_t period);
+/* The drawing task's: whether whole frames are too slow for the rate asked, so that a fast move is
+ * worth drawing as drafts. `slow` is what it held, and a whole frame that took `us` of work against
+ * a period of `period_us` tells: within the period, fast at once; up to a quarter over it (a fifth
+ * of the rate lost), what it held; beyond, slow at the second such frame in a row (`*votes` counts
+ * them), so that one frame something else delayed does not turn the next move into drafts. */
+bool mc_frame_slow(bool slow, uint8_t *votes, uint32_t us, uint32_t period_us);
+/* How the frame just prepared is drawn: its whole box at its whole size, a draft of it, or only the
+ * rows where the face changed. */
+enum { MC_FRAME_PART, MC_FRAME_WHOLE, MC_FRAME_DRAFT };
+int mc_frame_kind(void);
 
 /** The scene without its breath's whole pixels, which it returns (`whole_px`: without any of it). */
 int mc_split_breath(const mind_cubo_scene_t *scene, int box_px, bool whole_px, mind_cubo_scene_t *out);

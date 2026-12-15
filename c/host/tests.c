@@ -646,6 +646,44 @@ static void test_frame_wake(void)
     }
 }
 
+/* Whether whole frames are too slow for the rate asked (mc_frame_slow): what the drawing task goes by
+ * to draw a fast move as drafts. */
+static void test_frame_slow(void)
+{
+    uint8_t v = 0;
+    bool slow = false;
+    slow = mc_frame_slow(slow, &v, 20000, 40000);
+    CHECK(!slow, "a whole frame within the period: no drafts");
+    slow = mc_frame_slow(slow, &v, 40000, 40000);
+    CHECK(!slow, "exactly the period: still in time");
+    slow = mc_frame_slow(slow, &v, 48000, 40000);
+    CHECK(!slow && v == 0, "up to a quarter over the period: it keeps what it held (fast)");
+    slow = mc_frame_slow(slow, &v, 61000, 40000);
+    CHECK(!slow && v == 1, "one frame far over the period: not yet (something else may have delayed it)");
+    slow = mc_frame_slow(slow, &v, 30000, 40000);
+    CHECK(!slow && v == 0, "a frame in time after it: the count starts again");
+    slow = mc_frame_slow(slow, &v, 61000, 40000);
+    slow = mc_frame_slow(slow, &v, 45000, 40000);
+    CHECK(!slow && v == 0, "a near one between two slow ones: the count starts again too");
+    slow = mc_frame_slow(slow, &v, 61000, 40000);
+    slow = mc_frame_slow(slow, &v, 75000, 40000);
+    CHECK(slow, "two in a row far over the period: slow, drafts from now on");
+    slow = mc_frame_slow(slow, &v, 61000, 40000);
+    CHECK(slow, "and it stays slow while they are");
+    slow = mc_frame_slow(slow, &v, 50000, 40000);
+    CHECK(slow, "a quarter over the period: it keeps what it held (slow)");
+    slow = mc_frame_slow(slow, &v, 50001, 40000);
+    CHECK(slow, "a hair more: slow");
+    slow = mc_frame_slow(slow, &v, 39000, 40000);
+    CHECK(!slow && v == 0, "one whole frame in time: fast again at once");
+    slow = mc_frame_slow(slow, &v, 61000, 33000);
+    slow = mc_frame_slow(slow, &v, 41000, 33000);
+    CHECK(!slow, "against a shorter period, 41 ms is only near");
+    slow = mc_frame_slow(slow, &v, 42000, 33000);
+    slow = mc_frame_slow(slow, &v, 42000, 33000);
+    CHECK(slow, "and 42 ms twice is slow");
+}
+
 static void test_swap_threads(void)
 {
     static uint16_t a[SW_W * SW_H], b[SW_W * SW_H];
@@ -4221,6 +4259,7 @@ static void test_changed_rows(void)
         uint16_t *screen[2] = {calloc(px, 2), calloc(px, 2)};
         uint8_t *const small = malloc(px * 2), *const stretched = malloc(px * 2);
         int whole = 0, bad_drafts = 0, bad_frames = 0, unsent = 0;
+        int kinds[3] = {0, 0, 0};
         mind_cubo_anim_init(&anim, MIND_CUBO_IDLE, 7);
         CHECK(mind_cubo_set_avatar(&anim, 3, work, need), "malvavisco");
         static const char *const WEAR[] = {"copa", "bufanda", "gafasdesol", "manillar"};
@@ -4246,6 +4285,7 @@ static void test_changed_rows(void)
                 int y0 = 0, y1 = 0;
                 mind_cubo_frame_rows(t, &y0, &y1);
                 whole += y1 - y0 > 200;
+                kinds[mc_frame_kind()]++;
                 mind_cubo_render_rows(t, 0, 101);
                 mind_cubo_render_rows(t, 101, H);
             }
@@ -4274,6 +4314,9 @@ static void test_changed_rows(void)
             if (frame_hash(ref, px) != got[i]) bad_frames++;
         }
         CHECK(whole == 2 + (TO - FROM) + 1, "the turn's frames and the first after it draw every row, the next only the face's (%d whole)", whole);
+        CHECK(kinds[MC_FRAME_DRAFT] == TO - FROM && kinds[MC_FRAME_WHOLE] == 3 && kinds[MC_FRAME_PART] == N - (TO - FROM) - 3,
+              "each frame says how it is drawn (mc_frame_kind): %d drafts, %d whole (each buffer's first and the first after the turn), %d the face's rows",
+              kinds[MC_FRAME_DRAFT], kinds[MC_FRAME_WHOLE], kinds[MC_FRAME_PART]);
         CHECK(bad_drafts == 0, "the frames of a fast turn are drafts: half the size, stretched (%d of %d differ)", bad_drafts, TO - FROM);
         CHECK(bad_frames == 0, "around a fast turn every other frame = the whole redraw (%d of %d differ)", bad_frames, N - (TO - FROM));
         CHECK(unsent == 0, "with drafts, what changes on the screen is in the rectangle sent (%d pixels outside)", unsent);
@@ -4409,6 +4452,7 @@ int cubo_tests(void)
     for (unsigned s = 1; s <= 4; s++) test_swap(s, s > 2);
     test_swap_threads();
     test_frame_wake();
+    test_frame_slow();
     test_fast_memory();
     test_breath_and_cache();
     test_anim();

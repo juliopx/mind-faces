@@ -43,7 +43,11 @@ void mind_cubo_lv_set_hold(float px);
 
 /** Draft frames while the face moves fast (opt-in; 0: never), for `mind_cubo_lv_thread_start`: a frame
  *  that moves more than `px` pixels from the last is drawn at half its size and stretched with a
- *  bilinear filter, and the first one after the move is drawn whole (`mind_cubo_swap_set_draft`). */
+ *  bilinear filter, and the first one after the move is drawn whole (`mind_cubo_swap_set_draft`).
+ *  Only where it is needed: the task times its whole frames, and while they keep up with the rate
+ *  asked (`mind_cubo_lv_thread_fastest`; within a quarter of its period) every frame is drawn whole,
+ *  so a bare shape turns sharp and one with accessories, too slow for that, in drafts. Another
+ *  avatar, other accessories or another rate are timed again, from whole frames. */
 void mind_cubo_lv_set_draft(float px);
 
 /** An LVGL timer that ticks `anim` by the real elapsed time and renders it every `period_ms`. */
@@ -76,8 +80,9 @@ void mind_cubo_lv_thread_pause(bool paused);
  *  `us_prepare` is the frame's preparation (one core; the rows share both); inside `us_present`,
  *  `us_lock` is the wait for the lock and `us_unlock` the time from giving it back until the task
  *  runs again: LVGL's task, woken by the invalidation and above this one, often draws the frame on
- *  this core first (8-16 ms on the watch, the other core idle). */
-typedef struct { uint32_t ticks, drawn, us_wait, us_render, us_present, us_max, us_prepare, us_lock, us_unlock; } mind_cubo_lv_stats_t;
+ *  this core first (8-16 ms on the watch, the other core idle). `drafts`, of the frames drawn, the
+ *  ones drawn as drafts (`mind_cubo_lv_set_draft`). */
+typedef struct { uint32_t ticks, drawn, us_wait, us_render, us_present, us_max, us_prepare, us_lock, us_unlock, drafts; } mind_cubo_lv_stats_t;
 void mind_cubo_lv_thread_stats(mind_cubo_lv_stats_t *out);
 #endif
 

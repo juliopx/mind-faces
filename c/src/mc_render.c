@@ -2123,6 +2123,8 @@ static int held_slot(const mind_cubo_target_t *tg, bool or_draft)
     return -1;
 }
 
+int mc_frame_kind(void) { return !F.ready ? MC_FRAME_PART : F.draft ? MC_FRAME_DRAFT : F.nchanged < 0 ? MC_FRAME_WHOLE : MC_FRAME_PART; }
+
 bool mc_frame_catch_up(const mind_cubo_scene_t *sc, const mind_cubo_target_t *from, const mind_cubo_target_t *to)
 {
     if (!sc || !from || !to || !from->buf || !to->buf) return false;
