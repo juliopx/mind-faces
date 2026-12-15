@@ -95,6 +95,12 @@ the same, pixel for pixel. On the watch, a dressed avatar spinning in drafts goe
 second to 25.1 with those 19 KB, 25.4 with 29 KB and 26.4 with 97 KB; spinning in whole frames, from 17
 to 18.2 with 19 KB; talking (already at its cap) does not change. It is optional: without it nothing changes.
 
+**Its own tables on a device.** The engine's fixed tables are static: about 100 KB. Under ESP-IDF, in a
+project that lets `.bss` live in PSRAM (`CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y`), only what the
+rows read at every pixel stays in internal RAM (36 KB: the frame's edges and tiles). The rest goes to
+PSRAM (66 KB): the preparation's scratch, the notes of the last frames, the draft's lines and the mouth's
+outline. Without that setting all of it is internal RAM.
+
 **From a git checkout** (a submodule, as Mind's own ESP32-S3 watch firmware uses it; you do not need that
 setup): ESP-IDF names a component after its
 folder, and this folder is `c`, so give it a name with a link, `components/mind_faces -> <checkout>/c`

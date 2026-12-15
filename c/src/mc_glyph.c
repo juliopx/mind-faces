@@ -246,7 +246,7 @@ static void finish_part(mind_cubo_part_t *p)
 /* prepareMouth: how each shape opens. */
 static void prepare_mouth(mind_cubo_part_t *p)
 {
-    static float xs[MC_MOUTH_MAX_SAMPLES], ys[MC_MOUTH_MAX_SAMPLES];
+    MC_COLD static float xs[MC_MOUTH_MAX_SAMPLES], ys[MC_MOUTH_MAX_SAMPLES];
     for (int i = 0; i < p->nshapes; i++) {
         mind_cubo_shape_t *s = &p->shapes[i];
         if (s->kind == MC_SHAPE_ELLIPSE) { s->mouth_kind = MC_MOUTH_ELLIPSE; continue; }
@@ -373,7 +373,7 @@ typedef struct { int n; float x[MC_MOUTH_MAX_SAMPLES], y[MC_MOUTH_MAX_SAMPLES]; 
 
 static void lower_hull(const float *xs, const float *ys, int n, hull_t *h)
 {
-    static int idx[MC_MOUTH_MAX_SAMPLES];
+    MC_COLD static int idx[MC_MOUTH_MAX_SAMPLES];
     for (int i = 0; i < n; i++) idx[i] = i;
     /* Insertion sort: x ascending, then y descending (the lowest point per x first); stable. */
     for (int i = 1; i < n; i++) {
@@ -413,9 +413,9 @@ static void push_seg(mind_cubo_part_t *out, const mind_cubo_seg_t *s)
 
 void mc_mouth_frame(const mind_cubo_part_t *mouth, float open, float press, mind_cubo_part_t *out)
 {
-    static float xs[MC_MOUTH_MAX_SAMPLES], ys[MC_MOUTH_MAX_SAMPLES];
-    static hull_t hull;
-    static mind_cubo_seg_t upper[MIND_CUBO_MAX_SEGS];
+    MC_COLD static float xs[MC_MOUTH_MAX_SAMPLES], ys[MC_MOUTH_MAX_SAMPLES];
+    MC_COLD static hull_t hull;
+    MC_COLD static mind_cubo_seg_t upper[MIND_CUBO_MAX_SEGS];
     const int cap = (int)(sizeof xs / sizeof xs[0]);
 
     out->nshapes = mouth->nshapes;
