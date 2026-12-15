@@ -16,7 +16,7 @@ CFLAGS ?= -O2
 # incremental clear up to the largest face, and the tile pools and span masks for it (`make sizing`
 # measures what 2048 px needs). Keep it in step with CMakeLists.txt.
 # The avatar meshes at level 4 (2,562 vertices each; the watch's are level 3).
-DESKTOP_DEFS = -DMC_ALPHA=1 -DMC_DIRTY_ROWS=2048 -DMC_EDGE_POOL=1024 -DMC_TILE_POOL=18432 -DMC_TILE_INDEX_POOL=65535 -DMC_SPAN_WORDS=16 \
+DESKTOP_DEFS = -DMC_ALPHA=1 -DMC_DIRTY_ROWS=2048 -DMC_EDGE_POOL=1024 -DMC_TILE_POOL=18432 -DMC_TILE_INDEX_POOL=65535 -DMC_SPAN_POOL=224 -DMC_WIND_POOL=1024 \
                -DMC_AVATAR_LEVEL=4
 ALL_CFLAGS = -std=c99 $(CFLAGS) $(WARN) $(DESKTOP_DEFS) -Iinclude -I../include -I../src
 

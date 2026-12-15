@@ -51,6 +51,12 @@ typedef char mc_max_prep_fits[MC_MAX_PREP >= 3 * MIND_CUBO_MAX_SHAPES + 9 ? 1 : 
 #define MC_TILE_INDEX_POOL 4608   /* 3221; 3799 in eyewear and a moustache (16-bit indices: at most 65535) */
 #endif
 typedef char mc_tile_index_fits[MC_TILE_INDEX_POOL <= 65535 ? 1 : -1];
+/* A filled path's edges by height (bin_winding): the winding at a point only asks the ones whose
+ * heights hold it. Full, a shape asks them all: the same pixels, slower. */
+#define MC_WIND_BANDS 8
+#ifndef MC_WIND_POOL
+#define MC_WIND_POOL 640          /* 408 in eyewear and a moustache (host/tests.c: a fifth to spare) */
+#endif
 
 /* The channels a pixel is composited in: R, G, B and, in a build with MC_ALPHA (the desktop
  * library), its alpha, composited exactly as a fourth colour channel whose every layer is 255 (so
@@ -74,9 +80,10 @@ typedef char mc_tile_index_fits[MC_TILE_INDEX_POOL <= 65535 ? 1 : -1];
 #endif
 #endif
 static bool spans_on = MC_SPANS;
-#define MC_SPAN_SHAPES 12         /* shapes on one row with a danger mask (the rest: as before) */
-#ifndef MC_SPAN_WORDS
-#define MC_SPAN_WORDS 6           /* a shape up to 192 px wide (the widest at the watch's box: ~75) */
+#ifndef MC_SPAN_POOL
+#define MC_SPAN_POOL 64           /* the 32-pixel words of one row's danger masks, a bit per pixel of each shape
+                                   * that asks for one (eyewear and a moustache at a 500-px box: 42 on the worst
+                                   * row); a shape the pool has no room for is evaluated as without the spans */
 #endif
 /* "1" for the spans: deep in a stroke, band_cover's (d + 0.5) - (d - 0.5) and the union
  * f + s - f s land within a few ulps of 1 (1 +- 5e-7), not always on it; `over` gives the very
@@ -92,6 +99,7 @@ static bool spans_on = MC_SPANS;
 /* Operation counts of the last frames (host profiling: the S3 estimate weighs them by cycles). */
 unsigned long mc_stat_circle, mc_stat_path, mc_stat_edge, mc_stat_wind, mc_stat_hull, mc_stat_shade,
     mc_stat_px, mc_stat_run_px, mc_stat_black_px;
+int mc_stat_span_words; /* the most words of MC_SPAN_POOL one row's danger masks took */
 #define STAT(x) (x)
 #else
 #define STAT(x) ((void)0)
@@ -333,6 +341,8 @@ typedef struct {
     int e0, ne;          /* edges in the pool */
     int x0, y0, x1, y1;  /* the screen box, px, [x0, x1) x [y0, y1) */
     int ntx, nty, tile0; /* screen tiles (MC_TILE px) with their edge lists; tile0 < 0: none */
+    float wy0, wk;       /* a filled path's edges by height: band (y - wy0) wk of MC_WIND_BANDS; wk 0: none */
+    uint16_t wind0;      /* its bands' starts in F.wind_start */
 } prep_t;
 
 static struct {
@@ -362,6 +372,9 @@ static struct {
     uint16_t tile_start[MC_TILE_POOL + 1];
     int nindex;
     uint16_t tile_index[MC_TILE_INDEX_POOL];
+    int nwind, nwind_shapes;
+    uint16_t wind_start[MC_MAX_PREP * (MC_WIND_BANDS + 1)];
+    uint8_t wind_index[MC_WIND_POOL]; /* an edge's place among its shape's (at most 256 of them) */
     bool spans;          /* this frame uses the spans (the switch, read once per frame) */
     bool round_in, round_out; /* the hull's exact rounded runs are ready */
     bool mesh;           /* the body comes from the mesh (mc_mesh.c) */
@@ -554,17 +567,27 @@ MC_HOT static float shape_cover(const prep_t *s, int px, int py, int *safe)
     }
     int winding = 0;
     if (s->fill) {
-        /* nonzero winding over every edge (the closing ones too): a cheap y test for most */
-        STAT(mc_stat_wind += (unsigned long)s->ne);
-        for (int i = 0; i < s->ne; i++) {
-            const edge_t *e = &E[i];
-            float ay = e->ay, by = e->ay + e->dy;
-            if (ay <= qy) {
-                if (by > qy && e->dx * (qy - ay) - (qx - e->ax) * e->dy > 0) winding++;
-            } else if (by <= qy && e->dx * (qy - ay) - (qx - e->ax) * e->dy < 0) {
-                winding--;
-            }
+        /* nonzero winding over every edge (the closing ones too): a cheap y test for most, and with
+         * the edges by height (bin_winding) only the ones of this height's band are asked */
+#define MC_WIND(e) do { \
+            const float ay = (e)->ay, by = (e)->ay + (e)->dy; \
+            if (ay <= qy) { \
+                if (by > qy && (e)->dx * (qy - ay) - (qx - (e)->ax) * (e)->dy > 0) winding++; \
+            } else if (by <= qy && (e)->dx * (qy - ay) - (qx - (e)->ax) * (e)->dy < 0) { \
+                winding--; \
+            } \
+        } while (0)
+        if (s->wk > 0) {
+            const float fb = (qy - s->wy0) * s->wk;
+            const int band = fb >= (float)MC_WIND_BANDS ? MC_WIND_BANDS - 1 : (fb > 0 ? (int)fb : 0);
+            const uint16_t *const ws = &F.wind_start[s->wind0 + band];
+            STAT(mc_stat_wind += (unsigned long)(ws[1] - ws[0]));
+            for (int j = ws[0]; j < ws[1]; j++) MC_WIND(&E[F.wind_index[j]]);
+        } else {
+            STAT(mc_stat_wind += (unsigned long)s->ne);
+            for (int i = 0; i < s->ne; i++) MC_WIND(&E[i]);
         }
+#undef MC_WIND
     }
     if (bi < 0) { /* no edge within reach of this tile: the whole tile row is in or out */
 #ifndef MC_NO_SKIP
@@ -719,7 +742,7 @@ static void span_prepare(int idx, const prep_t *p, const part_map_t *mp, const f
 {
     span_t *s = &span_of[idx];
     s->kind = SPAN_NONE;
-    if (p->x1 - p->x0 > MC_SPAN_WORDS * 32) return;
+    if (p->x1 - p->x0 > MC_SPAN_POOL * 32) return;
     float jm = jac_bound(mp, (float)p->x0 + 0.5f, (float)p->y0 + 0.5f, (float)p->x1 - 0.5f, (float)p->y1 - 0.5f);
     if (!(jm > 0)) return;
     float R = p->hw + 0.5f * jm * 1.02f + 1e-4f;
@@ -906,7 +929,7 @@ MC_NOINLINE static void span_row(int idx, float yc, uint32_t *mk)
     const prep_t *p = &F.preps[idx];
     const span_t *s = &span_of[idx];
     const int w = p->x1 - p->x0;
-    memset(mk, 0, sizeof(uint32_t) * MC_SPAN_WORDS);
+    memset(mk, 0, sizeof(uint32_t) * (size_t)((w + 31) >> 5));
     if (s->kind == SPAN_CIRCLE) {
         const part_map_t *m = &F.maps[p->part];
         /* the row in part space: q = N(X) / C(X) */
@@ -977,13 +1000,81 @@ MC_NOINLINE static void span_row(int idx, float yc, uint32_t *mk)
 static inline int mask_next(const uint32_t *mk, int w, int i)
 {
     int wi = i >> 5;
+    const int words = (w + 31) >> 5;
     uint32_t v = mk[wi] & (0xFFFFFFFFu << (i & 31));
     while (!v) {
-        if (++wi >= MC_SPAN_WORDS) return w;
+        if (++wi >= words) return w;
         v = mk[wi];
     }
     int r = (wi << 5) + __builtin_ctz(v);
     return r < w ? r : w;
+}
+
+/* A row's shapes: the ones that cross it, in the order they are painted; what each one's coverage is
+ * known to be and up to which pixel; and the danger masks of the ones that asked for theirs, each
+ * (its width + 31) / 32 words of `mask` from `mask_at`. */
+typedef struct {
+    uint8_t act[MC_MAX_PREP];
+    uint8_t mask_state[MC_MAX_PREP]; /* 0 not built, 1 built, 2 none */
+    uint16_t mask_at[MC_MAX_PREP];
+    int nact, mask_used;
+    int until[MC_MAX_PREP];
+    float cov[MC_MAX_PREP];
+    uint32_t mask[MC_SPAN_POOL];
+} row_shapes_t;
+
+/* The shapes on row y, and the columns [*fx0, *fx1) they may touch. */
+static inline void row_shapes(row_shapes_t *r, int y, int *fx0, int *fx1)
+{
+    r->nact = r->mask_used = 0;
+    *fx0 = F.bx1; *fx1 = F.bx0;
+    for (int i = 0; i < F.nprep; i++) {
+        const prep_t *p = &F.preps[i];
+        if (y < p->y0 || y >= p->y1) continue;
+        r->until[r->nact] = -1;
+        r->mask_state[r->nact] = F.spans && span_of[i].kind != SPAN_NONE ? 0 : 2;
+        r->act[r->nact++] = (uint8_t)i;
+        if (p->x0 < *fx0) *fx0 = p->x0;
+        if (p->x1 > *fx1) *fx1 = p->x1;
+    }
+}
+
+/* The coverage of the row's shape j (p) at the pixel x, one inside its box: asked of shape_cover only
+ * where it may have changed, that is, past its safe run and, with the spans, not before the next pixel
+ * near one of its edges (a coverage of 0 or 1 away from any edge holds until then). */
+static inline __attribute__((always_inline)) float row_cover(row_shapes_t *r, int j, const prep_t *p, int x, int y, float yc)
+{
+    if (x < r->until[j]) return r->cov[j];
+    int safe;
+    PROF_T(tc);
+    const float c = shape_cover(p, x, y, &safe);
+    r->cov[j] = c;
+    r->until[j] = x + safe;
+    if ((c == 0 || c >= MC_ONE) && r->mask_state[j] != 2) {
+        const int w = p->x1 - p->x0;
+        if (!r->mask_state[j]) {
+            const int words = (w + 31) >> 5;
+            if (r->mask_used + words > MC_SPAN_POOL) {
+                pool_full |= MC_POOL_SPANS; /* both cores may set it: the same bit */
+                r->mask_state[j] = 2;
+                PROF_ADD(2, tc);
+                return c;
+            }
+            r->mask_at[j] = (uint16_t)r->mask_used;
+            r->mask_used += words;
+            STAT(mc_stat_span_words = r->mask_used > mc_stat_span_words ? r->mask_used : mc_stat_span_words);
+            span_row(r->act[j], yc, r->mask + r->mask_at[j]);
+            r->mask_state[j] = 1;
+        }
+        const uint32_t *const mk = r->mask + r->mask_at[j];
+        const int rel = x - p->x0;
+        if (!((mk[rel >> 5] >> (rel & 31)) & 1u)) {
+            const int nd = p->x0 + mask_next(mk, w, rel);
+            if (nd > r->until[j]) r->until[j] = nd;
+        }
+    }
+    PROF_ADD(2, tc);
+    return c;
 }
 
 /* ── Compositing ──────────────────────────────────────────────────────────────────────────── */
@@ -1161,6 +1252,49 @@ static bool add_edges(const mc_flat_t *f, prep_t *p)
     return true;
 }
 
+/* A filled path's edges by height (part units), for the winding: MC_WIND_BANDS bands over the heights
+ * its edges span, each with the edges that reach it. An edge counts at a point only when its two ends'
+ * heights hold the point's, and the band of a height, (int)((y - wy0) wk), never decreases with it:
+ * the band of the point's height lists every edge that can count there, so the winding is the same
+ * number as over all of them. Not worth it under 12 edges; none past 256 or with the pool full. */
+static void bin_winding(prep_t *p)
+{
+    p->wk = 0;
+    if (!p->fill || p->ne < 12 || p->ne > 256) return;
+    const edge_t *E = &F.edges[p->e0];
+    float lo = 1e30f, hi = -1e30f;
+    for (int i = 0; i < p->ne; i++) {
+        const float ay = E[i].ay, by = E[i].ay + E[i].dy;
+        if (ay < lo) lo = ay;
+        if (by < lo) lo = by;
+        if (ay > hi) hi = ay;
+        if (by > hi) hi = by;
+    }
+    if (!(hi - lo > 1e-6f) || !(hi - lo < 1e30f)) return;
+    const float wk = (float)MC_WIND_BANDS / (hi - lo);
+#define MC_WIND_BAND(y) ((y - lo) * wk >= (float)MC_WIND_BANDS ? MC_WIND_BANDS - 1 : ((y - lo) * wk > 0 ? (int)((y - lo) * wk) : 0))
+    int count[MC_WIND_BANDS] = {0}, total = 0;
+    for (int i = 0; i < p->ne; i++) {
+        const float ay = E[i].ay, by = E[i].ay + E[i].dy, y0 = ay < by ? ay : by, y1 = ay < by ? by : ay;
+        for (int b = MC_WIND_BAND(y0); b <= MC_WIND_BAND(y1); b++) { count[b]++; total++; }
+    }
+    if (F.nwind + total > MC_WIND_POOL) { pool_full |= MC_POOL_WIND; return; }
+    uint16_t *const ws = &F.wind_start[F.nwind_shapes * (MC_WIND_BANDS + 1)];
+    int at = F.nwind;
+    for (int b = 0; b < MC_WIND_BANDS; b++) { ws[b] = (uint16_t)at; at += count[b]; count[b] = 0; }
+    ws[MC_WIND_BANDS] = (uint16_t)at;
+    for (int i = 0; i < p->ne; i++) {
+        const float ay = E[i].ay, by = E[i].ay + E[i].dy, y0 = ay < by ? ay : by, y1 = ay < by ? by : ay;
+        for (int b = MC_WIND_BAND(y0); b <= MC_WIND_BAND(y1); b++) F.wind_index[ws[b] + count[b]++] = (uint8_t)i;
+    }
+#undef MC_WIND_BAND
+    p->wind0 = (uint16_t)(F.nwind_shapes * (MC_WIND_BANDS + 1));
+    p->wy0 = lo;
+    p->wk = wk;
+    F.nwind = at;
+    F.nwind_shapes++;
+}
+
 /* Bins a path shape's edges into screen tiles: an edge goes into every tile its screen segment,
  * grown by the stroke and the antialiasing, touches. */
 static void bin_tiles(prep_t *p, const part_map_t *mp, const float r1[3], const float r2[3], float reach)
@@ -1271,6 +1405,7 @@ static void prep_shape(const mind_cubo_shape_t *sh, const mind_cubo_seg_t *segs,
     if (p->y1 > F.by1) p->y1 = F.by1;
     if (p->x0 >= p->x1 || p->y0 >= p->y1) return;
     if (!p->circle) bin_tiles(p, mp, r1, r2, p->hw * scale_px + 1.5f);
+    if (!p->circle) bin_winding(p);
     span_of[F.nprep].kind = SPAN_NONE;
     if (F.spans) span_prepare(F.nprep, p, mp, r1, r2, bb, p->hw * scale_px + 1.5f);
     F.nprep++;
@@ -1604,7 +1739,7 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
     }
 
     /* The face: the plane's transform and the parts. */
-    F.nprep = 0; F.nedges = 0; F.ntiles = 0; F.nindex = 0;
+    F.nprep = 0; F.nedges = 0; F.ntiles = 0; F.nindex = 0; F.nwind = 0; F.nwind_shapes = 0;
     pool_full = 0;
     float fop = clamp01(sc->face_opacity);
     F.eye_alpha = MC_FEATURE_ALPHA * fop;
@@ -1842,17 +1977,10 @@ static void dressed_rgb(const uint8_t (*rgb)[3], uint16_t v, uint16_t mx, int px
 #endif
 }
 
-/* A dressed pixel packed; on a 16-bit target an accessory's whole pixel is dithered as the body's
- * (its 4 x 4 tile, x and y the pixel's). */
-MC_NOINLINE static uint32_t dressed_px(const mind_cubo_target_t *tg, const uint8_t (*rgb)[3], uint16_t v, uint16_t mx, int x, int y)
+/* A dressed pixel that is not an accessory's whole one (rows_mesh takes those from the accessories'
+ * table: on a 16-bit target dithered as the body's), packed: an edge's, or one two materials share. */
+MC_NOINLINE static uint32_t dressed_px(const mind_cubo_target_t *tg, const uint8_t (*rgb)[3], uint16_t v, uint16_t mx)
 {
-    const int mat = (mx >> 8) & 7;
-    if (v >= 0xFF00 && mat) { /* a whole accessory pixel (whatever is under it): its table's */
-        const uint32_t e = F.acc_tones[(size_t)(mat - 1) * 256 + (v & F.acc_mask & 255)];
-        if (F.acc_mask && (tg->format == MIND_CUBO_RGB565 || tg->format == MIND_CUBO_RGB565_SWAPPED))
-            return mc_dither_px(e, mc_dither_th(x, y), tg->format == MIND_CUBO_RGB565_SWAPPED);
-        return e;
-    }
     int c[MC_CH];
     dressed_rgb(rgb, v, mx, c);
     return pack(tg, c);
@@ -1877,14 +2005,6 @@ MC_HOT MC_NOINLINE static void rows_mesh(const mind_cubo_target_t *tg, int y0, i
         const uint16_t *const mix = F.dressed ? mc_body_mix(cov) : NULL; /* dressed: each pixel's materials */
         PROF_ADD(4, tb);
         if (blo <= bhi) { oa = left + blo; ob = left + bhi; }
-        int act[MC_MAX_PREP], nact = 0, fx0 = F.bx1, fx1 = F.bx0;
-        for (int i = 0; i < F.nprep; i++) {
-            const prep_t *p = &F.preps[i];
-            if (y < p->y0 || y >= p->y1) continue;
-            act[nact++] = i;
-            if (p->x0 < fx0) fx0 = p->x0;
-            if (p->x1 > fx1) fx1 = p->x1;
-        }
         int plo = F.bx0, phi = F.bx1 - 1; /* where black may be stale */
         if (valid) { plo = F.left + dlo[ry]; phi = F.left + dhi[ry]; }
         dlo[ry] = (int16_t)(oa > ob ? 1 : oa - F.left);
@@ -1892,112 +2012,108 @@ MC_HOT MC_NOINLINE static void rows_mesh(const mind_cubo_target_t *tg, int y0, i
         if (oa > ob) { if (plo <= phi) put_black(tg, plo, phi + 1, y); continue; }
         if (plo < oa) put_black(tg, plo, (phi + 1 < oa ? phi + 1 : oa), y);
         if (phi > ob) put_black(tg, (plo > ob + 1 ? plo : ob + 1), phi + 1, y);
-        int kn_until[MC_MAX_PREP];
-        float kn_cov[MC_MAX_PREP];
-        for (int j = 0; j < nact; j++) kn_until[j] = -1;
-        uint32_t mask[MC_SPAN_SHAPES][MC_SPAN_WORDS];
-        uint8_t mask_state[MC_SPAN_SHAPES]; /* 0 not built, 1 built, 2 none */
-        for (int j = 0; j < nact && j < MC_SPAN_SHAPES; j++)
-            mask_state[j] = F.spans && span_of[act[j]].kind != SPAN_NONE ? 0 : 2;
+        row_shapes_t r;
+        int fx0, fx1;
+        row_shapes(&r, y, &fx0, &fx1);
         const bool rgb565 = tg->format == MIND_CUBO_RGB565 || tg->format == MIND_CUBO_RGB565_SWAPPED;
         uint16_t *const out16 = (uint16_t *)tg->buf + (size_t)y * (size_t)tg->stride;
         const uint16_t *const tile = body->shades + ((y & 3) << 10); /* this row of the dither tile */
+        /* dressed: an accessory's whole pixels from its table (acc_tones), on a 16-bit target dithered
+         * by this row of the tile's thresholds */
+        const uint32_t *const acc = F.acc_tones;
+        const int acc_mask = F.acc_mask;
+        const bool acc_dither = acc_mask && rgb565, swapped = tg->format == MIND_CUBO_RGB565_SWAPPED;
+        const int th[4] = {mc_dither_th(0, y), mc_dither_th(1, y), mc_dither_th(2, y), mc_dither_th(3, y)};
         for (int x = oa; x <= ob;) {
-            bool feat = false;
-            if (x >= fx0 && x < fx1)
-                for (int j = 0; j < nact && !feat; j++) {
-                    const prep_t *p = &F.preps[act[j]];
-                    feat = x >= p->x0 && x < p->x1;
+            /* The face over this pixel: the layers its shapes paint, in their order, each with its
+             * coverage (the eyes and the accessories, each shape its own; the mouth one layer, its shapes
+             * unioned, painted before an accessory: that is in front of the whole face), and `stop`, the
+             * next pixel where one of them may change or another shape begins. */
+            int stop = ob + 1, nop = 0;
+            uint8_t opl[MC_MAX_PREP];
+            float opc[MC_MAX_PREP];
+            if (x >= fx0 && x < fx1) {
+                float u = 0;
+                for (int j = 0; j < r.nact; j++) {
+                    const prep_t *p = &F.preps[r.act[j]];
+                    if (x < p->x0) { if (p->x0 < stop) stop = p->x0; continue; }
+                    if (x >= p->x1) continue;
+                    if (p->x1 < stop) stop = p->x1;
+                    const float c = row_cover(&r, j, p, x, y, yc);
+                    if (r.until[j] < stop) stop = r.until[j];
+                    if (!(c > 0)) continue;
+                    if (p->part == 1) { u = u + c - u * c; continue; }
+                    if (p->part >= 3 && u > 0) { opl[nop] = LAYER_FEATURE; opc[nop++] = u; u = 0; }
+                    opl[nop] = p->layer; opc[nop++] = c;
                 }
-            if (!feat) {
-                /* no feature up to `stop`: the pixels straight from the cells */
-                int stop = ob + 1;
-                for (int j = 0; j < nact; j++) {
-                    int b = F.preps[act[j]].x0;
-                    if (b > x && b < stop) stop = b;
-                }
-                PROF_T(tr);
-                if (mix) {
-                    for (int i = x; i < stop; i++) {
-                        const uint16_t v = cov[i - left], mx = mix[i - left];
-                        uint32_t o;
-                        if (mx & 0x4700) o = dressed_px(tg, rgb, v, mx, i, y);
-                        else if (rgb565) o = v >= 0xFF00 ? tile[((i & 3) << 8) | (v & 255)] : (uint16_t)mesh_part(tg, rgb, v);
-                        else o = v >= 0xFF00 ? body->px[v & 255] : mesh_part(tg, rgb, v);
-                        if (rgb565) out16[i] = (uint16_t)o; else put_run(tg, i, y, 1, o);
+                if (u > 0) { opl[nop] = LAYER_FEATURE; opc[nop++] = u; }
+                if (stop <= x) stop = x + 1;
+            } else if (x < fx0 && fx0 < stop) {
+                stop = fx0;
+            }
+            if (nop) {
+                /* The face on [x, stop): the body's colour under it changes with each cell, so the
+                 * pixels go by stretches of one cell, each its colour under the same layers. Unless an
+                 * opaque layer covers them whole (a moustache, a frame): then what is under it does not
+                 * show (`over` gives the layer's colour whatever it is painted on), and the stretch is
+                 * the whole run. */
+                int k0 = nop - 1;
+                while (k0 >= 0 && !(opc[k0] >= MC_ONE && F.layers[opl[k0]].inv == 1)) k0--;
+                for (int a = x; a < stop;) {
+                    int b = stop;
+                    int px[MC_CH] = {0};
+                    if (k0 < 0) {
+                        const uint16_t v = cov[a - left], mx = mix ? mix[a - left] : 0;
+                        b = a + 1;
+                        while (b < stop && cov[b - left] == v && (!mix || mix[b - left] == mx)) b++;
+                        const int al = (v >> 8) & 127;
+                        const uint8_t *tone = rgb[v & 255];
+                        px[0] = tone[0]; px[1] = tone[1]; px[2] = tone[2];
+#ifdef MC_ALPHA
+                        px[3] = 255;
+#endif
+                        if (mx & 0x4700) dressed_rgb(rgb, v, mx, px);
+                        else if (al < 127) for (int j = 0; j < MC_CH; j++) px[j] = (px[j] * al + 63) / 127;
                     }
-                } else if (rgb565) {
-                    const uint16_t *c = cov + (x - left);
-                    uint16_t *o = out16 + x;
-                    for (int i = x; i < stop; i++, c++, o++) {
-                        const uint16_t v = *c;
-                        *o = v >= 0xFF00 ? tile[((i & 3) << 8) | (v & 255)] : (uint16_t)mesh_part(tg, rgb, v);
-                    }
-                } else {
-                    for (int i = x; i < stop; i++) {
-                        const uint16_t v = cov[i - left];
-                        put_run(tg, i, y, 1, v >= 0xFF00 ? body->px[v & 255] : mesh_part(tg, rgb, v));
-                    }
+                    for (int k = k0 < 0 ? 0 : k0; k < nop; k++) over(px, &F.layers[opl[k]], opc[k]);
+                    put_run(tg, a, y, b - a, pack(tg, px));
+                    a = b;
                 }
                 x = stop;
-                PROF_ADD(3, tr);
                 continue;
             }
-            const uint16_t v = cov[x - left], mx = mix ? mix[x - left] : 0;
-            int next = x + 1;
-            while (next <= ob && cov[next - left] == v && (!mix || mix[next - left] == mx)) next++;
-            const int al = (v >> 8) & 127;
-            const uint8_t *tone = rgb[v & 255];
-#ifdef MC_ALPHA
-            int px[MC_CH] = {tone[0], tone[1], tone[2], 255};
-#else
-            int px[MC_CH] = {tone[0], tone[1], tone[2]};
-#endif
-            if (mx & 0x4700) dressed_rgb(rgb, v, mx, px);
-            else if (al < 127) for (int j = 0; j < MC_CH; j++) px[j] = (px[j] * al + 63) / 127;
-            float u = 0;
-            bool bare = true; /* nothing of the face on these pixels */
-            for (int j = 0; j < nact; j++) {
-                const prep_t *p = &F.preps[act[j]];
-                if (x < p->x0) { if (p->x0 < next) next = p->x0; continue; }
-                if (x >= p->x1) continue;
-                if (p->x1 < next) next = p->x1;
-                float c;
-                if (x < kn_until[j]) {
-                    c = kn_cov[j];
-                } else {
-                    int safe;
-                    c = shape_cover(p, x, y, &safe);
-                    kn_cov[j] = c;
-                    kn_until[j] = x + safe;
-                    if ((c == 0 || c >= MC_ONE) && j < MC_SPAN_SHAPES && mask_state[j] != 2) {
-                        if (!mask_state[j]) { span_row(act[j], yc, mask[j]); mask_state[j] = 1; }
-                        int rel = x - p->x0, w = p->x1 - p->x0;
-                        if (!((mask[j][rel >> 5] >> (rel & 31)) & 1u)) {
-                            int nd = p->x0 + mask_next(mask[j], w, rel);
-                            if (nd > kn_until[j]) kn_until[j] = nd;
-                        }
+            /* nothing of the face up to `stop`: the pixels straight from the cells */
+            PROF_T(tr);
+            if (mix) {
+                for (int i = x; i < stop; i++) {
+                    const uint16_t v = cov[i - left], mx = mix[i - left];
+                    uint32_t o;
+                    if (!(mx & 0x4700)) {
+                        if (rgb565) o = v >= 0xFF00 ? tile[((i & 3) << 8) | (v & 255)] : (uint16_t)mesh_part(tg, rgb, v);
+                        else o = v >= 0xFF00 ? body->px[v & 255] : mesh_part(tg, rgb, v);
+                    } else if (v >= 0xFF00 && (mx & 0x0700)) { /* a whole accessory pixel, whatever is under it */
+                        o = acc[(size_t)(((mx >> 8) & 7) - 1) * 256 + (size_t)(v & acc_mask)];
+                        if (acc_dither) o = mc_dither_px(o, th[i & 3], swapped);
+                    } else {
+                        o = dressed_px(tg, rgb, v, mx);
                     }
+                    if (rgb565) out16[i] = (uint16_t)o; else put_run(tg, i, y, 1, o);
                 }
-                if (kn_until[j] < next) next = kn_until[j];
-                if (c > 0) bare = false;
-                if (p->part == 1) u = u + c - u * c;
-                else if (c > 0) {
-                    /* an accessory is in front of the whole face: the mouth first */
-                    if (p->part >= 3 && u > 0) { over(px, &F.layers[LAYER_FEATURE], u); u = 0; }
-                    over(px, &F.layers[p->layer], c);
+            } else if (rgb565) {
+                const uint16_t *c = cov + (x - left);
+                uint16_t *o = out16 + x;
+                for (int i = x; i < stop; i++, c++, o++) {
+                    const uint16_t v = *c;
+                    *o = v >= 0xFF00 ? tile[((i & 3) << 8) | (v & 255)] : (uint16_t)mesh_part(tg, rgb, v);
                 }
-            }
-            if (u > 0) over(px, &F.layers[LAYER_FEATURE], u);
-            if (next <= x) next = x + 1;
-            if (bare && rgb565 && v >= 0xFF00 && (mx & 0x4700)) { /* an accessory alone: dithered too */
-                for (int i = x; i < next; i++) out16[i] = (uint16_t)dressed_px(tg, rgb, v, mx, i, y);
-            } else if (bare && rgb565 && v >= 0xFF00) { /* the body alone: dithered like the rest of it */
-                for (int i = x; i < next; i++) out16[i] = tile[((i & 3) << 8) | (v & 255)];
             } else {
-                put_run(tg, x, y, next - x, pack(tg, px));
+                for (int i = x; i < stop; i++) {
+                    const uint16_t v = cov[i - left];
+                    put_run(tg, i, y, 1, v >= 0xFF00 ? body->px[v & 255] : mesh_part(tg, rgb, v));
+                }
             }
-            x = next;
+            x = stop;
+            PROF_ADD(3, tr);
         }
     }
 }
@@ -2035,14 +2151,11 @@ MC_HOT static void render_rows(const mind_cubo_target_t *tg, int y0, int y1, int
         int oa, ob;
         run_cols(olo, ohi, F.bx0, F.bx1, &oa, &ob);
         /* the features on this row */
-        int act[MC_MAX_PREP], nact = 0, fx0 = F.bx1, fx1 = F.bx0;
-        for (int i = 0; i < F.nprep; i++) {
-            const prep_t *p = &F.preps[i];
-            if (y < p->y0 || y >= p->y1) continue;
-            act[nact++] = i;
-            if (p->x0 < fx0) fx0 = p->x0;
-            if (p->x1 > fx1) fx1 = p->x1;
-        }
+        row_shapes_t r;
+        int fx0, fx1;
+        row_shapes(&r, y, &fx0, &fx1);
+        const int nact = r.nact;
+        const uint8_t *const act = r.act;
         int ry = y - F.top;
         int plo = F.bx0, phi = F.bx1 - 1; /* where black may be stale */
         if (valid && ry >= 0 && ry < MC_DIRTY_ROWS) { plo = F.left + dlo[ry]; phi = F.left + dhi[ry]; }
@@ -2093,13 +2206,6 @@ MC_HOT static void render_rows(const mind_cubo_target_t *tg, int y0, int y1, int
         }
         int cache_key = -1, cache_rgb[MC_CH] = {0};
         uint32_t cache = 0;
-        int kn_until[MC_MAX_PREP];
-        float kn_cov[MC_MAX_PREP];
-        for (int j = 0; j < nact; j++) kn_until[j] = -1;
-        uint32_t mask[MC_SPAN_SHAPES][MC_SPAN_WORDS];
-        uint8_t mask_state[MC_SPAN_SHAPES]; /* 0 not built, 1 built, 2 none */
-        for (int j = 0; j < nact && j < MC_SPAN_SHAPES; j++)
-            mask_state[j] = F.spans && span_of[act[j]].kind != SPAN_NONE ? 0 : 2;
         for (int x = oa; x <= ob;) {
             PROF_T(tk);
             bool hfull = x >= ia && x <= ib;
@@ -2182,27 +2288,8 @@ MC_HOT static void render_rows(const mind_cubo_target_t *tg, int y0, int y1, int
                     if (x < p->x0) { if (p->x0 < next) next = p->x0; continue; }
                     if (x >= p->x1) continue;
                     if (p->x1 < next) next = p->x1;
-                    float c;
-                    if (x < kn_until[j]) {
-                        c = kn_cov[j];
-                    } else {
-                        int safe;
-                        PROF_T(tc);
-                        c = shape_cover(p, x, y, &safe);
-                        kn_cov[j] = c;
-                        kn_until[j] = x + safe;
-                        /* 0 or 1 away from any edge: the same until the next pixel near one */
-                        if ((c == 0 || c >= MC_ONE) && j < MC_SPAN_SHAPES && mask_state[j] != 2) {
-                            if (!mask_state[j]) { span_row(act[j], yc, mask[j]); mask_state[j] = 1; }
-                            int rel = x - p->x0, w = p->x1 - p->x0;
-                            if (!((mask[j][rel >> 5] >> (rel & 31)) & 1u)) {
-                                int nd = p->x0 + mask_next(mask[j], w, rel);
-                                if (nd > kn_until[j]) kn_until[j] = nd;
-                            }
-                        }
-                        PROF_ADD(2, tc);
-                    }
-                    if (kn_until[j] < next) next = kn_until[j];
+                    const float c = row_cover(&r, j, p, x, y, yc);
+                    if (r.until[j] < next) next = r.until[j];
                     if (p->part == 1) u = u + c - u * c;
                     else if (c > 0) {
                         if (p->part >= 3 && u > 0) { over(px, &F.layers[LAYER_FEATURE], u); u = 0; }
@@ -2226,6 +2313,8 @@ void mc_pool_usage(int *edges, int *tiles, int *index, int *preps)
 }
 
 int mc_pool_full(void) { return pool_full; }
+
+void mc_pool_wind(int *used, int *size) { *used = F.nwind; *size = MC_WIND_POOL; }
 
 void mc_pool_sizes(int *edges, int *tiles, int *index, int *preps)
 {

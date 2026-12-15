@@ -487,10 +487,14 @@ typedef struct {
 int mc_accface_parts(const mind_cubo_dress_t *dress, const float look_l[2], const float look_r[2],
                      mc_accface_part_t out[MC_ACC_PARTS]);
 /** The last prepared frame's pools (mc_render.c): edges, tiles, tile index entries and shapes used, and
- *  which ran out (MC_POOL_* bits; 0: none). */
-enum { MC_POOL_EDGES = 1, MC_POOL_TILES = 2, MC_POOL_INDEX = 4, MC_POOL_PREPS = 8 };
+ *  which ran out (MC_POOL_* bits; 0: none). MC_POOL_SPANS is set while the frame's rows are drawn: a
+ *  row's danger masks did not fit (MC_SPAN_POOL). */
+enum { MC_POOL_EDGES = 1, MC_POOL_TILES = 2, MC_POOL_INDEX = 4, MC_POOL_PREPS = 8, MC_POOL_WIND = 16, MC_POOL_SPANS = 32 };
 void mc_pool_usage(int *edges, int *tiles, int *index, int *preps);
 int mc_pool_full(void);
+/** The filled paths' edges by height (the winding's bands): entries used by the last prepared frame, and
+ *  the pool's size (MC_WIND_POOL). */
+void mc_pool_wind(int *used, int *size);
 /** The pools' sizes in this build (MC_EDGE_POOL, MC_TILE_POOL, MC_TILE_INDEX_POOL, MC_MAX_PREP). */
 void mc_pool_sizes(int *edges, int *tiles, int *index, int *preps);
 

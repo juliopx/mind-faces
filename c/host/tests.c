@@ -2273,9 +2273,10 @@ static void parity_motion(FILE *f, char *line, size_t cap)
  * the anim fills the scene's dress from what it wears, its springs at rest when it is put on. */
 /* The watch's pools (the default sizes) at its 500-px box hold every expression in every eyewear and
  * moustache pair, head turned and eyes aside: no shape dropped or drawn unbinned, and a fifth of the
- * edges and the tiles to spare (the tile index has 18%: a full index only draws a shape unbinned). Then
- * the same dressed: the cube's mesh wearing each head and neck accessory too (the view zoomed out), its
- * band lists never overflowing. */
+ * edges and the tiles to spare (the tile index has 18%: a full index only draws a shape unbinned), and
+ * of the winding's bands; no row's span masks overflow their pool either. Then the same dressed: the
+ * cube's mesh wearing each head and neck accessory too (the view zoomed out), its band lists never
+ * overflowing. */
 static void test_accessory_pools(void)
 {
     enum { BOX = 500 };
@@ -2288,7 +2289,7 @@ static void test_accessory_pools(void)
     const size_t need = mind_cubo_avatar_work_size();
     void *work = mesh_alloc(need);
     for (int dressed = 0; dressed < 2; dressed++) {
-        int most[4] = {0, 0, 0, 0}, full = 0, frames = 0, unbanded = 0, undressed = 0;
+        int most[4] = {0, 0, 0, 0}, most_wind = 0, wind_size = 0, full = 0, frames = 0, unbanded = 0, undressed = 0;
         if (dressed) mind_cubo_set_avatar(NULL, 0, work, need);
         for (size_t i = 0; i < sizeof ALL / sizeof ALL[0]; i++) {
             if (!mind_cubo_glyph_set(&g, ALL[i])) continue;
@@ -2311,16 +2312,18 @@ static void test_accessory_pools(void)
                 }
                 mind_cubo_invalidate();
                 mind_cubo_render(&s, &g, &t, BOX, BOX / 2, BOX / 2);
-                int now[4];
+                int now[4], wind;
                 mc_pool_usage(&now[0], &now[1], &now[2], &now[3]);
-                full |= mc_pool_full();
+                mc_pool_wind(&wind, &wind_size);
+                if (wind > most_wind) most_wind = wind;
+                full |= mc_pool_full(); /* after the frame's rows: their span masks' pool too */
                 if (dressed) { unbanded += !mc_body_banded(); undressed += !mc_body_dressed(); }
                 for (int k = 0; k < 4; k++) if (now[k] > most[k]) most[k] = now[k];
                 frames++;
             }
         }
-        printf("   accessory pools at %d px%s: edges %d, tiles %d, tile index %d, shapes %d (%d frames)\n", BOX,
-               dressed ? ", dressed" : "", most[0], most[1], most[2], most[3], frames);
+        printf("   accessory pools at %d px%s: edges %d, tiles %d, tile index %d, shapes %d, winding bands %d (%d frames)\n", BOX,
+               dressed ? ", dressed" : "", most[0], most[1], most[2], most[3], most_wind, frames);
         CHECK(frames > 600 && full == 0, "%s, no pool runs out at the watch's box (full 0x%x)", dressed ? "body accessories too" : "the face accessories on", full);
         CHECK(unbanded == 0 && undressed == 0, "wearing the body accessories, the mesh draws them with its band lists (%d unbanded, %d undressed)",
               unbanded, undressed);
@@ -2329,6 +2332,7 @@ static void test_accessory_pools(void)
         CHECK(most[0] * 5 <= size[0] * 4 && most[1] * 5 <= size[1] * 4 && most[2] < size[2] && most[3] <= size[3],
               "a fifth of the edges and the tiles to spare: edges %d of %d, tiles %d of %d, index %d of %d, shapes %d of %d", most[0], size[0],
               most[1], size[1], most[2], size[2], most[3], size[3]);
+        CHECK(most_wind > 0 && most_wind * 5 <= wind_size * 4, "and of the winding's bands: %d of %d", most_wind, wind_size);
     }
     if (was_on) {
         size_t n = mind_cubo_mesh_work_size(mind_cubo_mesh_cube());
