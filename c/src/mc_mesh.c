@@ -327,6 +327,37 @@ static size_t deep_size(const mind_cubo_mesh_t *mesh)
  * the vertices' fresnel. The work memory is read through the watch's data cache, a line at a time:
  * every byte less here is one less to bring in and to write back, each frame. */
 static size_t front_words(int nt) { return ((size_t)nt + 31) / 32; }
+
+/* The fast memory (mind_cubo_set_fast_memory): where the work memory is slow, the tables every row and
+ * pixel read live here instead, as many as fit (mc_body_set_mesh). */
+static struct { uint8_t *mem; size_t bytes, used; } FAST;
+
+void mind_cubo_set_fast_memory(void *mem, size_t bytes)
+{
+    const uintptr_t at = (uintptr_t)mem, up = (at + 3) & ~(uintptr_t)3; /* 4-byte aligned */
+    const size_t skip = (size_t)(up - at);
+    FAST.mem = mem && bytes > skip ? (uint8_t *)mem + skip : NULL;
+    FAST.bytes = FAST.mem ? bytes - skip : 0;
+}
+
+size_t mc_body_fast_used(void) { return B.mesh ? FAST.used : 0; }
+
+/* What its first tables take (the rows' scratch and the vertices), for nv vertices. */
+static size_t fast_size_of(int nv, bool deep, bool dress)
+{
+    size_t n = (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2 + (size_t)nv * 4 + align4((size_t)nv);
+    if (deep || dress) n += (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2 + (size_t)MC_BODY_TASKS * 2 * ROW_WORDS * 4 + (size_t)nv * 4;
+    if (dress) n += (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 4;
+    return n;
+}
+
+size_t mc_body_dressed_fast_size(const mind_cubo_mesh_t *mesh)
+{
+    if (!mesh) return 0;
+    int nv, nt, rims, bands, rim_bands;
+    totals(mesh, true, &nv, &nt, &rims, &bands, &rim_bands);
+    return fast_size_of(nv, true, true);
+}
 static size_t frame_size_of(int nv, int nt, int rims, int bands, int rim_bands)
 {
     return sizeof(mc_body_colours_t) + (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2 + (size_t)nv * 4 + (size_t)nt * sizeof(tri_t)
@@ -402,6 +433,38 @@ bool mc_body_set_mesh(const mind_cubo_mesh_t *mesh, bool self_hiding, void *work
             B.rim_mat = p; p += align4((size_t)rims);
             D.acc_tones = (uint32_t *)p; p += (size_t)MC_ACC_TONES * 4;
         }
+    }
+    /* The fast memory takes the tables that gain the most a byte first, each if it still fits (a table
+     * the frame does not have, without depth or dress, is not there to move): the rows' scratch, read
+     * and written at every pixel; the vertices, written and read back by every triangle; the colours;
+     * and, in a large one, the triangles. Measured one by one on the watch (a dressed avatar spinning,
+     * 17.3 frames a second without it): the scratch 18.3, the vertices 18.1, the colours 17.4; the
+     * first two together 18.5, and all of them 19.5. */
+    {
+        uint8_t *q = FAST.mem;
+        size_t left = FAST.bytes;
+        FAST.used = 0;
+#define MOVE(table, size)                                                                              \
+    do {                                                                                               \
+        const size_t n_ = align4((size_t)(size));                                                      \
+        if (q && (table) && left >= n_) { (table) = (void *)q; q += n_; left -= n_; FAST.used += n_; } \
+    } while (0)
+        MOVE(B.cells, (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2);
+        MOVE(D.owner, (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2);
+        MOVE(D.under, (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2);
+        MOVE(D.mix, (size_t)MC_BODY_TASKS * MC_BODY_ROWS * 2);
+        MOVE(D.bits, (size_t)MC_BODY_TASKS * 2 * ROW_WORDS * 4);
+        MOVE(B.vx, (size_t)nv * 2);
+        MOVE(B.vy, (size_t)nv * 2);
+        MOVE(B.vk, (size_t)nv);
+        MOVE(D.vz, (size_t)nv * 4);
+        MOVE(B.colours, sizeof(mc_body_colours_t));
+        MOVE(B.tri, (size_t)nt * sizeof(tri_t));
+        MOVE(D.tz, (size_t)nt * sizeof(plane_t));
+        MOVE(D.box, (size_t)nt * 4);
+        MOVE(B.tri_bands, (size_t)nt * 2);
+        MOVE(B.mat, (size_t)nt);
+#undef MOVE
     }
     B.hides = B.deep = self_hiding;
     B.dress_cap = dress;

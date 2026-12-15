@@ -106,6 +106,16 @@ size_t mind_cubo_avatar_work_size(void)
 }
 
 /* Every shape, bare: the largest mesh with its depth when it hides parts of itself. */
+size_t mind_cubo_fast_memory_size(void)
+{
+    size_t most = 0;
+    for (int i = 0; i < MF_AVATAR_SHAPE_COUNT; i++) {
+        const size_t n = mc_body_dressed_fast_size(mind_cubo_avatar_mesh(i));
+        if (n > most) most = n;
+    }
+    return most;
+}
+
 size_t mind_cubo_avatar_work_size_bare(void)
 {
     size_t most = 0;

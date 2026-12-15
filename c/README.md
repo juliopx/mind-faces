@@ -86,6 +86,15 @@ bytes on the watch's level of detail (put it in PSRAM). `mind_cubo_avatar_work_s
 draws every shape without its hat or scarf; to dress later, allocate the larger size and call
 `mind_cubo_set_avatar` again with it. The face accessories (glasses, moustaches) need none: they are drawn on the face.
 
+**A little fast memory.** PSRAM is slow, and the rows read the work memory at every pixel. Give
+`mind_cubo_set_fast_memory(mem, bytes)` some internal RAM before `mind_cubo_set_avatar` and the tables the
+rows read the most live there instead: the rows' scratch and the vertices in
+`mind_cubo_fast_memory_size()` bytes (19,452 at the watch's level of detail), then the colours (10 KB
+more) and the triangles (68 KB more) if it is larger. The work memory stays as large; the frames are
+the same, pixel for pixel. On the watch, a dressed avatar spinning in drafts goes from 24.4 frames a
+second to 25.1 with those 19 KB, 25.4 with 29 KB and 26.4 with 97 KB; spinning in whole frames, from 17
+to 18.2 with 19 KB; talking (already at its cap) does not change. It is optional: without it nothing changes.
+
 **From a git checkout** (a submodule, as Mind's own ESP32-S3 watch firmware uses it; you do not need that
 setup): ESP-IDF names a component after its
 folder, and this folder is `c`, so give it a name with a link, `components/mind_faces -> <checkout>/c`

@@ -355,6 +355,10 @@ int mc_body_band_cap(void);
  *  set): 0 on the watch. */
 uint32_t mc_body_spare_rows(void);
 bool mc_body_aligned(void);
+/* The fast memory (mind_cubo_set_fast_memory): the bytes of it the mesh set uses, and what the first
+ * tables of a mesh dressed take (mind_cubo_fast_memory_size). */
+size_t mc_body_fast_used(void);
+size_t mc_body_dressed_fast_size(const mind_cubo_mesh_t *mesh);
 
 /** The face plane's layout (mind_cubo_set_avatar): its scale (1: the cube's face, 69.3 box units
  *  across), its drop (box units, down) and its depth in front of the centre (box units; the cube's is
