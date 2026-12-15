@@ -35,6 +35,12 @@ void mind_cubo_lv_render(lv_obj_t *obj, const mind_cubo_scene_t *scene, const mi
  *  mode (mind_cubo_anim_set_quiet) the frames between blinks, saccades and head moves are free. */
 void mind_cubo_lv_set_quiet(bool on);
 
+/** Holds the pose (opt-in; 0: off), for `mind_cubo_lv_thread_start`: the body is drawn again only when
+ *  the idle drift has moved it `px` pixels (a third of a pixel is not seen), and the frames between
+ *  draw and send only the rows of the eyes and the mouth; the breath moves by whole pixels meanwhile
+ *  (`mind_cubo_swap_set_hold`). A talking face with accessories costs about half as much. */
+void mind_cubo_lv_set_hold(float px);
+
 /** An LVGL timer that ticks `anim` by the real elapsed time and renders it every `period_ms`. */
 lv_timer_t *mind_cubo_lv_animate(lv_obj_t *obj, mind_cubo_anim_t *anim, uint32_t period_ms);
 

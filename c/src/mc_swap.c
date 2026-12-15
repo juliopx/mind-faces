@@ -1,6 +1,7 @@
 /* Two buffers: the frame is drawn in the hidden one and shown by switching (see mind_cubo.h). */
 #include "mc_internal.h"
 
+#include <math.h>
 #include <string.h>
 
 enum { KEEP = 0, SWITCH, DRAWN }; /* what the next present does with the buffers */
@@ -14,6 +15,92 @@ void mind_cubo_swap_init(mind_cubo_swap_t *sw, void *buf0, void *buf1, int w, in
     mind_cubo_invalidate();
 }
 
+void mind_cubo_swap_set_hold(mind_cubo_swap_t *sw, float px) { sw->hold = px > 0 ? px : 0; }
+
+/* What moves fast on a face that keeps still: the eyes, the mouth, the moustache that talks with it,
+ * a monocle's cord and the face's fade. A held pose follows them at every frame. */
+static void features(mind_cubo_scene_t *to, const mind_cubo_scene_t *from)
+{
+    memcpy(to->look_l, from->look_l, sizeof to->look_l);
+    memcpy(to->look_r, from->look_r, sizeof to->look_r);
+    to->blink = from->blink;
+    to->mouth_open = from->mouth_open; to->mouth_press = from->mouth_press;
+    to->face_opacity = from->face_opacity;
+    memcpy(to->dress.moustache, from->dress.moustache, sizeof to->dress.moustache);
+    to->dress.sway = from->dress.sway;
+}
+
+/* The pose: what drifts slowly (the body's and the face's turns, the stretch, the shading, what the
+ * accessories ride and their sway). */
+static void pose(mind_cubo_scene_t *to, const mind_cubo_scene_t *from)
+{
+    memcpy(to->orient, from->orient, sizeof to->orient);
+    memcpy(to->head, from->head, sizeof to->head);
+    memcpy(to->face, from->face, sizeof to->face);
+    memcpy(to->face_spin, from->face_spin, sizeof to->face_spin);
+    memcpy(to->face_turn, from->face_turn, sizeof to->face_turn);
+    to->stretch_m1 = from->stretch_m1;
+    to->motion = from->motion;
+    memcpy(to->dress.glasses, from->dress.glasses, sizeof to->dress.glasses);
+    memcpy(to->dress.ride, from->dress.ride, sizeof to->dress.ride);
+    memcpy(to->dress.hat_sway, from->dress.hat_sway, sizeof to->dress.hat_sway);
+    to->dress.hat_stretch_m1 = from->dress.hat_stretch_m1;
+}
+
+/* A value's move times what it moves on the screen (box units a unit); not a number: far. */
+static inline float far(float m, float a, float b, float units)
+{
+    const float d = fabsf(a - b) * units;
+    return d == d ? (d > m ? d : m) : INFINITY;
+}
+
+/* How far the drawing moves from one pose to another, in box units (the box is 100 wide): a turn at the
+ * body's radius (35) and at the face's, the stretch at the body's height, the shading as an eighth of
+ * the box a whole step, the accessories at their own reach. */
+static float pose_step(const mind_cubo_scene_t *a, const mind_cubo_scene_t *b)
+{
+    float m = 0;
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) {
+            m = far(m, a->orient[i][j], b->orient[i][j], 35);
+            m = far(m, a->dress.ride[i][j], b->dress.ride[i][j], 35);
+        }
+        m = far(m, a->head[i], b->head[i], 0.6f);        /* deg at ~35 units */
+        m = far(m, a->face[i], b->face[i], 0.4f);
+        m = far(m, a->face_spin[i], b->face_spin[i], i ? 0.4f : 1.0f);
+        m = far(m, a->face_turn[i] * a->face_turn[3], b->face_turn[i] * b->face_turn[3], 28);
+    }
+    m = far(m, a->stretch_m1, b->stretch_m1, 40);
+    m = far(m, a->motion, b->motion, 12);
+    for (int i = 0; i < 7; i++) m = far(m, a->dress.glasses[i], b->dress.glasses[i], 30);
+    for (int i = 0; i < 2; i++) m = far(m, a->dress.hat_sway[i], b->dress.hat_sway[i], 35); /* rad at the hat's reach */
+    m = far(m, a->dress.hat_stretch_m1, b->dress.hat_stretch_m1, 40);
+    return m;
+}
+
+/* Holds the pose (mind_cubo_swap_set_hold): `s`, the scene to draw (its breath's whole pixels apart),
+ * keeps the pose of the last body drawn while the drawing would move less than the hold and nothing
+ * but the pose, the features and the breath changed; the breath then moves by whole rows from where
+ * that body was drawn. Otherwise `s` is the new pose. (No copy of a scene on the stack: the pose kept
+ * takes the frame's features, which is how it is drawn.) */
+static void hold(mind_cubo_swap_t *sw, const mind_cubo_scene_t *scene, mind_cubo_scene_t *s, int box, bool whole_px)
+{
+    const float k = (float)box / 100.0f;
+    if (sw->posed && pose_step(&sw->pose, s) * k < sw->hold) {
+        const float rows = (scene->breath - sw->pose.breath) * k;
+        features(&sw->pose, s);
+        pose(s, &sw->pose);
+        s->breath = sw->pose.breath;
+        if (!memcmp(s, &sw->pose, sizeof *s) && rows == rows && fabsf(rows) < 32000) {
+            sw->next_dy = (int)floorf(rows + 0.5f);
+            return;
+        }
+        sw->next_dy = mc_split_breath(scene, box, whole_px, s); /* something else changed: the scene as it is */
+    }
+    sw->pose = *s;
+    sw->posed = true;
+}
+
 bool mind_cubo_swap_prepare(mind_cubo_swap_t *sw, const mind_cubo_scene_t *scene, const mind_cubo_glyph_t *glyph,
                             bool whole_px)
 {
@@ -24,6 +111,7 @@ bool mind_cubo_swap_prepare(mind_cubo_swap_t *sw, const mind_cubo_scene_t *scene
     if (!scene) return false;
     mind_cubo_scene_t s;
     sw->next_dy = mc_split_breath(scene, box, whole_px, &s);
+    if (sw->hold > 0) hold(sw, scene, &s, box, whole_px);
     /* the same frame as on the screen: only the breath's whole rows may change */
     if (mc_frame_held(&s, glyph, shown, box, cx, cy)) return false;
     if (mc_frame_held(&s, glyph, hidden, box, cx, cy)) {

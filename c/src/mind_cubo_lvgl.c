@@ -182,6 +182,9 @@ void mind_cubo_lv_render(lv_obj_t *obj, const mind_cubo_scene_t *scene, const mi
 
 void mind_cubo_lv_set_quiet(bool on) { whole_px = on; }
 
+static float hold_px;
+void mind_cubo_lv_set_hold(float px) { hold_px = px; }
+
 typedef struct {
     lv_obj_t *obj;
     mind_cubo_anim_t *anim;
@@ -303,6 +306,7 @@ static void thread_task(void *arg)
         if (th.fastest) period_now = next_period(scene_step(&before, &scene), dt, spin);
         int64_t c1 = esp_timer_get_time();
         /* LVGL reads the buffers only under the lock and only the shown one: the hidden one is free */
+        mind_cubo_swap_set_hold(sw, hold_px);
         bool drawn = mind_cubo_swap_prepare(sw, &scene, glyph, whole_px);
         int64_t c1p = esp_timer_get_time();
         if (drawn) render_frame(&sw->t[!sw->shown]);

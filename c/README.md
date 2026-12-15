@@ -58,6 +58,16 @@ rows to share out), and `mind_cubo_swap_present` returns only the rectangle that
 on screen, so less is sent to the panel. The widget and `mind_cubo_swap_*` do both by themselves, and
 the frame is the whole redraw's, to the pixel.
 
+**Holding the pose.** At rest the head drifts a fraction of a pixel a frame, and each such frame is a new
+body: a whole redraw. `mind_cubo_lv_set_hold(0.35f)` on the widget's thread
+(`mind_cubo_swap_set_hold` on your own two buffers) keeps the body as last drawn until the drift has
+moved it that many pixels, while the eyes, the mouth and a moustache follow at every frame and the
+breath moves by whole rows. It is off by default, because it changes the picture a little: the body
+advances in steps of up to a third of a pixel. On the watch, a talking shape with a hat, a scarf,
+glasses and a moustache goes from 18 to 28 frames a second with it (the thread asked for up to 30).
+On a screen that small and dense a whole pixel (`1.0f`) is not seen either, and the body is then
+drawn about half as often.
+
 **Shapes, accessories and work memory.** The flat cube needs no work memory. A mesh body (the rounder
 cube, `mind_cubo_set_mesh`, or one of the 14 shapes, `mind_cubo_set_avatar`) draws in work memory you give
 it and keep: `mind_cubo_avatar_work_size()` fits any shape wearing any head and neck accessory, 176,456

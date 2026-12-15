@@ -3983,6 +3983,88 @@ static void test_changed_rows(void)
         free(two[0]); free(two[1]); free(whole_ref); free(screen[0]); free(screen[1]);
     }
 
+    /* the pose held (mind_cubo_swap_set_hold): a dressed avatar talks; the body is drawn again only when
+     * its drift would show, the frames between draw the face's rows, and each frame shown is the whole
+     * redraw of the pose held with the frame's own eyes and mouth; what is sent holds what changed */
+    {
+        enum { N = 150 };
+        static mind_cubo_anim_t anim;
+        static mind_cubo_scene_t want[N];
+        uint64_t got[N];
+        uint16_t *screen[2] = {calloc(px, 2), calloc(px, 2)};
+        int whole[2] = {0, 0}, bad_frames = 0, far_breath = 0, unsent = 0;
+        for (int with = 0; with < 2; with++) {
+            mind_cubo_anim_init(&anim, MIND_CUBO_IDLE, 7);
+            CHECK(mind_cubo_set_avatar(&anim, 3, work, need), "malvavisco");
+            static const char *const WEAR[] = {"copa", "bufanda", "gafasdesol", "manillar"};
+            for (int i = 0; i < 4; i++) {
+                const int index = mind_cubo_accessory_index(WEAR[i]);
+                mind_cubo_anim_set_accessory(&anim, mind_cubo_accessory_slot(index), index, MIND_CUBO_DEFAULT_COLOUR);
+            }
+            mind_cubo_anim_set_state(&anim, MIND_CUBO_SPEAKING);
+            for (int i = 0; i < 90; i++) mind_cubo_anim_tick(&anim, 33);
+            const mind_cubo_glyph_t *const face = mind_cubo_anim_glyph(&anim);
+            mind_cubo_swap_t sw;
+            memset(buf[0], 0, px * 2); memset(buf[1], 0, px * 2);
+            mind_cubo_invalidate();
+            mind_cubo_swap_init(&sw, buf[0], buf[1], W, H, W, MIND_CUBO_RGB565);
+            mind_cubo_swap_set_hold(&sw, with ? 0.35f : 0);
+            memset(screen[0], 0, px * 2);
+            for (int i = 0; i < N; i++) {
+                mind_cubo_anim_set_level(&anim, 0.5f + 0.5f * sinf((float)i * 0.9f));
+                mind_cubo_anim_tick(&anim, 40);
+                const mind_cubo_scene_t *const sc = mind_cubo_anim_scene(&anim);
+                if (mind_cubo_swap_prepare(&sw, sc, face, false)) {
+                    const mind_cubo_target_t *const t = &sw.t[!sw.shown];
+                    int y0 = 0, y1 = 0;
+                    mind_cubo_frame_rows(t, &y0, &y1);
+                    whole[with] += y1 - y0 > 200;
+                    mind_cubo_render_rows(t, 0, H);
+                }
+                int u[4] = {0, 0, 0, 0};
+                const bool sent = mind_cubo_swap_pending(&sw) && mind_cubo_swap_present(&sw, u);
+                if (!with) continue;
+                /* the scene it shows: the pose held, with this frame's features */
+                mind_cubo_scene_t split;
+                mc_split_breath(sc, box, false, &split);
+                want[i] = sw.pose;
+                memcpy(want[i].look_l, split.look_l, sizeof split.look_l);
+                memcpy(want[i].look_r, split.look_r, sizeof split.look_r);
+                want[i].blink = split.blink; want[i].mouth_open = split.mouth_open; want[i].mouth_press = split.mouth_press;
+                want[i].face_opacity = split.face_opacity;
+                memcpy(want[i].dress.moustache, split.dress.moustache, sizeof split.dress.moustache);
+                want[i].dress.sway = split.dress.sway;
+                got[i] = frame_hash(buf[sw.shown], px);
+                /* the breath, within a pixel of its place */
+                const float at = sc->breath * (float)box / 100.0f, drawn_at = (float)sw.dy + sw.pose.breath * (float)box / 100.0f;
+                if (fabsf(at - drawn_at) > 0.51f) far_breath++;
+                /* the screen: the shown buffer `dy` rows down; what changed on it was sent */
+                uint16_t *const now = screen[1], *const before = screen[0];
+                for (int y = 0; y < H; y++) {
+                    const int from = y - sw.dy;
+                    if (from >= 0 && from < H) memcpy(&now[(size_t)y * W], &buf[sw.shown][(size_t)from * W], (size_t)W * 2);
+                    else memset(&now[(size_t)y * W], 0, (size_t)W * 2);
+                }
+                for (int y = 0; y < H; y++)
+                    for (int x = 0; x < W; x++)
+                        if (now[y * W + x] != before[y * W + x] && (!sent || x < u[0] || x >= u[2] || y < u[1] || y >= u[3])) unsent++;
+                screen[0] = now; screen[1] = before;
+            }
+        }
+        for (int i = 0; i < N; i++) {
+            const mind_cubo_target_t t = {ref, W, H, W, MIND_CUBO_RGB565};
+            memset(ref, 0, px * 2);
+            mind_cubo_invalidate();
+            mind_cubo_render(&want[i], mind_cubo_anim_glyph(&anim), &t, box, W / 2, H / 2);
+            if (frame_hash(ref, px) != got[i]) bad_frames++;
+        }
+        CHECK(whole[0] == N, "without a hold every frame of the drift draws the body (%d of %d)", whole[0], N);
+        CHECK(whole[1] * 3 < N, "a held pose draws the body in under a third of the frames (%d of %d)", whole[1], N);
+        CHECK(bad_frames == 0, "a frame over a held pose = the whole redraw of that pose (%d of %d differ)", bad_frames, N);
+        CHECK(far_breath == 0, "the breath of a held pose stays within half a pixel of its place (%d frames)", far_breath);
+        CHECK(unsent == 0, "what changes on the screen is in the rectangle sent (%d pixels outside)", unsent);
+        free(screen[0]); free(screen[1]);
+    }
     if (was_on) {
         size_t n = mind_cubo_mesh_work_size(mind_cubo_mesh_cube());
         mind_cubo_set_mesh(mind_cubo_mesh_cube(), malloc(n), n);
