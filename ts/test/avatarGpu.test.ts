@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   WEBGL2_LOSS_WINDOW_MS, createAvatarGpu, type AvatarBackend, type AvatarBackendKind, type AvatarGpuFactories,
 } from '../src/avatar/avatarGpu.js';
 import type { GpuLike } from '../src/avatar/gpuTypes.js';
-import { acquireWebGpu } from '../src/avatar/webgpuBackend.js';
+import { acquireWebGpu, createWebGpuBackend } from '../src/avatar/webgpuBackend.js';
 
 /*
  * The fallback chain (docs/design.md): WebGPU, then WebGL2, then no GPU. One backend per page; a
@@ -197,5 +197,30 @@ describe('acquiring a WebGPU device', () => {
     expect(await acquireWebGpu(gpuWith({}, async () => { throw new Error('device lost at birth'); }))).toBeNull();
     const throwing = { requestAdapter: () => { throw new Error('blocked'); }, getPreferredCanvasFormat: () => 'rgba8unorm' };
     expect(await acquireWebGpu(throwing as unknown as GpuLike)).toBeNull();
+  });
+});
+
+describe('a WebGPU device whose pipelines fail', () => {
+  it('warns once with the reason, frees the device and gives null, so the chain falls back to WebGL2', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let destroyed = 0;
+    const device = {
+      lost: new Promise(() => {}),
+      createBindGroupLayout: () => { throw new Error('layout refused'); },
+      destroy: () => { destroyed += 1; },
+    };
+    const gpu = {
+      requestAdapter: async () => ({ requestDevice: async () => device }),
+      getPreferredCanvasFormat: () => 'bgra8unorm',
+    } as unknown as GpuLike;
+    try {
+      expect(await createWebGpuBackend(gpu)).toBeNull();
+      expect(await createWebGpuBackend(gpu)).toBeNull();
+      expect(destroyed).toBe(2);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toMatch(/^mind-faces: WebGPU .*layout refused.*WebGL2/);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

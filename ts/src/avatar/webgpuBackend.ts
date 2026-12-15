@@ -474,14 +474,24 @@ export class WebGpuBackend implements AvatarBackend {
   }
 }
 
-/** The page's WebGPU backend, or null (no WebGPU, no adapter, no device, or a pipeline that failed). */
+/** A device that refused the pipelines was warned about: once a page, however often the chain retries. */
+let warnedRefused = false;
+
+/** The page's WebGPU backend, or null (no WebGPU, no adapter, no device, or a pipeline that failed). A
+ *  browser without WebGPU falls back in silence; a device that refuses our own pipelines is a bug of
+ *  ours, so it is warned about (once) before the chain falls back to WebGL2. */
 export async function createWebGpuBackend(gpu: GpuLike | undefined): Promise<AvatarBackend | null> {
   const acquired = await acquireWebGpu(gpu);
   if (!acquired) return null;
   try {
     return await WebGpuBackend.create(acquired.device, acquired.format);
-  } catch {
+  } catch (error) {
     acquired.device.destroy();
+    if (!warnedRefused) {
+      warnedRefused = true;
+      const reason = error instanceof Error ? error.message : String(error);
+      console.warn(`mind-faces: WebGPU refused the avatar's pipelines (${reason}); falling back to WebGL2`);
+    }
     return null;
   }
 }
