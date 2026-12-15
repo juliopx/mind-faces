@@ -373,6 +373,12 @@ void mc_body_row(int row, uint16_t *cov, int x0, int x1, int *lo, int *hi);
  *  rate of a body a hair slower than it), never a burst to catch up, and always a tick for the idle
  *  task (its watchdog). Unsigned: across the counter's wrap. */
 uint32_t mc_frame_wake(uint32_t now, uint32_t wake, uint32_t period);
+/** The schedule's base when a frame ended late (now - wake >= period) and the next one starts at
+ *  once: the late frame's own due time, `wake + period`, and never more than a period before now. A
+ *  slow frame among quick ones (a whole body between frames of the mouth alone) is then made up for
+ *  by the next ones, each starting as the last ends until they are back on time, so the rate stays
+ *  the one asked; a frame far behind is followed by a period's worth of that, not by a burst. */
+uint32_t mc_frame_chain(uint32_t now, uint32_t wake, uint32_t period);
 
 /** The scene without its breath's whole pixels, which it returns (`whole_px`: without any of it). */
 int mc_split_breath(const mind_cubo_scene_t *scene, int box_px, bool whole_px, mind_cubo_scene_t *out);

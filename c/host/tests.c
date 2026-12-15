@@ -625,6 +625,25 @@ static void test_frame_wake(void)
     CHECK(mc_frame_wake(400, 100, 40) + 40 == 401, "far behind: one frame a tick from now, no burst to catch up");
     CHECK(mc_frame_wake(5, 0xFFFFFFF0u, 40) == 0xFFFFFFF0u && mc_frame_wake(50, 0xFFFFFFF0u, 40) + 40 == 51,
           "across the tick counter's wrap");
+    /* the next frame started at once after a late one (mc_frame_chain): the schedule keeps the late
+     * frame's due time, so quick frames after it bring the rate back; never more than a period */
+    CHECK(mc_frame_chain(155, 100, 33) == 133, "a frame 22 late: the schedule stays where it was");
+    CHECK(mc_frame_chain(165, 100, 33) == 133 && mc_frame_chain(166, 100, 33) == 133, "up to a period late: the same");
+    CHECK(mc_frame_chain(400, 100, 33) == 367, "far behind: a period's worth is made up, no more");
+    CHECK(mc_frame_chain(20, 0xFFFFFFF0u, 33) == 17 && mc_frame_chain(200, 0xFFFFFFF0u, 33) == 167, "across the wrap");
+    {   /* a slow frame every fifth among quick ones: thirty frames a second all the same */
+        uint32_t now = 0, wake = 0;
+        int frames = 0, chained = 0;
+        bool taken = false;
+        while (now < 10000) {
+            if (!taken) { wake = mc_frame_wake(now, wake, 33); if (now < wake + 33) now = wake + 33; wake += 33; }
+            now += frames % 5 == 0 ? 55 : 18;
+            frames++;
+            taken = now - wake >= 33;
+            if (taken) { wake = mc_frame_chain(now, wake, 33); chained++; }
+        }
+        CHECK(frames >= 300 && frames <= 304 && chained > 100, "55 ms every fifth frame, 18 the rest, a period of 33: %d frames in 10 s (%d started at once)", frames, chained);
+    }
 }
 
 static void test_swap_threads(void)
