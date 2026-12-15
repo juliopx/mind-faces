@@ -426,7 +426,9 @@ typedef struct {
 #define MC_DIRTY_ROWS 640 /* boxes up to 640 px keep the incremental clear (desktop/ raises it) */
 #endif
 typedef char mc_mesh_rows_recorded[MC_BODY_ROWS <= MC_DIRTY_ROWS ? 1 : -1]; /* rows_mesh records every row */
-static struct {
+/* (Bookkeeping, not the drawing: a row writes its two columns here and the rest is read once a frame,
+ * so it stays out of the little internal RAM a device has, as the draft's rows and lines below do.) */
+MC_COLD static struct {
     const void *buf;
     int left, top, box, w, h, stride;
     int16_t lo[MC_DIRTY_ROWS], hi[MC_DIRTY_ROWS]; /* drawn columns per row (relative); lo > hi: none */
@@ -448,12 +450,12 @@ static int dirty_next;
 static bool draft_next;                           /* mind_cubo_set_draft */
 /* A draft's rows (half the box's): the columns each drew, until mind_cubo_finish stretches them into the
  * buffer's record. And two of its rows for the stretch, with black beyond their columns ([0]: column -1). */
-static int16_t half_lo[MC_DIRTY_ROWS / 2 + 1], half_hi[MC_DIRTY_ROWS / 2 + 1];
-static uint32_t stretch_line[2][MC_DIRTY_ROWS / 2 + 2];
+MC_COLD static int16_t half_lo[MC_DIRTY_ROWS / 2 + 1], half_hi[MC_DIRTY_ROWS / 2 + 1];
+MC_COLD static uint32_t stretch_line[2][MC_DIRTY_ROWS / 2 + 2];
 static void stretch(int slot);
 
 /* The body the last frame prepared and its view (prepare): the same again needs only its face prepared. */
-static struct {
+MC_COLD static struct {
     bool known;
     mind_cubo_scene_t scene;
     int box, cx, cy, w, h, stride;
@@ -1674,7 +1676,7 @@ bool mind_cubo_prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *gly
     }
     /* the rows to draw: all, or, over the body the buffer already holds, those of the shapes of the
      * face that changed (none: the face draws the same) */
-    static face_note_t now;
+    MC_COLD static face_note_t now;
     face_note(&now);
     F.ry0 = F.by0; F.ry1 = F.by1;
     F.nchanged = -1;
