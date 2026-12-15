@@ -22,13 +22,18 @@ bool mind_cubo_swap_prepare(mind_cubo_swap_t *sw, const mind_cubo_scene_t *scene
     sw->next = KEEP;
     sw->next_dy = 0;
     if (!scene) return false;
+    mind_cubo_scene_t s;
+    sw->next_dy = mc_split_breath(scene, box, whole_px, &s);
     /* the same frame as on the screen: only the breath's whole rows may change */
-    if (mind_cubo_holds_breath(scene, glyph, shown, box, cx, cy, whole_px, &sw->next_dy)) return false;
-    if (mind_cubo_holds_breath(scene, glyph, hidden, box, cx, cy, whole_px, &sw->next_dy)) {
+    if (mc_frame_held(&s, glyph, shown, box, cx, cy)) return false;
+    if (mc_frame_held(&s, glyph, hidden, box, cx, cy)) {
         sw->next = SWITCH; /* the hidden buffer has it already */
         return false;
     }
-    if (!mind_cubo_prepare_breath(scene, glyph, hidden, box, cx, cy, whole_px, &sw->next_dy)) return false;
+    /* the shown buffer has this body and the hidden one another (the body was drawn again last frame):
+     * a copy, and only the face's rows are left to draw */
+    mc_frame_catch_up(&s, shown, hidden);
+    if (!mind_cubo_prepare(&s, glyph, hidden, box, cx, cy)) return false;
     sw->known[!sw->shown] = false;
     sw->next = DRAWN;
     return true;
@@ -66,6 +71,16 @@ bool mind_cubo_swap_present(mind_cubo_swap_t *sw, int area[4])
     }
     area[0] = r[0] < 0 ? 0 : r[0]; area[1] = r[1] < 0 ? 0 : r[1];
     area[2] = r[2] > w ? w : r[2]; area[3] = r[3] > h ? h : r[3];
+    /* the other buffer over the same body, at the same breath: only where the face changed */
+    int c[4];
+    if (sw->shown != old && old_dy == sw->dy
+        && mind_cubo_frames_differ(&sw->t[old], &sw->t[sw->shown], &c[0], &c[1], &c[2], &c[3])) {
+        c[1] += sw->dy; c[3] += sw->dy;
+        if (c[0] > area[0]) area[0] = c[0];
+        if (c[1] > area[1]) area[1] = c[1];
+        if (c[2] < area[2]) area[2] = c[2];
+        if (c[3] < area[3]) area[3] = c[3];
+    }
     return area[0] < area[2] && area[1] < area[3];
 }
 

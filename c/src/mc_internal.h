@@ -360,11 +360,12 @@ bool mc_body_aligned(void);
  *  across), its drop (box units, down) and its depth in front of the centre (box units; the cube's is
  *  MC_FACE_DEPTH). Read at the next prepare. */
 void mc_render_face_layout(float s, float y, float d);
-/** One row of the prepared body, into `cov` (one cell per column of the box; the clipped columns
- *  are written, the body's are [*lo, *hi], none when lo > hi). A cell: bits 0-7 the fresnel (0
- *  face-on .. 255 edge-on), bits 8-14 how much of the pixel the body covers (0..127), bit 15 the
- *  pixel's centre is in the body. Rows may be asked in any order, from several tasks at once. */
-void mc_body_row(int row, uint16_t *cov, int *lo, int *hi);
+/** One row of the prepared body, into `cov` (one cell per column of the box; of the clipped columns,
+ *  those in [x0, x1) are written and no other is to be read; the body's among them are [*lo, *hi],
+ *  none when lo > hi). A column's cell is the same whatever the others asked with it. A cell: bits 0-7
+ *  the fresnel (0 face-on .. 255 edge-on), bits 8-14 how much of the pixel the body covers (0..127),
+ *  bit 15 the pixel's centre is in the body. Rows may be asked in any order, from several tasks at once. */
+void mc_body_row(int row, uint16_t *cov, int x0, int x1, int *lo, int *hi);
 
 /** The drawing task's next wake, in ticks: `wake` (the last) unchanged while the task is on time
  *  (now - wake < period: it sleeps until wake + period); behind, one tick from now (returns
@@ -372,6 +373,18 @@ void mc_body_row(int row, uint16_t *cov, int *lo, int *hi);
  *  rate of a body a hair slower than it), never a burst to catch up, and always a tick for the idle
  *  task (its watchdog). Unsigned: across the counter's wrap. */
 uint32_t mc_frame_wake(uint32_t now, uint32_t wake, uint32_t period);
+
+/** The scene without its breath's whole pixels, which it returns (`whole_px`: without any of it). */
+int mc_split_breath(const mind_cubo_scene_t *scene, int box_px, bool whole_px, mind_cubo_scene_t *out);
+/** Whether the target's buffer already holds this very frame (the scene as it is: its breath drawn). */
+bool mc_frame_held(const mind_cubo_scene_t *scene, const mind_cubo_glyph_t *glyph,
+                   const mind_cubo_target_t *target, int box_px, int cx, int cy);
+/** When `from`'s buffer holds this scene's body (the frames differ only in the face) and `to`'s holds
+ *  another, makes `to`'s hold what `from`'s holds: it copies the pixels where either drew and what is
+ *  known of them, so the scene's frame is then a few rows of the face in `to` (mind_cubo_frame_rows)
+ *  instead of a whole body. False: nothing copied (not that case, or buffers not yet drawn for the
+ *  same view). */
+bool mc_frame_catch_up(const mind_cubo_scene_t *scene, const mind_cubo_target_t *from, const mind_cubo_target_t *to);
 
 /** Decodes one UTF-8 code point; returns bytes consumed (0 at the end). */
 int mc_utf8_next(const char *s, uint32_t *cp);

@@ -2435,7 +2435,7 @@ static void test_body_accessories(void)
         int shared = 0;
         for (int y = 0; y < MB && cells; y++) {
             int lo, hi;
-            mc_body_row(y, cells, &lo, &hi);
+            mc_body_row(y, cells, 0, MC_BODY_ROWS, &lo, &hi);
             const uint16_t *mix = mc_body_mix(cells);
             for (int x = lo; mix && x <= hi; x++) shared += (mix[x] & 0x4000) && ((mix[x] >> 8) & 7) != ((mix[x] >> 11) & 7);
         }
@@ -2693,7 +2693,7 @@ static void test_accessory_tones(void)
             uint16_t *cells = mc_body_cells_take();
             for (int y = 0; y < MB && cells; y++) {
                 int lo, hi;
-                mc_body_row(y, cells, &lo, &hi);
+                mc_body_row(y, cells, 0, MC_BODY_ROWS, &lo, &hi);
                 const uint16_t *mix = mc_body_mix(cells);
                 for (int x = lo; mix && x <= hi; x++) mats[(size_t)y * MB + x] = cells[x] >= 0xFF00 && ((mix[x] >> 8) & 7);
             }
@@ -3077,7 +3077,7 @@ static void avatar_cells(const float m[3][3], float sy, uint16_t *out)
     uint16_t *cells = mc_body_cells_take();
     for (int y = 0; y < AB; y++) {
         int lo, hi;
-        mc_body_row(y, cells, &lo, &hi);
+        mc_body_row(y, cells, 0, MC_BODY_ROWS, &lo, &hi);
         for (int x = 0; x < AB; x++) out[y * AB + x] = x >= lo && x <= hi ? cells[x] : 0;
     }
     mc_body_cells_give(cells);
@@ -3337,7 +3337,7 @@ static void test_avatars(void)
         static uint16_t own[MC_BODY_ROWS];
         const uint32_t spare = mc_body_spare_rows();
         int lo, hi, same = 1;
-        mc_body_row(202, own, &lo, &hi);
+        mc_body_row(202, own, 0, MC_BODY_ROWS, &lo, &hi);
         for (int x = lo; x <= hi; x++) same &= own[x] == flat[202 * AB + x];
         CHECK(mc_body_spare_rows() == spare + 1 && same && lo <= hi, "a third task's row is the convex row, counted (%u)", mc_body_spare_rows());
     }
@@ -3742,6 +3742,225 @@ static void test_prepare_helper(void)
     free(work); free(a); free(b);
 }
 
+static uint64_t frame_hash(const uint16_t *p, size_t n)
+{
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = 0; i < n; i++) { h ^= p[i]; h *= 1099511628211ull; }
+    return h;
+}
+
+/* Only the rows where the face changed are drawn again (mind_cubo_frame_rows), over the body the buffer
+ * holds; the frame is the whole redraw's, and mind_cubo_frames_differ boxes what changed. */
+static void test_changed_rows(void)
+{
+    enum { W = 404, H = 404, box = 404, STEPS = 15 };
+    const size_t px = (size_t)W * H;
+    uint16_t *buf[2] = {calloc(px, 2), calloc(px, 2)}, *ref = malloc(px * 2);
+    static const int SHAPES[] = {-1, 0, 3, 6}; /* the cube without a mesh, cubo, malvavisco, nube */
+    static const char *const OUTFIT[4][4] = {{0}, {"gafasdesol", "manillar"}, {"monoculo", "bigotito"}, {"gafas", "morsa", "copa", "bufanda"}};
+    static mind_cubo_glyph_t g[2];
+    const bool was_on = mc_body_colours() != NULL;
+    const size_t need = mind_cubo_avatar_work_size();
+    void *work = mesh_alloc(need);
+    int bad = 0, frames = 0, wide = 0, narrow = 0, outside = 0, unknown = 0, whole_wrong = 0, held_wrong = 0, stretch_bad = 0, stretches = 0;
+    for (int k = 0; k < 4; k++) {
+        if (SHAPES[k] < 0) mind_cubo_set_mesh(NULL, NULL, 0);
+        else CHECK(mind_cubo_set_avatar(NULL, SHAPES[k], work, need), "shape %d", SHAPES[k]);
+        for (int o = 0; o < 4; o++) {
+            CHECK(mind_cubo_glyph_set(&g[0], ALL[(k + o) % 5]) && mind_cubo_glyph_set(&g[1], ALL[(k + o + 2) % 5]), "two glyphs");
+            mind_cubo_scene_t s[STEPS];
+            const mind_cubo_glyph_t *gl[STEPS];
+            mind_cubo_scene_rest(&s[0], MIND_CUBO_IDLE);
+            const mind_cubo_pose_t p = {(float)o * 5 - 9, (float)k * 7 - 12, (float)(o % 3) - 1, 1, 1, 0.5f, 0.4f, 0.2f, 1};
+            mind_cubo_scene_pose(&s[0], &p);
+            for (int i = 0; i < 4 && OUTFIT[o][i]; i++) {
+                const int index = mind_cubo_accessory_index(OUTFIT[o][i]);
+                const mind_cubo_slot_t slot = mind_cubo_accessory_slot(index);
+                if (slot == MIND_CUBO_SLOT_EYES) s[0].dress.eyes = (uint8_t)(index + 1);
+                else if (slot == MIND_CUBO_SLOT_FACE) s[0].dress.face = (uint8_t)(index + 1);
+                else if (SHAPES[k] >= 0 && slot == MIND_CUBO_SLOT_HEAD) s[0].dress.head = (uint8_t)(index + 1);
+                else if (SHAPES[k] >= 0) s[0].dress.neck = (uint8_t)(index + 1);
+            }
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 3; c++) { s[0].dress.head_rgb[r][c] = 60.0f + 60 * r; s[0].dress.neck_rgb[r][c] = 200.0f - 50 * r; }
+            /* the face alone changes (2 .. 9), then the body (10: both buffers draw it whole), the face
+             * again (12, and 13 in the other buffer) and nothing (14) */
+            for (int i = 1; i < STEPS; i++) s[i] = s[i - 1];
+            for (int i = 0; i < STEPS; i++) gl[i] = &g[i >= 7];
+#define FROM(i, change) do { for (int q = (i); q < STEPS; q++) { mind_cubo_scene_t *const t = &s[q]; change; } } while (0)
+            FROM(2, t->mouth_open = 0.6f);
+            FROM(3, (t->mouth_open = 0.9f, t->mouth_press = 0.2f));
+            FROM(4, t->blink = 0.2f);
+            FROM(5, (t->look_l[0] += 1.5f, t->look_r[1] -= 1.0f));
+            FROM(6, t->face_opacity = 0.5f);
+            FROM(8, (t->dress.moustache[0] += 0.6f, t->dress.glasses[0] += 0.5f, t->dress.sway = 0.4f));
+            FROM(9, (t->face[1] += 3, t->face_spin[0] += 0.3f));
+            FROM(10, t->head[1] += 2);
+            FROM(11, t->mouth_open = 0.3f);
+            FROM(12, t->mouth_open = 0.5f);
+#undef FROM
+            uint64_t got[STEPS];
+            int rows[STEPS];
+            memset(buf[0], 0, px * 2); memset(buf[1], 0, px * 2);
+            mind_cubo_invalidate();
+            for (int i = 0; i < STEPS; i++) {
+                const mind_cubo_target_t t = {buf[i & 1], W, H, W, MIND_CUBO_RGB565}, other = {buf[!(i & 1)], W, H, W, MIND_CUBO_RGB565};
+                rows[i] = 0;
+                if (mind_cubo_prepare(&s[i], gl[i], &t, box, W / 2, H / 2)) {
+                    int y0 = 0, y1 = 0;
+                    CHECK(mind_cubo_frame_rows(&t, &y0, &y1) && y0 <= y1, "a prepared frame has its rows");
+                    rows[i] = y1 - y0;
+                    mind_cubo_render_rows(&t, 0, H / 3);       /* in pieces, as two cores take them */
+                    mind_cubo_render_rows(&t, H / 3, H);
+                } else if (i != 14) {
+                    held_wrong++;
+                }
+                got[i] = frame_hash(buf[i & 1], px);
+                /* where this frame differs from the one before it, in the other buffer */
+                int x0, y0, x1, y1;
+                if (i >= 1 && mind_cubo_frames_differ(&other, &t, &x0, &y0, &x1, &y1)) {
+                    for (int y = 0; y < H; y++)
+                        for (int x = 0; x < W; x++)
+                            if (buf[0][y * W + x] != buf[1][y * W + x] && (x < x0 || x >= x1 || y < y0 || y >= y1)) outside++;
+                } else if (i >= 2 && i != 10) {
+                    unknown++;
+                }
+            }
+            /* the body's rows: all, in the first two frames and when the body changes (10, 11) */
+            if (rows[0] < 200 || rows[1] != rows[0] || rows[10] != rows[0] || rows[11] != rows[0]) whole_wrong++;
+            if (rows[14] != 0) held_wrong++;
+            for (int i = 2; i < STEPS; i++) {
+                if (i == 10 || i == 11 || i == 14) continue;
+                if (rows[i] >= rows[0]) wide++;
+                if ((i <= 4 || i >= 12) && rows[i] * 2 < rows[0]) narrow++; /* a mouth or a blink: under half of the rows */
+            }
+            for (int i = 0; i < STEPS; i++) {
+                const mind_cubo_target_t t = {ref, W, H, W, MIND_CUBO_RGB565};
+                memset(ref, 0, px * 2);
+                mind_cubo_invalidate();
+                mind_cubo_render(&s[i], gl[i], &t, box, W / 2, H / 2);
+                if (frame_hash(ref, px) != got[i]) bad++;
+                frames++;
+            }
+            /* the body's cells of a stretch of a row's columns are the whole row's there */
+            uint16_t *const cells = SHAPES[k] >= 0 ? mc_body_cells_take() : NULL;
+            if (cells) {
+                static uint16_t all[MC_BODY_ROWS], all_mix[MC_BODY_ROWS];
+                uint32_t seed = (uint32_t)(k * 4 + o + 1);
+                for (int y = 3; y < H; y += 7) {
+                    int lo, hi;
+                    mc_body_row(y, cells, 0, MC_BODY_ROWS, &lo, &hi);
+                    const uint16_t *const mix = mc_body_mix(cells);
+                    memcpy(all, cells, W * 2);
+                    if (mix) memcpy(all_mix, mix, W * 2);
+                    for (int n = 0; n < 4; n++) {
+                        const int a = (int)(avatar_rand(&seed) * (W - 1)), b0 = a + 1 + (int)(avatar_rand(&seed) * 120), b = b0 > W ? W : b0;
+                        int l2, h2;
+                        mc_body_row(y, cells, a, b, &l2, &h2);
+                        const uint16_t *const m2 = mc_body_mix(cells);
+                        if ((mix != NULL) != (m2 != NULL)) stretch_bad++;
+                        if (l2 <= h2 && (l2 < a || h2 >= b || l2 < lo || h2 > hi)) stretch_bad++;
+                        for (int x = a; x < b; x++) {
+                            stretches++;
+                            if (cells[x] != all[x] || (mix && m2 && cells[x] && m2[x] != all_mix[x])) stretch_bad++;
+                            if (cells[x] && (x < l2 || x > h2)) stretch_bad++;
+                        }
+                    }
+                }
+                mc_body_cells_give(cells);
+            }
+        }
+    }
+    CHECK(stretch_bad == 0 && stretches > 100000, "a stretch of a row's cells is the whole row's (%d of %d cells differ)", stretch_bad, stretches);
+    CHECK(bad == 0, "the face's rows alone = every row (%d of %d frames differ)", bad, frames);
+    CHECK(whole_wrong == 0, "a new body draws every row (%d sequences did not)", whole_wrong);
+    CHECK(held_wrong == 0, "the same frame is not drawn again, and no other is skipped (%d)", held_wrong);
+    CHECK(wide == 0, "a face that changes over the same body draws fewer rows (%d frames drew them all)", wide);
+    CHECK(narrow == 16 * 5, "a mouth or a blink draws under half of the rows (%d of %d frames)", narrow, 16 * 5);
+    CHECK(outside == 0, "frames_differ holds every pixel that changed (%d outside)", outside);
+    CHECK(unknown == 0, "frames_differ knows two frames of the same body (%d times it did not)", unknown);
+
+    /* through the two buffers (mind_cubo_swap_*): a dressed avatar that keeps still talks, blinks and
+     * breathes by whole pixels, and its body turns once. What changes on the screen is inside the
+     * rectangle each present returns, a mouth sends a small one, the frame after the turn draws only
+     * the face's rows (the other buffer catches up with a copy), and every frame is the whole redraw's */
+    {
+        enum { N = 40, TURN = 20 };
+        static mind_cubo_anim_t anim;
+        static mind_cubo_scene_t want[N];
+        uint64_t got[N];
+        uint16_t *screen[2] = {calloc(px, 2), calloc(px, 2)};
+        int whole = 0, small = 0, unsent = 0, bad_frames = 0, moved = 0;
+        mind_cubo_anim_init(&anim, MIND_CUBO_IDLE, 7);
+        CHECK(mind_cubo_set_avatar(&anim, 3, work, need), "malvavisco");
+        static const char *const WEAR[] = {"copa", "bufanda", "gafasdesol", "manillar"};
+        for (int i = 0; i < 4; i++) {
+            const int index = mind_cubo_accessory_index(WEAR[i]);
+            mind_cubo_anim_set_accessory(&anim, mind_cubo_accessory_slot(index), index, MIND_CUBO_DEFAULT_COLOUR);
+        }
+        mind_cubo_anim_set_state(&anim, MIND_CUBO_SPEAKING);
+        for (int i = 0; i < 90; i++) mind_cubo_anim_tick(&anim, 33);
+        const mind_cubo_glyph_t *const face = mind_cubo_anim_glyph(&anim);
+        mind_cubo_scene_t sc = *mind_cubo_anim_scene(&anim);
+        const float open = sc.blink;
+        mind_cubo_swap_t sw;
+        memset(buf[0], 0, px * 2); memset(buf[1], 0, px * 2);
+        mind_cubo_invalidate();
+        mind_cubo_swap_init(&sw, buf[0], buf[1], W, H, W, MIND_CUBO_RGB565);
+        for (int i = 0; i < N; i++) {
+            sc.mouth_open = 0.5f + 0.4f * sinf((float)i * 0.9f);
+            sc.blink = i % 7 == 3 ? 0.2f : open;
+            sc.breath = 0.4f * sinf((float)i * 0.3f);
+            if (i == TURN) sc.head[1] += 2;
+            const int dy = sw.dy;
+            if (mind_cubo_swap_prepare(&sw, &sc, face, true)) {
+                const mind_cubo_target_t *const t = &sw.t[!sw.shown];
+                int y0 = 0, y1 = 0;
+                mind_cubo_frame_rows(t, &y0, &y1);
+                whole += y1 - y0 > 200;
+                mind_cubo_render_rows(t, 0, H);
+            }
+            int u[4] = {0, 0, 0, 0};
+            const bool sent = mind_cubo_swap_pending(&sw) && mind_cubo_swap_present(&sw, u);
+            moved += sw.dy != dy;
+            if (sent && sw.dy == dy && (u[2] - u[0]) * (u[3] - u[1]) * 8 < (int)px) small++;
+            mc_split_breath(&sc, box, true, &want[i]);
+            got[i] = frame_hash(buf[sw.shown], px);
+            /* the screen: the shown buffer `dy` rows down; what changed on it was sent */
+            uint16_t *const now = screen[1], *const before = screen[0];
+            for (int y = 0; y < H; y++) {
+                const int from = y - sw.dy;
+                if (from >= 0 && from < H) memcpy(&now[(size_t)y * W], &buf[sw.shown][(size_t)from * W], (size_t)W * 2);
+                else memset(&now[(size_t)y * W], 0, (size_t)W * 2);
+            }
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                    if (now[y * W + x] != before[y * W + x] && (!sent || x < u[0] || x >= u[2] || y < u[1] || y >= u[3])) unsent++;
+            screen[0] = now; screen[1] = before;
+        }
+        for (int i = 0; i < N; i++) {
+            const mind_cubo_target_t t = {ref, W, H, W, MIND_CUBO_RGB565};
+            memset(ref, 0, px * 2);
+            mind_cubo_invalidate();
+            mind_cubo_render(&want[i], face, &t, box, W / 2, H / 2);
+            if (frame_hash(ref, px) != got[i]) bad_frames++;
+        }
+        CHECK(whole == 3, "the body is drawn whole in each buffer once and when it turns, not the frame after (%d times)", whole);
+        CHECK(bad_frames == 0, "a frame shown from two buffers = the whole redraw (%d of %d differ)", bad_frames, N);
+        CHECK(unsent == 0, "what changes on the screen is in the rectangle sent (%d pixels outside)", unsent);
+        CHECK(moved >= 4 && small * 2 > N, "a mouth sends under an eighth of the screen (%d of %d frames; the breath moved %d times)", small, N, moved);
+        free(screen[0]); free(screen[1]);
+    }
+
+    if (was_on) {
+        size_t n = mind_cubo_mesh_work_size(mind_cubo_mesh_cube());
+        mind_cubo_set_mesh(mind_cubo_mesh_cube(), malloc(n), n);
+    } else {
+        mind_cubo_set_mesh(NULL, NULL, 0);
+    }
+    free(work); free(buf[0]); free(buf[1]); free(ref);
+}
+
 int cubo_tests(void)
 {
     test_parity();
@@ -3749,6 +3968,7 @@ int cubo_tests(void)
     test_accessory_pools();
     test_edges_in_rows();
     test_prepare_helper();
+    test_changed_rows();
     test_accessory_anim();
     test_motion_v2();
     test_spans();

@@ -1012,7 +1012,7 @@ __attribute__((noinline)) static bool dressed_edge(const rim_t *r, int me, int k
  *
  * One function for both, in the hot code (internal RAM on the watch): the self-hiding rows in flash
  * cost both cores the shared instruction cache (3 ms a frame of konpeito on the S3 bench). */
-MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
+MC_HOT void mc_body_row(int py, uint16_t *cov, int x0, int x1, int *plo, int *phi)
 {
     /* A self-hiding body's row of triangles goes with these cells: the same task's. Only MC_BODY_TASKS
      * tasks (the watch's two cores) have one; a third drawing rows at the same moment brings its own
@@ -1038,7 +1038,8 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
     bool owners = dressed || B.hides;
     uint16_t *const under = dressed ? D.under + task * MC_BODY_ROWS : NULL, *const mix = dressed ? D.mix + task * MC_BODY_ROWS : NULL;
     uint32_t *const seen = deep ? D.bits + task * 2 * ROW_WORDS : NULL, *const twice = deep ? seen + ROW_WORDS : NULL;
-    const int c0 = B.clip[0], c1 = B.clip[2];
+    const int c0 = x0 > B.clip[0] ? x0 : B.clip[0], c1 = x1 < B.clip[2] ? x1 : B.clip[2];
+    if (c0 >= c1) { *plo = 1; *phi = 0; return; }
     int lo = c1, hi = c0 - 1;
     memset(cov + c0, 0, (size_t)(c1 - c0) * 2);
     if (deep) {
