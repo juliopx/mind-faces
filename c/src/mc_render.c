@@ -658,8 +658,10 @@ MC_HOT static float shape_cover(const prep_t *s, int px, int py, int *safe)
 enum { SPAN_NONE = 0, SPAN_CIRCLE, SPAN_PATH };
 typedef struct { int kind; float rho_in, rho_out, core_in, core_out; float rs, core; } span_t;
 MC_COLD static span_t span_of[MC_MAX_PREP];
-/* an edge on the screen: ax ay dx dy, the y its reach spans (lo hi), its unit direction, length */
-MC_COLD static float sedge[MC_EDGE_POOL][9];
+/* an edge on the screen: ax ay dx dy, the y its reach spans (lo hi), its unit direction, length; and
+ * what every row asks of it (capsule_run): its line's offsets across and along, 1 / its direction's y
+ * and x (0: none, the row runs along it or across it) */
+MC_COLD static float sedge[MC_EDGE_POOL][13];
 MC_COLD static halfplane_t round_rect[2][8][4];  /* each hull edge pushed out by r -/+ 0.5 (a rectangle) */
 
 void mind_cubo_set_spans(bool on) { spans_on = on; }
@@ -774,6 +776,8 @@ static void span_prepare(int idx, const prep_t *p, const part_map_t *mp, const f
         q[4] = (ay < by ? ay : by) - rs; q[5] = (ay > by ? ay : by) + rs;
         float l = sqrtf(q[2] * q[2] + q[3] * q[3]);
         q[6] = l > 1e-6f ? q[2] / l : 1; q[7] = l > 1e-6f ? q[3] / l : 0; q[8] = l > 1e-6f ? l : 0;
+        q[9] = -q[7] * q[0] + q[6] * q[1]; q[10] = q[6] * q[0] + q[7] * q[1];
+        q[11] = fabsf(q[7]) < 1e-7f ? 0 : mc_rcp(q[7]); q[12] = fabsf(q[6]) < 1e-7f ? 0 : mc_rcp(q[6]);
         float lx = ax < bx ? ax : bx, hx = ax < bx ? bx : ax, ly = ay < by ? ay : by, hy = ay < by ? by : ay;
         if (lx < ex0) ex0 = lx;
         if (hx > ex1) ex1 = hx;
@@ -888,14 +892,13 @@ static bool capsule_run(const float *e, float rc, float yc, float *plo, float *p
     }
     if (e[8] > 0) {
         /* |n.(p - a)| <= rc and 0 <= u.(p - a) <= len, n = (-uy, ux) */
-        float nc = -e[7] * e[0] + e[6] * e[1], uc = e[6] * e[0] + e[7] * e[1];
-        halfplane_t h[4] = {
-            {-e[7], e[6], rc + nc, 0},
-            {e[7], -e[6], rc - nc, 0},
-            {-e[6], -e[7], -uc, 0},
-            {e[6], e[7], uc + e[8], 0},
+        const float nc = e[9], uc = e[10];
+        const halfplane_t h[4] = {
+            {-e[7], e[6], rc + nc, -e[11]},
+            {e[7], -e[6], rc - nc, e[11]},
+            {-e[6], -e[7], -uc, -e[12]},
+            {e[6], e[7], uc + e[8], e[12]},
         };
-        for (int k = 0; k < 4; k++) h[k].inx = fabsf(h[k].nx) < 1e-7f ? 0 : mc_rcp(h[k].nx);
         float a = -1e30f, b = 1e30f;
         clip_run(h, 4, yc, &a, &b);
         if (a <= b) { if (a < lo) lo = a; if (b > hi) hi = b; }
