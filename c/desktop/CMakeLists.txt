@@ -27,7 +27,7 @@ list(TRANSFORM MIND_CUBO_CORE APPEND .c)
 # The desktop configuration of the engine (keep it in step with the Makefile): the alpha channel,
 # the incremental clear up to the largest face, the tile pools and span masks for it, and the avatar
 # meshes at level 4.
-set(MIND_FACE_ENGINE_DEFS MC_ALPHA=1 MC_DIRTY_ROWS=2048 MC_EDGE_POOL=1024 MC_TILE_POOL=18432 MC_TILE_INDEX_POOL=65535 MC_SPAN_WORDS=16
+set(MIND_FACE_ENGINE_DEFS MC_ALPHA=1 MC_DIRTY_ROWS=2048 MC_EDGE_POOL=1024 MC_TILE_POOL=18432 MC_TILE_INDEX_POOL=65535 MC_SPAN_POOL=224 MC_WIND_POOL=1024
     MC_AVATAR_LEVEL=4)
 
 add_library(mind_face STATIC ${MIND_CUBO_CORE} src/mind_face.c)

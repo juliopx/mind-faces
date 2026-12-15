@@ -82,6 +82,8 @@ static struct {
     bool dressed;            /* this frame draws some (mc_body_dress) */
     int npieces;
     piece_t piece[MC_PIECES];
+    int16_t piece_rows[MC_PIECES][2]; /* the rows each piece reaches this frame (its vertices' and DRESS_REACH more); none: [1, 0] */
+    uint8_t row_bare[MC_BODY_TASKS];  /* each task's last row was drawn as an undressed body's (mc_body_mix: NULL) */
     int nverts, ntris;       /* this frame's, the pieces' included */
     uint8_t *mat;            /* per listed triangle (a dressed frame): its material */
     uint8_t *rim_mat;        /* per silhouette edge: its triangle's material */
@@ -374,6 +376,7 @@ uint32_t mc_body_spare_rows(void) { return D.spare_rows; }
 const uint16_t *mc_body_mix(const uint16_t *cells)
 {
     if (!B.mesh || !B.dressed || !D.mix || cells < B.cells || cells >= B.cells + (size_t)MC_BODY_TASKS * MC_BODY_ROWS) return NULL;
+    if (B.row_bare[(size_t)(cells - B.cells) / MC_BODY_ROWS]) return NULL; /* a row no accessory reaches: the body's alone */
     return D.mix + (size_t)(cells - B.cells);
 }
 
@@ -502,6 +505,19 @@ bool mc_body_dress(const mc_acc_body_t *head, const mc_acc_body_t *neck, int sha
     for (int w = B.npieces; w < MC_PIECES; w++) B.piece[w].acc = NULL;
     if (B.dressed) B.deep = true;
     return B.dressed;
+}
+
+/* A dressed frame keeps its materials only on the rows an accessory reaches (a top hat leaves the body
+ * below its brim alone): on the rest every surface is the body's, so nothing is shared between two
+ * materials and the row is the body's alone (mc_body_mix: NULL), the same pixels for less work. A piece
+ * reaches the rows of its vertices and one more either side, as its silhouette's antialiasing does
+ * (list_rims). */
+#define DRESS_REACH 1
+static inline bool rows_dressed(int r0, int r1) /* any of the rows [r0, r1] */
+{
+    for (int w = 0; w < B.npieces; w++)
+        if (r0 <= B.piece_rows[w][1] && r1 >= B.piece_rows[w][0]) return true;
+    return false;
 }
 
 bool mc_body_dressed(void) { return B.mesh && B.dressed; }
@@ -686,8 +702,18 @@ bool mc_body_prepare(const float m[3][3], float sx, float sy, float k, float ox,
     int vbase[MC_PIECES], tbase[MC_PIECES];
     for (int w = 0, v = mesh->nverts, t = mesh->ntris; w < B.npieces; w++) {
         vbase[w] = v; tbase[w] = t;
+        B.piece_rows[w][0] = 1; B.piece_rows[w][1] = 0;
         if (!B.piece[w].acc) continue;
         piece_vertices(&B.piece[w], PART_MAP[w], v, kx, ky, ox, oy);
+        int32_t top = B.vy[v], bottom = B.vy[v];
+        for (int i = 1; i < B.piece[w].acc->nverts; i++) {
+            const int32_t y = B.vy[v + i];
+            if (y < top) top = y;
+            if (y > bottom) bottom = y;
+        }
+        const int r0 = div_floor(top, 16) - DRESS_REACH, r1 = div_floor(bottom, 16) + DRESS_REACH;
+        B.piece_rows[w][0] = (int16_t)(r0 < -1 ? -1 : r0); /* the box's rows are 0 .. MC_BODY_ROWS - 1 */
+        B.piece_rows[w][1] = (int16_t)(r1 > MC_BODY_ROWS ? MC_BODY_ROWS : r1);
         v += B.piece[w].acc->nverts;
         t += B.piece[w].acc->ntris;
     }
@@ -791,22 +817,41 @@ static inline __attribute__((always_inline)) void tri_cells(const tri_t *t, int 
 __attribute__((noinline)) static void dressed_crossings(int cy, int lo, int hi, uint16_t *cov, const uint16_t *owner,
                                                         const uint16_t *under, const uint32_t *twice, uint16_t *mix)
 {
-    for (int w = lo >> 5; w <= hi >> 5; w++)
-        for (uint32_t bits = twice[w]; bits; bits &= bits - 1) {
-            const int x = (w << 5) + __builtin_ctz(bits);
-            if (x < lo || x > hi) continue;
-            const int o = owner[x], u = under[x], mo = B.mat[o], mu = B.mat[u];
-            if (mo == mu) continue;
-            const float dz = depth_f(o, cy, x) - depth_f(u, cy, x);
+    for (int x = lo; x <= hi;) {
+        /* the next pixel two surfaces cover */
+        const uint32_t bits = twice[x >> 5] >> (x & 31);
+        if (!bits) { x = (x | 31) + 1; continue; }
+        x += __builtin_ctz(bits);
+        if (x > hi) break;
+        /* and the stretch of them with the same two triangles: the depths' difference runs straight
+         * along it and its gradient is one, so the line is near only around where it is zero */
+        const int o = owner[x], u = under[x], mo = B.mat[o], mu = B.mat[u];
+        int e = x + 1;
+        while (e <= hi && ((twice[e >> 5] >> (e & 31)) & 1) && owner[e] == o && under[e] == u) e++;
+        if (mo != mu) {
             const float gx = D.tz[3 * o + 1] - D.tz[3 * u + 1], gy = (D.tz[3 * o + 2] - D.tz[3 * u + 2]) * 16;
             const float g2 = gx * gx + gy * gy;
-            if (!(g2 > 0) || dz * dz >= 0.25f * g2) continue;
-            const int al = (int)((0.5f + dz * mc_rsqrt(g2)) * 127.0f + 0.5f);
-            const int v = cov[x];
-            if (al >= ((v >> 8) & 127)) continue;
-            cov[x] = (uint16_t)(0x8000 | (al << 8) | (v & 255));
-            mix[x] = (uint16_t)(0x4000 | (mu << 11) | (mo << 8) | tri_k(u, cy, x));
+            if (g2 > 0) {
+                /* farther than the line's reach at both ends, on one side: at every pixel between (0.05
+                 * of a depth unit over the reach covers the depths' rounding) */
+                const float d0 = depth_f(o, cy, x) - depth_f(u, cy, x), d1 = depth_f(o, cy, e - 1) - depth_f(u, cy, e - 1);
+                const float far2 = 0.26f * g2 + 0.05f;
+                if (!((d0 > 0) == (d1 > 0) && d0 * d0 > far2 && d1 * d1 > far2)) {
+                    const float ig = mc_rsqrt(g2);
+                    for (int i = x; i < e; i++) {
+                        const float dz = depth_f(o, cy, i) - depth_f(u, cy, i);
+                        if (dz * dz >= 0.25f * g2) continue;
+                        const int al = (int)((0.5f + dz * ig) * 127.0f + 0.5f);
+                        const int v = cov[i];
+                        if (al >= ((v >> 8) & 127)) continue;
+                        cov[i] = (uint16_t)(0x8000 | (al << 8) | (v & 255));
+                        mix[i] = (uint16_t)(0x4000 | (mu << 11) | (mo << 8) | tri_k(u, cy, i));
+                    }
+                }
+            }
         }
+        x = e;
+    }
 }
 
 /* Dressed: a silhouette edge (of material `me`, its ends a and b, `s` along it) at a covered pixel
@@ -871,15 +916,22 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
      * triangle over it and every silhouette edge antialiased, so a part behind may show through, for
      * that row only; dressed, it has no materials either (mc_body_mix: NULL), so the accessories' pixels
      * of that row take the body's colour. The watch never has a third; the count says if a build does. */
+    const bool own = cov >= B.cells && cov < B.cells + (size_t)MC_BODY_TASKS * MC_BODY_ROWS;
     bool deep = B.deep;
-    if (deep && (cov < B.cells || cov >= B.cells + (size_t)MC_BODY_TASKS * MC_BODY_ROWS)) {
+    if (deep && !own) {
         D.spare_rows++;
         deep = false;
     }
-    const size_t task = deep ? (size_t)(cov - B.cells) / MC_BODY_ROWS : 0;
+    const size_t task = own ? (size_t)(cov - B.cells) / MC_BODY_ROWS : 0;
     uint16_t *const owner = deep ? D.owner + task * MC_BODY_ROWS : NULL;
-    /* dressed: what is under each pixel's owner, and the materials (mc_body_mix) */
-    const bool dressed = deep && B.dressed;
+    /* dressed: what is under each pixel's owner, and the materials (mc_body_mix); only on the rows an
+     * accessory reaches (rows_dressed): the others hold the body alone */
+    const bool dressed = deep && B.dressed && rows_dressed(py, py);
+    if (own) B.row_bare[task] = !dressed;
+    /* Which triangle each pixel shows is only asked where two meet on a pixel, or by an accessory's edge.
+     * A body that does not hide itself, on a row no accessory reaches, has no such pixel, or a few: the
+     * row writes none until a span lands on pixels already covered, and then starts over keeping them. */
+    bool owners = dressed || B.hides;
     uint16_t *const under = dressed ? D.under + task * MC_BODY_ROWS : NULL, *const mix = dressed ? D.mix + task * MC_BODY_ROWS : NULL;
     uint32_t *const seen = deep ? D.bits + task * 2 * ROW_WORDS : NULL, *const twice = deep ? seen + ROW_WORDS : NULL;
     const int c0 = B.clip[0], c1 = B.clip[2];
@@ -903,13 +955,21 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
         if (!deep || !bits_any(seen, a, b)) {
             tri_cells(t, cy, a, b, cov);
             if (deep) {
-                for (int x = a; x <= b; x++) owner[x] = (uint16_t)ti;
+                if (owners) for (int x = a; x <= b; x++) owner[x] = (uint16_t)ti;
                 bits_set(seen, a, b);
                 if (dressed && B.mat[ti]) { /* the body's (material 0): already zero from the row's memset */
                     const uint16_t m = (uint16_t)(B.mat[ti] << 8);
                     for (int x = a; x <= b; x++) mix[x] = m;
                 }
             }
+            continue;
+        }
+        if (!owners) { /* the first span over another surface: the row again, each pixel with its triangle */
+            owners = true;
+            memset(cov + c0, 0, (size_t)(c1 - c0) * 2);
+            memset(seen + (c0 >> 5), 0, (size_t)(((c1 - 1) >> 5) - (c0 >> 5) + 1) * 4);
+            lo = c1; hi = c0 - 1;
+            i = i0 - 1;
             continue;
         }
         /* a span over another surface: each pixel goes to the nearer, and is marked */
@@ -973,6 +1033,7 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
             const float rx = qx - s * ex, ry = qy - s * ey, d2 = rx * rx + ry * ry;
             if (d2 >= 0.25f) continue;
             const int v = cov[px], old = (v >> 8) & 127;
+            if (dressed && (v & 0x8000))
             if (dressed && (v & 0x8000)
                 && dressed_edge(r, me, ka, kb, s, d2, ex * qy - ey * qx, il2, cy, px, cov, owner, under, twice, mix)) continue;
             if (v & 0x8000) {

@@ -51,7 +51,7 @@ mc_math mc_path mc_glyph mc_render mc_mesh mc_mesh_cube mc_swap mc_anim mc_avata
 plus `src/mind_face.c`. Give every file these definitions and include paths:
 
 ```sh
--DMC_ALPHA=1 -DMC_DIRTY_ROWS=2048 -DMC_EDGE_POOL=1024 -DMC_TILE_POOL=18432 -DMC_TILE_INDEX_POOL=65535 -DMC_SPAN_WORDS=16 \
+-DMC_ALPHA=1 -DMC_DIRTY_ROWS=2048 -DMC_EDGE_POOL=1024 -DMC_TILE_POOL=18432 -DMC_TILE_INDEX_POOL=65535 -DMC_SPAN_POOL=224 -DMC_WIND_POOL=1024 \
 -DMC_AVATAR_LEVEL=4 -Ic/desktop/include -Ic/include -Ic/src -Ic/desktop/src
 ```
 
