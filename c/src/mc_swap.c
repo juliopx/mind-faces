@@ -88,3 +88,8 @@ uint32_t mc_frame_wake(uint32_t now, uint32_t wake, uint32_t period)
 {
     return now - wake < period ? wake : now + 1 - period;
 }
+
+uint32_t mc_frame_chain(uint32_t now, uint32_t wake, uint32_t period)
+{
+    return now - wake < 2 * period ? wake + period : now - period;
+}

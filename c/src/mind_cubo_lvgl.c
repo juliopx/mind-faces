@@ -270,29 +270,36 @@ static void thread_task(void *arg)
     mind_cubo_swap_t *sw = &th.c->sw;
     TickType_t last = xTaskGetTickCount();
     TickType_t wake = xTaskGetTickCount();
+    bool taken = false;                              /* this frame's scene was taken as the last one was shown */
+    bool spin = false;
+    float dt = 0;
     for (;;) {
-        if (th.paused) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); wake = xTaskGetTickCount(); }   // without waking the chip
-        else {
-            uint32_t p = th.fastest ? period_now : th.period;
-            wake = mc_frame_wake(xTaskGetTickCount(), wake, pdMS_TO_TICKS(p));   /* behind: a tick from now */
-            vTaskDelayUntil(&wake, pdMS_TO_TICKS(p));
-        }
-        TickType_t now = xTaskGetTickCount();
-        float dt = (float)pdTICKS_TO_MS(now - last);
-        last = now;
-        if (th.paused || !glyph) continue;
         int64_t c0 = esp_timer_get_time();
-        th.lock();                                   /* tick and copy the scene: short */
-        if (th.avatar_asked) {                       /* no row is being drawn now: the mesh may change */
-            th.avatar_asked = false;
-            mind_cubo_set_avatar(th.anim, th.avatar_shape, th.avatar_work, th.avatar_bytes);
+        if (!taken) {
+            if (th.paused) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); wake = xTaskGetTickCount(); }   // without waking the chip
+            else {
+                uint32_t p = th.fastest ? period_now : th.period;
+                wake = mc_frame_wake(xTaskGetTickCount(), wake, pdMS_TO_TICKS(p));   /* behind: a tick from now */
+                vTaskDelayUntil(&wake, pdMS_TO_TICKS(p));
+            }
+            TickType_t now = xTaskGetTickCount();
+            dt = (float)pdTICKS_TO_MS(now - last);
+            last = now;
+            if (th.paused || !glyph) continue;
+            c0 = esp_timer_get_time();
+            th.lock();                               /* tick and copy the scene: short */
+            if (th.avatar_asked) {                   /* no row is being drawn now: the mesh may change */
+                th.avatar_asked = false;
+                mind_cubo_set_avatar(th.anim, th.avatar_shape, th.avatar_work, th.avatar_bytes);
+            }
+            mind_cubo_anim_tick(th.anim, dt);
+            before = scene;
+            scene = *mind_cubo_anim_scene(th.anim);
+            spin = mind_cubo_anim_spin_moving(th.anim);
+            memcpy(glyph, mind_cubo_anim_glyph(th.anim), sizeof *glyph);
+            th.unlock();
         }
-        mind_cubo_anim_tick(th.anim, dt);
-        before = scene;
-        scene = *mind_cubo_anim_scene(th.anim);
-        bool spin = mind_cubo_anim_spin_moving(th.anim);
-        memcpy(glyph, mind_cubo_anim_glyph(th.anim), sizeof *glyph);
-        th.unlock();
+        taken = false;
         if (th.fastest) period_now = next_period(scene_step(&before, &scene), dt, spin);
         int64_t c1 = esp_timer_get_time();
         /* LVGL reads the buffers only under the lock and only the shown one: the hidden one is free */
@@ -309,6 +316,22 @@ static void thread_task(void *arg)
                 lv_obj_get_coords(th.obj, &c);
                 a.x1 = c.x1 + u[0]; a.y1 = c.y1 + u[1]; a.x2 = c.x1 + u[2] - 1; a.y2 = c.y1 + u[3] - 1;
                 lv_obj_invalidate_area(th.obj, &a);
+            }
+            /* Behind (the next frame is due): its scene is taken here, with the lock in hand. LVGL's
+             * task, woken by the invalidation, keeps the lock while it sends this frame to the panel;
+             * the next one is drawn meanwhile instead of waiting for the lock to tick. */
+            TickType_t now = xTaskGetTickCount();
+            const TickType_t period = pdMS_TO_TICKS(th.fastest ? period_now : th.period);
+            if (!th.paused && !th.avatar_asked && (TickType_t)(now - wake) >= period) {
+                dt = (float)pdTICKS_TO_MS(now - last);
+                last = now;
+                wake = mc_frame_chain(now, wake, period);   /* quick frames after a slow one make up for it */
+                mind_cubo_anim_tick(th.anim, dt);
+                before = scene;
+                scene = *mind_cubo_anim_scene(th.anim);
+                spin = mind_cubo_anim_spin_moving(th.anim);
+                memcpy(glyph, mind_cubo_anim_glyph(th.anim), sizeof *glyph);
+                taken = true;
             }
             c2u = esp_timer_get_time();
             th.unlock();                             /* LVGL's task, woken by the invalidation, may draw first */
