@@ -352,6 +352,8 @@ static struct {
     int left, top, box;
     int bx0, by0, bx1, by1;
     int ry0, ry1;        /* the rows this frame draws: by0 .. by1, or only where the face changed (face_changed) */
+    bool draft;          /* a draft (mind_cubo_set_draft): the frame at half its size at the box's top left corner */
+    int16_t *rlo, *rhi;  /* where the rows record their columns: the slot's rows, or a draft's (half_lo, half_hi) */
     int nchanged;        /* ... and then (>= 0; -1: the whole frame) the boxes that hold what changed: a row draws
                           * the columns of the boxes over it (changed_cols), and nothing where none is */
     int16_t changed[2 * MC_MAX_PREP][4];
@@ -430,6 +432,8 @@ static struct {
     int16_t lo[MC_DIRTY_ROWS], hi[MC_DIRTY_ROWS]; /* drawn columns per row (relative); lo > hi: none */
     /* what the buffer holds, when a whole `mind_cubo_render` drew it */
     bool held;
+    bool draft;                                   /* a draft of it instead: not held, its columns known */
+    bool rough;                                   /* ... still at half its size at the box's corner (mind_cubo_finish) */
     mind_cubo_scene_t scene;
     const mind_cubo_glyph_t *glyph;
     uint32_t glyph_version;
@@ -441,6 +445,12 @@ static struct {
     face_note_t face;
 } dirty[2];
 static int dirty_next;
+static bool draft_next;                           /* mind_cubo_set_draft */
+/* A draft's rows (half the box's): the columns each drew, until mind_cubo_finish stretches them into the
+ * buffer's record. And two of its rows for the stretch, with black beyond their columns ([0]: column -1). */
+static int16_t half_lo[MC_DIRTY_ROWS / 2 + 1], half_hi[MC_DIRTY_ROWS / 2 + 1];
+static uint32_t stretch_line[2][MC_DIRTY_ROWS / 2 + 2];
+static void stretch(int slot);
 
 /* The body the last frame prepared and its view (prepare): the same again needs only its face prepared. */
 static struct {
@@ -1504,7 +1514,7 @@ static void prep_accessories(const mind_cubo_scene_t *sc, float fs, const float 
 static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
                     const mind_cubo_target_t *tg, int box_px, int cx, int cy);
 
-static int dirty_slot(const mind_cubo_target_t *tg, bool *valid);
+static int dirty_slot(const mind_cubo_target_t *tg, int box, bool *valid);
 
 /* The buffer already holds this very frame. */
 bool mc_frame_held(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
@@ -1628,32 +1638,48 @@ bool mind_cubo_prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *gly
 {
     F.ready = false;
     if (!sc || !tg || !tg->buf) return false;
+    for (int i = 0; i < 2; i++)
+        if (dirty[i].rough) stretch(i); /* a draft nobody finished: before its rows' columns are lost */
     if (mc_frame_held(sc, glyph, tg, box_px, cx, cy)) return false; /* nothing to draw */
+    /* a draft: the frame at half its size, at the box's top left corner (a whole, even box inside the
+     * target), for mind_cubo_finish to stretch over the box */
+    const int left = cx - box_px / 2, top = cy - box_px / 2, half = box_px / 2;
+    const bool draft = draft_next && box_px >= 4 && box_px % 2 == 0 && box_px <= MC_DIRTY_ROWS && left >= 0 && top >= 0
+        && left + box_px <= tg->w && top + box_px <= tg->h;
     PROF_T(t0);
-    prepare(sc, glyph, tg, box_px, cx, cy);
+    if (draft) prepare(sc, glyph, tg, half, left + half / 2, top + half / 2);
+    else prepare(sc, glyph, tg, box_px, cx, cy);
     PROF_ADD(0, t0);
     if (!F.ready) return false;
     /* the target's slot: what its rows held, and from now on, this frame */
     bool valid;
-    int slot = dirty_slot(tg, &valid);
+    int slot = dirty_slot(tg, box_px, &valid);
     if (slot < 0) {
         slot = dirty_next;
         dirty_next ^= 1;
         dirty[slot].buf = tg->buf;
     }
     if (!valid) {
-        dirty[slot].left = F.left; dirty[slot].top = F.top; dirty[slot].box = F.box;
+        dirty[slot].left = F.left; dirty[slot].top = F.top; dirty[slot].box = box_px;
         dirty[slot].w = tg->w; dirty[slot].h = tg->h; dirty[slot].stride = tg->stride;
+        if (draft) /* a draft over a buffer that holds who knows what: all of the box goes */
+            for (int ry = 0; ry < box_px; ry++) { dirty[slot].lo[ry] = 0; dirty[slot].hi[ry] = (int16_t)(box_px - 1); }
     }
     F.slot = slot;
-    F.slot_valid = valid;
+    F.slot_valid = valid || draft;
+    F.rlo = dirty[slot].lo; F.rhi = dirty[slot].hi;
+    if (draft) { /* its rows keep their own columns, and blacken nothing: the stretch does */
+        F.rlo = half_lo; F.rhi = half_hi;
+        for (int j = 0; j <= half; j++) { half_lo[j] = 1; half_hi[j] = 0; }
+    }
     /* the rows to draw: all, or, over the body the buffer already holds, those of the shapes of the
      * face that changed (none: the face draws the same) */
     static face_note_t now;
     face_note(&now);
     F.ry0 = F.by0; F.ry1 = F.by1;
     F.nchanged = -1;
-    if (valid && dirty[slot].held && dirty[slot].cx == cx && dirty[slot].cy == cy && dirty[slot].format == tg->format
+    F.draft = draft; /* always the whole frame */
+    if (!F.draft && valid && dirty[slot].held && dirty[slot].cx == cx && dirty[slot].cy == cy && dirty[slot].format == tg->format
         && dirty[slot].spans == F.spans && same_body(&dirty[slot].scene, sc)) {
         int r[4] = {0, F.by1, 0, F.by0};
         F.nchanged = 0;
@@ -1664,7 +1690,8 @@ bool mind_cubo_prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *gly
     }
     dirty[slot].face = now;
     dirty[slot].spans = F.spans;
-    dirty[slot].held = true;
+    dirty[slot].held = !F.draft;
+    dirty[slot].draft = dirty[slot].rough = F.draft;
     dirty[slot].scene = *sc;
     dirty[slot].glyph = glyph;
     dirty[slot].glyph_version = glyph ? glyph->version : 0;
@@ -2015,6 +2042,8 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
 
 /* ── Rendering rows ───────────────────────────────────────────────────────────────────────── */
 
+void mind_cubo_set_draft(bool on) { draft_next = on; }
+
 void mind_cubo_invalidate(void)
 {
     memset(dirty, 0, sizeof dirty);
@@ -2024,12 +2053,12 @@ void mind_cubo_invalidate(void)
 }
 
 /* The dirty slot of a target: valid only for the same buffer, geometry and box. */
-static int dirty_slot(const mind_cubo_target_t *tg, bool *valid)
+static int dirty_slot(const mind_cubo_target_t *tg, int box, bool *valid)
 {
     for (int i = 0; i < 2; i++) {
         if (dirty[i].buf == tg->buf) {
-            *valid = dirty[i].left == F.left && dirty[i].top == F.top && dirty[i].box == F.box && dirty[i].w == tg->w
-                && dirty[i].h == tg->h && dirty[i].stride == tg->stride && F.box <= MC_DIRTY_ROWS;
+            *valid = dirty[i].left == F.left && dirty[i].top == F.top && dirty[i].box == box && dirty[i].w == tg->w
+                && dirty[i].h == tg->h && dirty[i].stride == tg->stride && box <= MC_DIRTY_ROWS;
             return i;
         }
     }
@@ -2042,8 +2071,11 @@ static void render_rows(const mind_cubo_target_t *tg, int y0, int y1, int step);
 bool mind_cubo_bounds(const mind_cubo_target_t *tg, int *x0, int *y0, int *x1, int *y1)
 {
     if (!F.ready || !tg || dirty[F.slot].buf != tg->buf) return false;
-    int ax = F.bx1, bx = F.bx0, ay = F.by1, by = F.by0;
-    for (int y = F.by0; y < F.by1; y++) {
+    if (dirty[F.slot].rough) stretch(F.slot);
+    int bx0 = F.bx0, bx1 = F.bx1, by0 = F.by0, by1 = F.by1;
+    if (F.draft) { bx1 = bx0 + dirty[F.slot].box; by1 = by0 + dirty[F.slot].box; } /* the box it was stretched over */
+    int ax = bx1, bx = bx0, ay = by1, by = by0;
+    for (int y = by0; y < by1; y++) {
         int ry = y - F.top;
         if (ry < 0 || ry >= MC_DIRTY_ROWS) return false;
         int lo = dirty[F.slot].lo[ry], hi = dirty[F.slot].hi[ry];
@@ -2061,7 +2093,7 @@ bool mind_cubo_bounds(const mind_cubo_target_t *tg, int *x0, int *y0, int *x1, i
 bool mind_cubo_frame_rows(const mind_cubo_target_t *tg, int *y0, int *y1)
 {
     if (!F.ready || !tg || dirty[F.slot].buf != tg->buf) return false;
-    *y0 = F.ry0; *y1 = F.ry1;
+    *y0 = F.ry0; *y1 = F.draft ? F.ry0 + dirty[F.slot].box : F.ry1; /* a draft: all the box's rows */
     return true;
 }
 
@@ -2081,11 +2113,11 @@ bool mind_cubo_frames_differ(const mind_cubo_target_t *a, const mind_cubo_target
     return true;
 }
 
-/* The slot that describes a target's buffer as some frame left it (-1: none). */
-static int held_slot(const mind_cubo_target_t *tg)
+/* The slot that describes a target's buffer as some frame left it (-1: none), or as a draft did. */
+static int held_slot(const mind_cubo_target_t *tg, bool or_draft)
 {
     for (int i = 0; i < 2; i++)
-        if (dirty[i].held && dirty[i].buf == tg->buf && dirty[i].w == tg->w && dirty[i].h == tg->h
+        if ((dirty[i].held || (or_draft && dirty[i].draft && !dirty[i].rough)) && dirty[i].buf == tg->buf && dirty[i].w == tg->w && dirty[i].h == tg->h
             && dirty[i].stride == tg->stride && dirty[i].format == tg->format && dirty[i].box <= MC_DIRTY_ROWS)
             return i;
     return -1;
@@ -2094,9 +2126,9 @@ static int held_slot(const mind_cubo_target_t *tg)
 bool mc_frame_catch_up(const mind_cubo_scene_t *sc, const mind_cubo_target_t *from, const mind_cubo_target_t *to)
 {
     if (!sc || !from || !to || !from->buf || !to->buf) return false;
-    const int a = held_slot(from), b = held_slot(to);
+    const int a = held_slot(from, false), b = held_slot(to, true);
     if (a < 0 || b < 0 || a == b || !same_view(a, b)) return false;
-    if (!same_body(&dirty[a].scene, sc) || same_body(&dirty[b].scene, sc)) return false;
+    if (!same_body(&dirty[a].scene, sc) || (dirty[b].held && same_body(&dirty[b].scene, sc))) return false;
     const int bytes = to->format == MIND_CUBO_RGB888 ? 3
         : to->format == MIND_CUBO_RGB565 || to->format == MIND_CUBO_RGB565_SWAPPED ? 2 : 4;
     const size_t line = (size_t)to->stride * (size_t)bytes;
@@ -2129,6 +2161,10 @@ bool mc_frame_catch_up(const mind_cubo_scene_t *sc, const mind_cubo_target_t *fr
 void mind_cubo_render_rows(const mind_cubo_target_t *tg, int y0, int y1)
 {
     PROF_T(t0);
+    if (F.ready && F.draft) { /* a draft: its half-size row j stands for the frame's rows 2j and 2j + 1 */
+        y0 = F.top + (y0 > F.top ? (y0 - F.top + 1) / 2 : 0);
+        y1 = F.top + (y1 > F.top ? (y1 - F.top + 1) / 2 : 0);
+    }
     render_rows(tg, y0, y1, 1);
     PROF_ADD(1, t0);
 }
@@ -2272,7 +2308,7 @@ static inline bool changed_cols(int y, int *x0, int *x1)
 MC_HOT MC_NOINLINE static void rows_mesh(const mind_cubo_target_t *tg, int y0, int y1, int step, uint16_t *restrict cov)
 {
     const bool valid = F.slot_valid;
-    int16_t *dlo = dirty[F.slot].lo, *dhi = dirty[F.slot].hi;
+    int16_t *dlo = F.rlo, *dhi = F.rhi;
     const int left = F.left;
     const mc_body_colours_t *const body = F.body;
     const uint8_t (*const rgb)[3] = body->rgb;
@@ -2437,7 +2473,7 @@ MC_HOT static void render_rows(const mind_cubo_target_t *tg, int y0, int y1, int
     if (dirty[F.slot].buf != tg->buf) return; /* rows of another target than the prepared one */
     if (F.mesh) { render_rows_mesh(tg, y0, y1, step); return; }
     const bool valid = F.slot_valid;
-    int16_t *dlo = dirty[F.slot].lo, *dhi = dirty[F.slot].hi;
+    int16_t *dlo = F.rlo, *dhi = F.rhi;
     for (int y = y0; y < y1; y += step) {
         const float yc = (float)y + 0.5f;
         float olo = -1e30f, ohi = 1e30f;
@@ -2472,6 +2508,10 @@ MC_HOT static void render_rows(const mind_cubo_target_t *tg, int y0, int y1, int
             if (round_run(1, yc, &lo, &hi)) run_cols(lo, hi, F.bx0, F.bx1, &a, &b);
             if (a > b) { oa = 1; ob = 0; }
             else { if (a > oa) oa = a; if (b < ob) ob = b; }
+            if (F.draft) { /* a draft's row records what it draws, no more: the stretch reads all of it */
+                dlo[ry] = (int16_t)(oa > ob ? 1 : oa - F.left);
+                dhi[ry] = (int16_t)(oa > ob ? 0 : ob - F.left);
+            }
         }
         if (oa > ob) { if (plo <= phi) put_black(tg, plo, phi + 1, y); continue; }
         if (plo < oa) put_black(tg, plo, (phi + 1 < oa ? phi + 1 : oa), y);
@@ -2619,11 +2659,153 @@ void mc_pool_sizes(int *edges, int *tiles, int *index, int *preps)
     *edges = MC_EDGE_POOL; *tiles = MC_TILE_POOL; *index = MC_TILE_INDEX_POOL; *preps = MC_MAX_PREP;
 }
 
+/* ── A draft's stretch ──────────────────────────────────────────────────────────────────────────────
+ * The frame was drawn at half its size at the box's top left corner. Each of its pixels becomes two by
+ * two: itself, its mean with the next one, its mean with the one below, and the mean of the four (a
+ * channel at a time, rounded down). In place, from the last row up: a row is read into a line before
+ * the two it becomes are written, and those lie on it or below. What those rows held (the frame
+ * before, the half-size rows themselves) goes black, and the buffer's record becomes the stretched
+ * frame's columns. */
+#define MEAN_565(a, b) (((a) & (b)) + ((((a) ^ (b)) & 0xF7DEu) >> 1))
+#define MEAN_888(a, b) (((a) & (b)) + ((((a) ^ (b)) & 0xFEFEFEFEu) >> 1))
+#define SWAP_16(v) ((uint16_t)(((v) << 8) | ((v) >> 8)))
+
+/* `n` pixels of the buffer from pixel `at`, into a line: a 565 pixel as the machine reads it. */
+static void stretch_load(mind_cubo_format_t f, const void *buf, size_t at, int n, uint32_t *line)
+{
+    switch (f) {
+    case MIND_CUBO_RGB565: {
+        const uint16_t *const s = (const uint16_t *)buf + at;
+        for (int i = 0; i < n; i++) line[i] = s[i];
+        break;
+    }
+    case MIND_CUBO_RGB565_SWAPPED: {
+        const uint16_t *const s = (const uint16_t *)buf + at;
+        for (int i = 0; i < n; i++) line[i] = SWAP_16(s[i]);
+        break;
+    }
+    case MIND_CUBO_RGB888: {
+        const uint8_t *const s = (const uint8_t *)buf + at * 3;
+        for (int i = 0; i < n; i++) line[i] = (uint32_t)s[3 * i] | (uint32_t)s[3 * i + 1] << 8 | (uint32_t)s[3 * i + 2] << 16;
+        break;
+    }
+    case MIND_CUBO_XRGB8888:
+    case MIND_CUBO_RGBA8888_PREMUL: memcpy(line, (const uint32_t *)buf + at, (size_t)n * 4); break;
+    }
+}
+
+/* The two rows that `n` pixels of a row `a` become, with the row below it `b`, from pixel `at`: a[n] and
+ * b[n] are read too (the next pixel, or black). */
+#define STRETCH_PAIR(MEAN, PUT)                                                              \
+    {                                                                                        \
+        uint32_t p = a[0], r = b[0];                                                         \
+        for (int i = 0; i < n; i++) {                                                        \
+            const uint32_t q = a[i + 1], t = b[i + 1], pq = MEAN(p, q), rt = MEAN(r, t);     \
+            PUT(0, 2 * i, p); PUT(0, 2 * i + 1, pq);                                         \
+            PUT(1, 2 * i, MEAN(p, r)); PUT(1, 2 * i + 1, MEAN(pq, rt));                      \
+            p = q; r = t;                                                                    \
+        }                                                                                    \
+    }
+MC_HOT static void stretch_pair(mind_cubo_format_t f, void *buf, size_t at, size_t stride, const uint32_t *restrict a,
+                                const uint32_t *restrict b, int n)
+{
+    switch (f) {
+    case MIND_CUBO_RGB565: {
+        uint16_t *const d[2] = {(uint16_t *)buf + at, (uint16_t *)buf + at + stride};
+#define PUT(k, x, v) d[k][x] = (uint16_t)(v)
+        STRETCH_PAIR(MEAN_565, PUT)
+#undef PUT
+        break;
+    }
+    case MIND_CUBO_RGB565_SWAPPED: {
+        uint16_t *const d[2] = {(uint16_t *)buf + at, (uint16_t *)buf + at + stride};
+#define PUT(k, x, v) d[k][x] = SWAP_16((uint32_t)(v))
+        STRETCH_PAIR(MEAN_565, PUT)
+#undef PUT
+        break;
+    }
+    case MIND_CUBO_RGB888: {
+        uint8_t *const d[2] = {(uint8_t *)buf + at * 3, (uint8_t *)buf + (at + stride) * 3};
+#define PUT(k, x, v)                                                                         \
+    do {                                                                                     \
+        const uint32_t v_ = (v);                                                             \
+        d[k][3 * (x)] = (uint8_t)v_; d[k][3 * (x) + 1] = (uint8_t)(v_ >> 8); d[k][3 * (x) + 2] = (uint8_t)(v_ >> 16); \
+    } while (0)
+        STRETCH_PAIR(MEAN_888, PUT)
+#undef PUT
+        break;
+    }
+    case MIND_CUBO_XRGB8888:
+    case MIND_CUBO_RGBA8888_PREMUL: {
+        uint32_t *const d[2] = {(uint32_t *)buf + at, (uint32_t *)buf + at + stride};
+#define PUT(k, x, v) d[k][x] = (v)
+        STRETCH_PAIR(MEAN_888, PUT)
+#undef PUT
+        break;
+    }
+    }
+}
+
+static void stretch(int slot)
+{
+    const mind_cubo_target_t tg = {(void *)(uintptr_t)dirty[slot].buf, dirty[slot].w, dirty[slot].h, dirty[slot].stride,
+                                   dirty[slot].format};
+    const int left = dirty[slot].left, top = dirty[slot].top, half = dirty[slot].box / 2;
+    const size_t stride = (size_t)tg.stride;
+    int16_t *const rlo = dirty[slot].lo, *const rhi = dirty[slot].hi;
+    const uint32_t black = tg.format == MIND_CUBO_XRGB8888 ? 0xFF000000u : 0;
+    dirty[slot].rough = false;
+    /* a: this row, b: the one below; each black beyond the columns it holds (alo .. ahi, blo .. bhi) */
+    uint32_t *a = stretch_line[0], *b = stretch_line[1];
+    int alo = 1, ahi = 0, blo = 1, bhi = 0;
+    for (int i = 0; i < half + 2; i++) a[i] = b[i] = black;
+    for (int j = half - 1; j >= 0; j--) {
+        { uint32_t *const t = a; a = b; b = t; }
+        { const int lo = alo, hi = ahi; alo = blo; ahi = bhi; blo = lo; bhi = hi; }
+        for (int i = alo; i <= ahi; i++) a[1 + i] = black;
+        alo = half_lo[j]; ahi = half_hi[j];
+        if (alo <= ahi) stretch_load(tg.format, tg.buf, (size_t)(top + j) * stride + (size_t)(left + alo), ahi - alo + 1, a + 1 + alo);
+        /* the columns of the two rows: twice those of this row and the one below, from the column before */
+        int x0 = alo, x1 = ahi;
+        if (blo <= bhi) {
+            if (x0 > x1) { x0 = blo; x1 = bhi; }
+            else { if (blo < x0) x0 = blo; if (bhi > x1) x1 = bhi; }
+        }
+        const int i0 = x0 > 0 ? x0 - 1 : 0;
+        const int n0 = x0 <= x1 ? 2 * i0 : 1, n1 = x0 <= x1 ? 2 * x1 + 1 : 0;
+        for (int k = 0; k < 2; k++) {
+            const int ry = 2 * j + k, y = top + ry;
+            /* what the row held: the frame before, and the half-size row drawn on it */
+            int o0 = rlo[ry], o1 = rhi[ry];
+            if (ry < half && half_lo[ry] <= half_hi[ry]) {
+                if (o0 > o1) { o0 = half_lo[ry]; o1 = half_hi[ry]; }
+                else { if (half_lo[ry] < o0) o0 = half_lo[ry]; if (half_hi[ry] > o1) o1 = half_hi[ry]; }
+            }
+            rlo[ry] = (int16_t)n0; rhi[ry] = (int16_t)n1;
+            if (o0 > o1) continue;
+            if (n0 > n1) { put_black(&tg, left + o0, left + o1 + 1, y); continue; }
+            if (o0 < n0) put_black(&tg, left + o0, left + (o1 + 1 < n0 ? o1 + 1 : n0), y);
+            if (o1 > n1) put_black(&tg, left + (o0 > n1 + 1 ? o0 : n1 + 1), left + o1 + 1, y);
+        }
+        if (n0 <= n1)
+            stretch_pair(tg.format, tg.buf, (size_t)(top + 2 * j) * stride + (size_t)(left + n0), stride, a + 1 + i0, b + 1 + i0,
+                         x1 - i0 + 1);
+    }
+}
+
+void mind_cubo_finish(const mind_cubo_target_t *tg)
+{
+    if (!tg || !tg->buf) return;
+    for (int i = 0; i < 2; i++)
+        if (dirty[i].buf == tg->buf && dirty[i].rough) stretch(i);
+}
+
 bool mind_cubo_render_breath(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
                              const mind_cubo_target_t *tg, int box_px, int cx, int cy, bool whole_px, int *dy)
 {
     if (!mind_cubo_prepare_breath(sc, glyph, tg, box_px, cx, cy, whole_px, dy)) return false;
     mind_cubo_render_rows(tg, 0, tg->h);
+    mind_cubo_finish(tg);
     return true;
 }
 
@@ -2632,5 +2814,6 @@ bool mind_cubo_render(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyp
 {
     if (!mind_cubo_prepare(sc, glyph, tg, box_px, cx, cy)) return false;
     mind_cubo_render_rows(tg, 0, tg->h);
+    mind_cubo_finish(tg);
     return true;
 }

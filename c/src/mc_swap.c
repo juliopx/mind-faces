@@ -16,6 +16,7 @@ void mind_cubo_swap_init(mind_cubo_swap_t *sw, void *buf0, void *buf1, int w, in
 }
 
 void mind_cubo_swap_set_hold(mind_cubo_swap_t *sw, float px) { sw->hold = px > 0 ? px : 0; }
+void mind_cubo_swap_set_draft(mind_cubo_swap_t *sw, float px) { sw->draft = px > 0 ? px : 0; }
 
 /* What moves fast on a face that keeps still: the eyes, the mouth, the moustache that talks with it,
  * a monocle's cord and the face's fade. A held pose follows them at every frame. */
@@ -111,6 +112,12 @@ bool mind_cubo_swap_prepare(mind_cubo_swap_t *sw, const mind_cubo_scene_t *scene
     if (!scene) return false;
     mind_cubo_scene_t s;
     sw->next_dy = mc_split_breath(scene, box, whole_px, &s);
+    bool draft = false;
+    if (sw->draft > 0) { /* how far the drawing moved since the last frame: fast, a draft */
+        draft = sw->seen && pose_step(&sw->last, &s) * ((float)box / 100.0f) > sw->draft;
+        sw->last = s;
+        sw->seen = true;
+    }
     if (sw->hold > 0) hold(sw, scene, &s, box, whole_px);
     /* the same frame as on the screen: only the breath's whole rows may change */
     if (mc_frame_held(&s, glyph, shown, box, cx, cy)) return false;
@@ -120,8 +127,11 @@ bool mind_cubo_swap_prepare(mind_cubo_swap_t *sw, const mind_cubo_scene_t *scene
     }
     /* the shown buffer has this body and the hidden one another (the body was drawn again last frame):
      * a copy, and only the face's rows are left to draw */
-    mc_frame_catch_up(&s, shown, hidden);
-    if (!mind_cubo_prepare(&s, glyph, hidden, box, cx, cy)) return false;
+    if (!draft) mc_frame_catch_up(&s, shown, hidden);
+    mind_cubo_set_draft(draft);
+    const bool prepared = mind_cubo_prepare(&s, glyph, hidden, box, cx, cy);
+    mind_cubo_set_draft(false);
+    if (!prepared) return false;
     sw->known[!sw->shown] = false;
     sw->next = DRAWN;
     return true;
@@ -146,6 +156,7 @@ bool mind_cubo_swap_present(mind_cubo_swap_t *sw, int area[4])
     if (!mind_cubo_swap_pending(sw)) return false;
     const int w = sw->t[0].w, h = sw->t[0].h, old = sw->shown, old_dy = sw->dy;
     if (sw->next == DRAWN) {
+        mind_cubo_finish(&sw->t[!old]); /* a draft: stretched (if the caller has not) */
         int *b = sw->bounds[!old];
         sw->known[!old] = mind_cubo_bounds(&sw->t[!old], &b[0], &b[1], &b[2], &b[3]);
     }
