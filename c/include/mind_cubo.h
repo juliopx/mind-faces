@@ -248,6 +248,20 @@ bool mind_cubo_bounds(const mind_cubo_target_t *target, int *x0, int *y0, int *x
 /** The rows y = slice (mod nslices) of the prepared frame: interleaved slices balance the work
  *  between cores (the face lies in the cube's upper half). */
 void mind_cubo_render_slice(const mind_cubo_target_t *target, int slice, int nslices);
+
+/** The rows the prepared frame draws, [*y0, *y1): all of the box's, or fewer. When the target's buffer
+ *  holds a frame with the same body (the scenes differ only in the face: its plane's angles, the
+ *  eyes, the mouth, its accessories), only the pixels under the shapes of the face that changed are
+ *  drawn again (on each row, the columns of those shapes' boxes), and the rest of the buffer is left
+ *  as it is: the same pixels as drawing every row. The rows functions skip the others by themselves;
+ *  this is for sharing the work out. False: no frame is prepared for this target. */
+bool mind_cubo_frame_rows(const mind_cubo_target_t *target, int *y0, int *y1);
+
+/** Where the frames two buffers hold differ, as a box [*x0, *x1) x [*y0, *y1) (empty, all 0: nowhere),
+ *  when they were drawn for the same view and hold the same body, so only shapes of the face differ.
+ *  False: not known (other bodies, another view, a buffer never drawn): take it all to differ. For
+ *  showing a new frame by sending only what changed (`mind_cubo_swap_present` does). */
+bool mind_cubo_frames_differ(const mind_cubo_target_t *a, const mind_cubo_target_t *b, int *x0, int *y0, int *x1, int *y1);
 /** A helper for the preparation (optional; a second core): with one, `mind_cubo_prepare` has it prepare
  *  the face while the caller prepares the body, and the frame is the same to the pixel. `run(fn, arg)`
  *  starts `fn(arg)` on another thread and returns at once; `wait()` returns once that call has ended (it

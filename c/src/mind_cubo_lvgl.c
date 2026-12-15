@@ -24,7 +24,7 @@ typedef struct {
 #define ROWS 8
 static SemaphoreHandle_t go, done;
 static const mind_cubo_target_t *job;
-static int next_row;
+static int next_row, last_row;
 static mind_cubo_job_t side; /* the preparation's job for the worker; NULL: the rows */
 static void *side_arg;
 
@@ -33,8 +33,8 @@ static void draw_rows(void)
     const mind_cubo_target_t *t = job;
     for (;;) {
         int y = __atomic_fetch_add(&next_row, ROWS, __ATOMIC_RELAXED);
-        if (y >= t->h) return;
-        mind_cubo_render_rows(t, y, y + ROWS);
+        if (y >= last_row) return;
+        mind_cubo_render_rows(t, y, y + ROWS < last_row ? y + ROWS : last_row);
     }
 }
 
@@ -77,13 +77,17 @@ static bool two_cores(void)
 }
 #endif
 
-/* All the rows of the prepared frame. */
+/* The rows of the prepared frame: all, or the few where the face changed (mind_cubo_frame_rows). */
 static void render_frame(const mind_cubo_target_t *t)
 {
+    int y0 = 0, y1 = t->h;
+    mind_cubo_frame_rows(t, &y0, &y1);
+    if (y0 >= y1) return;
 #if defined(ESP_PLATFORM) && !defined(CONFIG_FREERTOS_UNICORE)
     if (two_cores()) {
         job = t;
-        __atomic_store_n(&next_row, 0, __ATOMIC_RELAXED);
+        last_row = y1;
+        __atomic_store_n(&next_row, y0, __ATOMIC_RELAXED);
         xSemaphoreGive(go);                          /* the semaphore publishes the job */
         draw_rows();
         /* taken back: the worker never woke (its core was busy) and there is nobody to wait for */
@@ -91,7 +95,7 @@ static void render_frame(const mind_cubo_target_t *t)
         return;
     }
 #endif
-    mind_cubo_render_rows(t, 0, t->h);
+    mind_cubo_render_rows(t, y0, y1);
 }
 
 static void render_into(lv_obj_t *obj, const mind_cubo_scene_t *scene, const mind_cubo_glyph_t *glyph)
@@ -101,8 +105,15 @@ static void render_into(lv_obj_t *obj, const mind_cubo_scene_t *scene, const min
     /* the breath's whole pixels move the object; only the rest is drawn (and nothing at all when
      * the frame is otherwise the same) */
     if (mind_cubo_prepare_breath(scene, glyph, t, t->w, t->w / 2, t->h / 2, whole_px, &dy)) {
+        int y0 = 0, y1 = t->h;
+        mind_cubo_frame_rows(t, &y0, &y1);
         render_frame(t);
-        lv_obj_invalidate(obj);
+        if (y0 < y1) {                               /* only the rows drawn again */
+            lv_area_t a;
+            lv_obj_get_coords(obj, &a);
+            a.y2 = a.y1 + y1 - 1; a.y1 += y0;
+            lv_obj_invalidate_area(obj, &a);
+        }
     }
     if (lv_obj_get_style_translate_y(obj, LV_PART_MAIN) != dy) lv_obj_set_style_translate_y(obj, dy, 0);
 }

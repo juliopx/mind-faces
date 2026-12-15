@@ -351,6 +351,10 @@ static struct {
     bool slot_valid;
     int left, top, box;
     int bx0, by0, bx1, by1;
+    int ry0, ry1;        /* the rows this frame draws: by0 .. by1, or only where the face changed (face_changed) */
+    int nchanged;        /* ... and then (>= 0; -1: the whole frame) the boxes that hold what changed: a row draws
+                          * the columns of the boxes over it (changed_cols), and nothing where none is */
+    int16_t changed[2 * MC_MAX_PREP][4];
     float k, ox, oy;
     convex_t hull;
     float r;
@@ -406,6 +410,14 @@ void mc_render_face_layout(float s, float y, float d)
     mind_cubo_invalidate();
 }
 
+/* A frame's face as the rows read it, a shape at a time: its box on the screen and two hashes of what
+ * draws it (the shape, its edges, its part's map and its colour). Two frames with the same body differ
+ * only in the boxes of the shapes whose notes differ (face_changed). */
+typedef struct {
+    int n;
+    struct { uint32_t h[2]; int16_t x0, y0, x1, y1; } shape[MC_MAX_PREP];
+} face_note_t;
+
 /* What the last frames drew per target buffer (two: LVGL may alternate buffers), so the black
  * around the cube is only rewritten where the cube was. */
 #ifndef MC_DIRTY_ROWS
@@ -423,8 +435,21 @@ static struct {
     uint32_t glyph_version;
     int cx, cy;
     mind_cubo_format_t format;
+    /* and its face, a shape at a time (face_note), for the next frame to draw only the rows where a
+     * shape changed over the same body */
+    bool spans;
+    face_note_t face;
 } dirty[2];
 static int dirty_next;
+
+/* The body the last frame prepared and its view (prepare): the same again needs only its face prepared. */
+static struct {
+    bool known;
+    mind_cubo_scene_t scene;
+    int box, cx, cy, w, h, stride;
+    mind_cubo_format_t format;
+    bool spans;
+} body_last;
 
 MC_COLD static mc_flat_t flat_tmp;
 /* Which pool the frame being prepared ran out of (MC_POOL_* bits): a shape dropped (edges, preps) or
@@ -1482,9 +1507,10 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
 static int dirty_slot(const mind_cubo_target_t *tg, bool *valid);
 
 /* The buffer already holds this very frame. */
-static bool holds(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
-                  const mind_cubo_target_t *tg, int box_px, int cx, int cy)
+bool mc_frame_held(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
+                   const mind_cubo_target_t *tg, int box_px, int cx, int cy)
 {
+    if (!sc || !tg || !tg->buf) return false;
     for (int i = 0; i < 2; i++) {
         if (dirty[i].buf != tg->buf || !dirty[i].held) continue;
         if (dirty[i].box == box_px && dirty[i].cx == cx && dirty[i].cy == cy && dirty[i].w == tg->w
@@ -1496,12 +1522,113 @@ static bool holds(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
     return false;
 }
 
+static inline void note_word(uint32_t h[2], uint32_t w)
+{
+    h[0] = (h[0] ^ w) * 0x9E3779B1u;
+    h[0] ^= h[0] >> 15;
+    h[1] = (h[1] + w) * 0x85EBCA6Bu;
+    h[1] = (h[1] << 13) | (h[1] >> 19);
+}
+
+static inline void note_floats(uint32_t h[2], const float *f, int n)
+{
+    for (int i = 0; i < n; i++) {
+        uint32_t w;
+        memcpy(&w, &f[i], sizeof w);
+        note_word(h, w);
+    }
+}
+
+/* The prepared face, noted: every value the rows read of a shape goes into its hashes (its tiles, bands
+ * and spans come from these). */
+static void face_note(face_note_t *out)
+{
+    out->n = F.nprep;
+    for (int i = 0; i < F.nprep; i++) {
+        const prep_t *p = &F.preps[i];
+        const part_map_t *m = &F.maps[p->part];
+        const layer_t *l = &F.layers[p->layer];
+        uint32_t *h = out->shape[i].h;
+        h[0] = 0x811C9DC5u; h[1] = 0x9747B28Cu;
+        note_word(h, (uint32_t)p->part | (uint32_t)p->layer << 8 | (uint32_t)p->circle << 16 | (uint32_t)p->fill << 17
+                     | (uint32_t)m->acc << 18);
+        note_floats(h, &p->hw, 1);
+        note_floats(h, &p->cx, 1); note_floats(h, &p->cy, 1); note_floats(h, &p->r, 1);
+        note_word(h, (uint32_t)p->ne);
+        for (int e = p->e0; e < p->e0 + p->ne; e++) {
+            note_floats(h, &F.edges[e].ax, 7);
+            note_word(h, F.edges[e].stroke);
+        }
+        note_floats(h, &m->h[0][0], 9);
+        const float mv[] = {m->ox, m->oy, m->inv_k, m->plane_x, m->plane_y, m->place_x, m->place_y, m->scale,
+                            m->look_x, m->look_y, m->blink, m->blink_cy, m->inv_scale, m->inv_blink, m->gx};
+        note_floats(h, mv, (int)(sizeof mv / sizeof mv[0]));
+        note_floats(h, m->fwd, 6);
+        for (int c = 0; c < MC_CH; c++) note_word(h, (uint32_t)l->s[c]);
+        note_word(h, (uint32_t)l->inv); note_word(h, (uint32_t)l->on);
+        out->shape[i].x0 = (int16_t)p->x0; out->shape[i].y0 = (int16_t)p->y0;
+        out->shape[i].x1 = (int16_t)p->x1; out->shape[i].y1 = (int16_t)p->y1;
+    }
+}
+
+/* Grows r (x0, y0, x1, y1) to hold the boxes of the shapes that differ between two faces. A shape
+ * added or removed moves the ones after it, which then differ too: more rows than needed, never fewer. */
+static void face_changed(const face_note_t *a, const face_note_t *b, int r[4], int16_t (*boxes)[4], int *nboxes)
+{
+    const int n = a->n > b->n ? a->n : b->n;
+    for (int i = 0; i < n; i++) {
+        const bool ina = i < a->n, inb = i < b->n;
+        if (ina && inb && !memcmp(&a->shape[i], &b->shape[i], sizeof a->shape[i])) continue;
+        for (int w = 0; w < 2; w++) {
+            if (!(w ? inb : ina)) continue;
+            const int16_t *q = w ? &b->shape[i].x0 : &a->shape[i].x0;
+            if (q[0] >= q[2] || q[1] >= q[3]) continue;
+            if (boxes) memcpy(boxes[(*nboxes)++], q, sizeof boxes[0]);
+            if (q[0] < r[0]) r[0] = q[0];
+            if (q[1] < r[1]) r[1] = q[1];
+            if (q[2] > r[2]) r[2] = q[2];
+            if (q[3] > r[3]) r[3] = q[3];
+        }
+    }
+}
+
+/* Two scenes draw the same body: they differ at most in what the face alone reads (prepare_face: the
+ * face plane's angles, the eyes, the mouth and the face's accessories). Any other difference, a field
+ * added later included, is the body's. */
+static bool same_body(const mind_cubo_scene_t *a, const mind_cubo_scene_t *b)
+{
+    mind_cubo_scene_t t = *a;
+    memcpy(t.face, b->face, sizeof t.face);
+    memcpy(t.face_spin, b->face_spin, sizeof t.face_spin);
+    memcpy(t.face_turn, b->face_turn, sizeof t.face_turn);
+    memcpy(t.look_l, b->look_l, sizeof t.look_l);
+    memcpy(t.look_r, b->look_r, sizeof t.look_r);
+    t.blink = b->blink; t.mouth_open = b->mouth_open; t.mouth_press = b->mouth_press;
+    t.face_opacity = b->face_opacity;
+    t.dress.eyes = b->dress.eyes; t.dress.face = b->dress.face;
+    memcpy(t.dress.eyes_rgb, b->dress.eyes_rgb, sizeof t.dress.eyes_rgb);
+    memcpy(t.dress.face_rgb, b->dress.face_rgb, sizeof t.dress.face_rgb);
+    memcpy(t.dress.glasses, b->dress.glasses, sizeof t.dress.glasses);
+    memcpy(t.dress.moustache, b->dress.moustache, sizeof t.dress.moustache);
+    t.dress.sway = b->dress.sway;
+    return !memcmp(&t, b, sizeof t);
+}
+
+/* Two slots' buffers were drawn for the same view. */
+static bool same_view(int a, int b)
+{
+    return dirty[a].left == dirty[b].left && dirty[a].top == dirty[b].top && dirty[a].box == dirty[b].box
+        && dirty[a].w == dirty[b].w && dirty[a].h == dirty[b].h && dirty[a].stride == dirty[b].stride
+        && dirty[a].cx == dirty[b].cx && dirty[a].cy == dirty[b].cy && dirty[a].format == dirty[b].format
+        && dirty[a].spans == dirty[b].spans;
+}
+
 bool mind_cubo_prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
                        const mind_cubo_target_t *tg, int box_px, int cx, int cy)
 {
     F.ready = false;
     if (!sc || !tg || !tg->buf) return false;
-    if (holds(sc, glyph, tg, box_px, cx, cy)) return false; /* nothing to draw */
+    if (mc_frame_held(sc, glyph, tg, box_px, cx, cy)) return false; /* nothing to draw */
     PROF_T(t0);
     prepare(sc, glyph, tg, box_px, cx, cy);
     PROF_ADD(0, t0);
@@ -1520,6 +1647,23 @@ bool mind_cubo_prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *gly
     }
     F.slot = slot;
     F.slot_valid = valid;
+    /* the rows to draw: all, or, over the body the buffer already holds, those of the shapes of the
+     * face that changed (none: the face draws the same) */
+    static face_note_t now;
+    face_note(&now);
+    F.ry0 = F.by0; F.ry1 = F.by1;
+    F.nchanged = -1;
+    if (valid && dirty[slot].held && dirty[slot].cx == cx && dirty[slot].cy == cy && dirty[slot].format == tg->format
+        && dirty[slot].spans == F.spans && same_body(&dirty[slot].scene, sc)) {
+        int r[4] = {0, F.by1, 0, F.by0};
+        F.nchanged = 0;
+        face_changed(&dirty[slot].face, &now, r, F.changed, &F.nchanged);
+        F.ry0 = r[1] < F.by0 ? F.by0 : r[1];
+        F.ry1 = r[3] > F.by1 ? F.by1 : r[3];
+        if (F.ry0 > F.ry1) F.ry0 = F.ry1;
+    }
+    dirty[slot].face = now;
+    dirty[slot].spans = F.spans;
     dirty[slot].held = true;
     dirty[slot].scene = *sc;
     dirty[slot].glyph = glyph;
@@ -1530,7 +1674,7 @@ bool mind_cubo_prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *gly
 }
 
 /* The scene without its breath's whole pixels, which it returns. */
-static int split_breath(const mind_cubo_scene_t *sc, int box_px, bool whole_px, mind_cubo_scene_t *s)
+int mc_split_breath(const mind_cubo_scene_t *sc, int box_px, bool whole_px, mind_cubo_scene_t *s)
 {
     float k = (float)box_px / 100.0f;
     float off = sc->breath * k;
@@ -1546,7 +1690,7 @@ bool mind_cubo_prepare_breath(const mind_cubo_scene_t *sc, const mind_cubo_glyph
     if (dy) *dy = 0;
     if (!sc) { F.ready = false; return false; }
     mind_cubo_scene_t s;
-    int n = split_breath(sc, box_px, whole_px, &s);
+    int n = mc_split_breath(sc, box_px, whole_px, &s);
     if (dy) *dy = n;
     return mind_cubo_prepare(&s, glyph, tg, box_px, cx, cy);
 }
@@ -1557,9 +1701,9 @@ bool mind_cubo_holds_breath(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t
     if (dy) *dy = 0;
     if (!sc || !tg || !tg->buf) return false;
     mind_cubo_scene_t s;
-    int n = split_breath(sc, box_px, whole_px, &s);
+    int n = mc_split_breath(sc, box_px, whole_px, &s);
     if (dy) *dy = n;
-    return holds(&s, glyph, tg, box_px, cx, cy);
+    return mc_frame_held(&s, glyph, tg, box_px, cx, cy);
 }
 
 /* The face: the plane's transform and the parts. It reads the scene, the glyph and the view (F.ox, F.oy,
@@ -1657,6 +1801,17 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
 #ifndef MC_ALPHA
     if (tg->format == MIND_CUBO_RGBA8888_PREMUL) return; /* drawn only by a build with MC_ALPHA */
 #endif
+    /* The body of the frame prepared last, in the same view: it is prepared already (the body's state
+     * here and the mesh's), and only the face is left. */
+    if (body_last.known && body_last.box == box_px && body_last.cx == cx && body_last.cy == cy && body_last.w == tg->w
+        && body_last.h == tg->h && body_last.stride == tg->stride && body_last.format == tg->format
+        && body_last.spans == spans_on && same_body(&body_last.scene, sc)) {
+        face_job_t face = {sc, glyph, F.k};
+        prepare_face(&face);
+        F.ready = true;
+        return;
+    }
+    body_last.known = false;
     F.box = box_px;
     F.spans = spans_on;
     F.round_in = F.round_out = false;
@@ -1850,6 +2005,12 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
     if (helped) helper.wait();
     else prepare_face(&face);
     F.ready = true;
+    body_last.known = true;
+    body_last.scene = *sc;
+    body_last.box = box_px; body_last.cx = cx; body_last.cy = cy;
+    body_last.w = tg->w; body_last.h = tg->h; body_last.stride = tg->stride;
+    body_last.format = tg->format;
+    body_last.spans = spans_on;
 }
 
 /* ── Rendering rows ───────────────────────────────────────────────────────────────────────── */
@@ -1857,6 +2018,7 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
 void mind_cubo_invalidate(void)
 {
     memset(dirty, 0, sizeof dirty);
+    body_last.known = false;
     F.body = NULL; /* a mesh may have changed: its colours are built again */
     F.acc_tones = NULL;
 }
@@ -1893,6 +2055,73 @@ bool mind_cubo_bounds(const mind_cubo_target_t *tg, int *x0, int *y0, int *x1, i
     }
     if (ax >= bx || ay >= by) return false;
     *x0 = ax; *y0 = ay; *x1 = bx; *y1 = by;
+    return true;
+}
+
+bool mind_cubo_frame_rows(const mind_cubo_target_t *tg, int *y0, int *y1)
+{
+    if (!F.ready || !tg || dirty[F.slot].buf != tg->buf) return false;
+    *y0 = F.ry0; *y1 = F.ry1;
+    return true;
+}
+
+bool mind_cubo_frames_differ(const mind_cubo_target_t *a, const mind_cubo_target_t *b, int *x0, int *y0, int *x1, int *y1)
+{
+    if (!a || !b) return false;
+    int sa = -1, sb = -1;
+    for (int i = 0; i < 2; i++) {
+        if (dirty[i].held && dirty[i].buf == a->buf) sa = i;
+        if (dirty[i].held && dirty[i].buf == b->buf) sb = i;
+    }
+    if (sa < 0 || sb < 0 || sa == sb || !same_view(sa, sb) || !same_body(&dirty[sa].scene, &dirty[sb].scene)) return false;
+    int r[4] = {dirty[sa].w, dirty[sa].h, 0, 0};
+    face_changed(&dirty[sa].face, &dirty[sb].face, r, NULL, NULL);
+    if (r[0] >= r[2] || r[1] >= r[3]) r[0] = r[1] = r[2] = r[3] = 0;
+    *x0 = r[0]; *y0 = r[1]; *x1 = r[2]; *y1 = r[3];
+    return true;
+}
+
+/* The slot that describes a target's buffer as some frame left it (-1: none). */
+static int held_slot(const mind_cubo_target_t *tg)
+{
+    for (int i = 0; i < 2; i++)
+        if (dirty[i].held && dirty[i].buf == tg->buf && dirty[i].w == tg->w && dirty[i].h == tg->h
+            && dirty[i].stride == tg->stride && dirty[i].format == tg->format && dirty[i].box <= MC_DIRTY_ROWS)
+            return i;
+    return -1;
+}
+
+bool mc_frame_catch_up(const mind_cubo_scene_t *sc, const mind_cubo_target_t *from, const mind_cubo_target_t *to)
+{
+    if (!sc || !from || !to || !from->buf || !to->buf) return false;
+    const int a = held_slot(from), b = held_slot(to);
+    if (a < 0 || b < 0 || a == b || !same_view(a, b)) return false;
+    if (!same_body(&dirty[a].scene, sc) || same_body(&dirty[b].scene, sc)) return false;
+    const int bytes = to->format == MIND_CUBO_RGB888 ? 3 : to->format == MIND_CUBO_RGBA8888_PREMUL ? 4 : 2;
+    const size_t line = (size_t)to->stride * (size_t)bytes;
+    for (int ry = 0; ry < dirty[a].box; ry++) {
+        const int y = dirty[a].top + ry;
+        if (y < 0 || y >= to->h) continue;
+        /* where either drew: the one's pixels, and its black over the other's */
+        int lo = dirty[a].lo[ry], hi = dirty[a].hi[ry];
+        if (dirty[b].lo[ry] <= dirty[b].hi[ry]) {
+            if (lo > hi) { lo = dirty[b].lo[ry]; hi = dirty[b].hi[ry]; }
+            else {
+                if (dirty[b].lo[ry] < lo) lo = dirty[b].lo[ry];
+                if (dirty[b].hi[ry] > hi) hi = dirty[b].hi[ry];
+            }
+        }
+        if (lo > hi) continue;
+        int x0 = dirty[a].left + lo, x1 = dirty[a].left + hi + 1;
+        if (x0 < 0) x0 = 0;
+        if (x1 > to->w) x1 = to->w;
+        if (x0 >= x1) continue;
+        memcpy((uint8_t *)to->buf + (size_t)y * line + (size_t)x0 * (size_t)bytes,
+               (const uint8_t *)from->buf + (size_t)y * line + (size_t)x0 * (size_t)bytes, (size_t)(x1 - x0) * (size_t)bytes);
+    }
+    const void *const buf = dirty[b].buf;
+    dirty[b] = dirty[a];
+    dirty[b].buf = buf;
     return true;
 }
 
@@ -2025,6 +2254,20 @@ MC_NOINLINE static uint32_t dressed_px(const mind_cubo_target_t *tg, const uint8
 /* The rows of a mesh body: each pixel's colour from the row's cells (`cov`, by column of the box:
  * its fresnel picks the tone, its cover dims it into the black around), the face in front as in
  * `render_rows`. */
+/* The columns [*x0, *x1) of row y under the boxes of what changed on the face (F.changed); false: none. */
+static inline bool changed_cols(int y, int *x0, int *x1)
+{
+    int a = INT32_MAX, b = INT32_MIN;
+    for (int i = 0; i < F.nchanged; i++) {
+        const int16_t *const q = F.changed[i];
+        if (y < q[1] || y >= q[3]) continue;
+        if (q[0] < a) a = q[0];
+        if (q[2] > b) b = q[2];
+    }
+    *x0 = a; *x1 = b;
+    return a < b;
+}
+
 MC_HOT MC_NOINLINE static void rows_mesh(const mind_cubo_target_t *tg, int y0, int y1, int step, uint16_t *restrict cov)
 {
     const bool valid = F.slot_valid;
@@ -2032,22 +2275,36 @@ MC_HOT MC_NOINLINE static void rows_mesh(const mind_cubo_target_t *tg, int y0, i
     const int left = F.left;
     const mc_body_colours_t *const body = F.body;
     const uint8_t (*const rgb)[3] = body->rgb;
+    const bool whole = F.nchanged < 0;
     for (int y = y0; y < y1; y += step) {
         const float yc = (float)y + 0.5f;
         const int ry = y - F.top;
         int oa = 1, ob = 0, blo, bhi;
+        /* Over the body the buffer holds (only the face changed): the row's columns under what changed,
+         * of the body's the buffer has there (its record, which stays), and its cells for those alone. */
+        int wa = F.bx0, wb = F.bx1;
+        if (!whole) {
+            if (!changed_cols(y, &wa, &wb)) continue;
+            if (wa < left + dlo[ry]) wa = left + dlo[ry];
+            if (wb > left + dhi[ry] + 1) wb = left + dhi[ry] + 1;
+            if (wa >= wb) continue;
+        }
         PROF_T(tb);
-        mc_body_row(ry, cov, &blo, &bhi);
+        mc_body_row(ry, cov, wa - left, wb - left, &blo, &bhi);
         const uint16_t *const mix = F.dressed ? mc_body_mix(cov) : NULL; /* dressed: each pixel's materials */
         PROF_ADD(4, tb);
-        if (blo <= bhi) { oa = left + blo; ob = left + bhi; }
-        int plo = F.bx0, phi = F.bx1 - 1; /* where black may be stale */
-        if (valid) { plo = F.left + dlo[ry]; phi = F.left + dhi[ry]; }
-        dlo[ry] = (int16_t)(oa > ob ? 1 : oa - F.left);
-        dhi[ry] = (int16_t)(oa > ob ? 0 : ob - F.left);
-        if (oa > ob) { if (plo <= phi) put_black(tg, plo, phi + 1, y); continue; }
-        if (plo < oa) put_black(tg, plo, (phi + 1 < oa ? phi + 1 : oa), y);
-        if (phi > ob) put_black(tg, (plo > ob + 1 ? plo : ob + 1), phi + 1, y);
+        if (whole) {
+            if (blo <= bhi) { oa = left + blo; ob = left + bhi; }
+            int plo = F.bx0, phi = F.bx1 - 1; /* where black may be stale */
+            if (valid) { plo = F.left + dlo[ry]; phi = F.left + dhi[ry]; }
+            dlo[ry] = (int16_t)(oa > ob ? 1 : oa - F.left);
+            dhi[ry] = (int16_t)(oa > ob ? 0 : ob - F.left);
+            if (oa > ob) { if (plo <= phi) put_black(tg, plo, phi + 1, y); continue; }
+            if (plo < oa) put_black(tg, plo, (phi + 1 < oa ? phi + 1 : oa), y);
+            if (phi > ob) put_black(tg, (plo > ob + 1 ? plo : ob + 1), phi + 1, y);
+        } else {
+            oa = wa; ob = wb - 1;
+        }
         row_shapes_t r;
         int fx0, fx1;
         row_shapes(&r, y, &fx0, &fx1);
@@ -2174,8 +2431,8 @@ static void render_rows_mesh(const mind_cubo_target_t *tg, int y0, int y1, int s
 MC_HOT static void render_rows(const mind_cubo_target_t *tg, int y0, int y1, int step)
 {
     if (!F.ready || !tg || !tg->buf) return;
-    if (y0 < F.by0) y0 += ((F.by0 - y0 + step - 1) / step) * step;
-    if (y1 > F.by1) y1 = F.by1;
+    if (y0 < F.ry0) y0 += ((F.ry0 - y0 + step - 1) / step) * step;
+    if (y1 > F.ry1) y1 = F.ry1;
     if (dirty[F.slot].buf != tg->buf) return; /* rows of another target than the prepared one */
     if (F.mesh) { render_rows_mesh(tg, y0, y1, step); return; }
     const bool valid = F.slot_valid;
@@ -2183,6 +2440,10 @@ MC_HOT static void render_rows(const mind_cubo_target_t *tg, int y0, int y1, int
     for (int y = y0; y < y1; y += step) {
         const float yc = (float)y + 0.5f;
         float olo = -1e30f, ohi = 1e30f;
+        if (F.nchanged >= 0) { /* over the body the buffer holds: only the rows under what changed */
+            int wa, wb;
+            if (!changed_cols(y, &wa, &wb)) continue;
+        }
         clip_run(F.hout, F.nout, yc, &olo, &ohi);
         int oa, ob;
         run_cols(olo, ohi, F.bx0, F.bx1, &oa, &ob);

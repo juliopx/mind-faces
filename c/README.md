@@ -51,6 +51,13 @@ frame the same way: `mind_cubo_prepare` once, then its rows from both tasks (`mi
 blocks, or `mind_cubo_render_slice`); and with `mind_cubo_set_helper` the second task prepares the face
 while the first prepares the body. The frame is the same to the pixel however it is split.
 
+**Only what changed.** From one frame to the next the body usually stays where it was and only the face
+moves: a blink, the mouth. Over a buffer that already holds the same body, `mind_cubo_prepare` has the
+rows draw only the columns under the shapes of the face that changed (`mind_cubo_frame_rows` gives the
+rows to share out), and `mind_cubo_swap_present` returns only the rectangle that differs from the frame
+on screen, so less is sent to the panel. The widget and `mind_cubo_swap_*` do both by themselves, and
+the frame is the whole redraw's, to the pixel.
+
 **Shapes, accessories and work memory.** The flat cube needs no work memory. A mesh body (the rounder
 cube, `mind_cubo_set_mesh`, or one of the 14 shapes, `mind_cubo_set_avatar`) draws in work memory you give
 it and keep: `mind_cubo_avatar_work_size()` fits any shape wearing any head and neck accessory, 176,456
