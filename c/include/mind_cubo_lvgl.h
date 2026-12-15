@@ -27,7 +27,8 @@ lv_obj_t *mind_cubo_lv_create(lv_obj_t *parent, int box_px);
 
 /** Renders a scene into the object and invalidates it; the breath's whole pixels move the object
  *  (style translate_y) instead of being drawn, and a frame otherwise unchanged is not drawn. On a
- *  dual-core ESP32 a worker task pinned to the other core takes blocks of rows too. */
+ *  dual-core ESP32 a worker task pinned to the other core prepares the frame's face while this one
+ *  prepares its body (mind_cubo_set_helper), and takes blocks of rows too. */
 void mind_cubo_lv_render(lv_obj_t *obj, const mind_cubo_scene_t *scene, const mind_cubo_glyph_t *glyph);
 
 /** Quiet (opt-in, for battery): the breath moves in whole pixels, so with the motion's quiet

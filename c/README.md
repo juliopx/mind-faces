@@ -46,6 +46,11 @@ mind_cubo_anim_set_state(&anim, MIND_CUBO_THINKING);
 
 A complete app with no particular board: [`examples/esp32-lvgl`](../examples/esp32-lvgl).
 
+**Two cores.** On a dual-core ESP32 the widget draws with both by itself. Drawing on your own, split a
+frame the same way: `mind_cubo_prepare` once, then its rows from both tasks (`mind_cubo_render_rows` by
+blocks, or `mind_cubo_render_slice`); and with `mind_cubo_set_helper` the second task prepares the face
+while the first prepares the body. The frame is the same to the pixel however it is split.
+
 **Shapes, accessories and work memory.** The flat cube needs no work memory. A mesh body (the rounder
 cube, `mind_cubo_set_mesh`, or one of the 14 shapes, `mind_cubo_set_avatar`) draws in work memory you give
 it and keep: `mind_cubo_avatar_work_size()` fits any shape wearing any head and neck accessory, 176,456

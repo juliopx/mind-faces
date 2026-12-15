@@ -32,13 +32,31 @@ static void *avatar_work;     /* its work memory, in PSRAM */
 static size_t avatar_n;
 static SemaphoreHandle_t go, done;
 
+/* The second core: its half of the rows, or the preparation's job (mind_cubo_set_helper), as the
+ * LVGL binding's worker. */
+static mind_cubo_job_t side;
+static void *side_arg;
+
 static void second_core(void *arg)
 {
     for (;;) {
         xSemaphoreTake(go, portMAX_DELAY);
-        mind_cubo_render_slice(&tgt, 1, 2);
+        if (side) side(side_arg);
+        else mind_cubo_render_slice(&tgt, 1, 2);
         xSemaphoreGive(done);
     }
+}
+
+static void side_run(mind_cubo_job_t fn, void *arg)
+{
+    side = fn; side_arg = arg;
+    xSemaphoreGive(go);
+}
+
+static void side_wait(void)
+{
+    xSemaphoreTake(done, portMAX_DELAY);
+    side = NULL;
 }
 
 enum { IDLE, QUIET, BREATH, BREATH_PX, TALK, ROLL, WORST, SPIN, TURNS, DRESSED, NSCENES };
@@ -112,6 +130,7 @@ static void bench(void *buf, int box, const char *where, int only, bool spans)
 #endif
         mind_cubo_invalidate();
         scene(run);
+        mind_cubo_set_helper(side_run, side_wait); /* two cores: the face prepared beside the body */
         for (int i = 0; i < n; i++) {
             step(run, i);
             int64_t t1 = esp_timer_get_time();
@@ -122,6 +141,7 @@ static void bench(void *buf, int box, const char *where, int only, bool spans)
             }
             two += esp_timer_get_time() - t1;
         }
+        mind_cubo_set_helper(NULL, NULL);
         printf("mind_cubo %-6s %-13s box %d spans %-3s: one core %6.2f ms, two cores %6.2f ms (drawn %2d/%d)", where,
                LABELS[run], box, spans ? "on" : "off", one / 1000.0 / n, two / 1000.0 / n, drawn, n);
 #ifdef MC_PROFILE

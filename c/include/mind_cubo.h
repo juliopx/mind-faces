@@ -248,6 +248,14 @@ bool mind_cubo_bounds(const mind_cubo_target_t *target, int *x0, int *y0, int *x
 /** The rows y = slice (mod nslices) of the prepared frame: interleaved slices balance the work
  *  between cores (the face lies in the cube's upper half). */
 void mind_cubo_render_slice(const mind_cubo_target_t *target, int slice, int nslices);
+/** A helper for the preparation (optional; a second core): with one, `mind_cubo_prepare` has it prepare
+ *  the face while the caller prepares the body, and the frame is the same to the pixel. `run(fn, arg)`
+ *  starts `fn(arg)` on another thread and returns at once; `wait()` returns once that call has ended (it
+ *  may itself call `fn(arg)` if the thread never started it). `mind_cubo_prepare` calls `wait` once for
+ *  every `run`, before it returns. Both NULL (the default): no helper. Set it while no frame is being
+ *  prepared. */
+typedef void (*mind_cubo_job_t)(void *arg);
+void mind_cubo_set_helper(void (*run)(mind_cubo_job_t fn, void *arg), void (*wait)(void));
 
 /** The renderer remembers, per target buffer (two), which pixels of the box it drew, and only
  *  blackens again where the cube was: the box must stay as it left it. Call this after anything

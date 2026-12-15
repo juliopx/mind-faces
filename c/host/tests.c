@@ -3653,12 +3653,102 @@ static void test_edges_in_rows(void)
     free(work); free(a); free(b);
 }
 
+/* The preparation with a helper (mind_cubo_set_helper): the face prepared by another thread while the
+ * caller prepares the body, or before it, draws the frame the caller alone draws. */
+static struct { mind_cubo_job_t fn; void *arg; pthread_t th; bool thread; int runs, waits; } helper_job;
+static void *helper_main(void *arg)
+{
+    (void)arg;
+    helper_job.fn(helper_job.arg);
+    return NULL;
+}
+static void helper_run(mind_cubo_job_t fn, void *arg)
+{
+    helper_job.runs++;
+    helper_job.fn = fn; helper_job.arg = arg;
+    if (!helper_job.thread) fn(arg); /* at once: the face before the body */
+    else if (pthread_create(&helper_job.th, NULL, helper_main, NULL)) helper_job.thread = false, fn(arg);
+}
+static void helper_wait(void)
+{
+    helper_job.waits++;
+    if (helper_job.thread) pthread_join(helper_job.th, NULL);
+}
+static void test_prepare_helper(void)
+{
+    const int W = 404, H = 404, box = 404;
+    uint16_t *a = calloc((size_t)W * H, 2), *b = malloc((size_t)W * H * 2);
+    static const int SHAPES[] = {-1, 0, 3, 6}; /* the cube without a mesh, cubo, malvavisco, nube */
+    static const char *const EYES[] = {"gafasdesol", "gafas", "monoculo"}, *const FACE[] = {"manillar", "morsa", "bigotito"};
+    static mind_cubo_glyph_t g;
+    const bool was_on = mc_body_colours() != NULL;
+    const size_t need = mind_cubo_avatar_work_size();
+    void *work = mesh_alloc(need);
+    int bad = 0, frames = 0;
+    for (int k = 0; k < 4; k++) {
+        if (SHAPES[k] < 0) mind_cubo_set_mesh(NULL, NULL, 0);
+        else CHECK(mind_cubo_set_avatar(NULL, SHAPES[k], work, need), "shape %d", SHAPES[k]);
+        for (int v = 0; v < 9; v++) {
+            CHECK(mind_cubo_glyph_set(&g, ALL[v % 5]), "a glyph");
+            mind_cubo_scene_t s;
+            mind_cubo_scene_rest(&s, MIND_CUBO_IDLE);
+            const mind_cubo_pose_t p = {(float)v * 4 - 15, (float)v * 6 - 22, (float)(v % 3) - 1, 1, v & 1 ? 1.0f : -1.0f, 0.5f,
+                                        (float)(v % 3) * 0.45f, (float)v / 5 - 1, 1};
+            mind_cubo_scene_pose(&s, &p);
+            if (v % 3) {
+                s.dress.eyes = (uint8_t)(mind_cubo_accessory_index(EYES[v % 3]) + 1);
+                s.dress.face = (uint8_t)(mind_cubo_accessory_index(FACE[(v / 3) % 3]) + 1);
+            }
+            if (SHAPES[k] >= 0 && (v & 1)) {
+                s.dress.head = (uint8_t)(mind_cubo_accessory_index("copa") + 1);
+                s.dress.neck = (uint8_t)(mind_cubo_accessory_index("bufanda") + 1);
+                for (int r = 0; r < 3; r++)
+                    for (int c = 0; c < 3; c++) { s.dress.head_rgb[r][c] = 60.0f + 60 * r; s.dress.neck_rgb[r][c] = 200.0f - 50 * r; }
+            }
+            mind_cubo_target_t ta = {a, W, H, W, MIND_CUBO_RGB565}, tb = {b, W, H, W, MIND_CUBO_RGB565};
+            mind_cubo_set_helper(NULL, NULL);
+            memset(b, 0x55, (size_t)W * H * 2);
+            mind_cubo_invalidate();
+            mind_cubo_render(&s, &g, &tb, box, W / 2, H / 2);
+            for (int way = 0; way < 2; way++) {
+                helper_job.thread = way == 1;
+                mind_cubo_set_helper(helper_run, helper_wait);
+                memset(a, 0xAA, (size_t)W * H * 2);
+                mind_cubo_invalidate();
+                mind_cubo_render(&s, &g, &ta, box, W / 2, H / 2);
+                if (memcmp(a, b, (size_t)W * H * 2)) bad++;
+                frames++;
+            }
+        }
+    }
+    mind_cubo_set_helper(helper_run, NULL); /* half a helper is none */
+    const int runs = helper_job.runs;
+    mind_cubo_scene_t s;
+    mind_cubo_scene_rest(&s, MIND_CUBO_IDLE);
+    mind_cubo_target_t ta = {a, W, H, W, MIND_CUBO_RGB565};
+    mind_cubo_invalidate();
+    mind_cubo_render(&s, &g, &ta, box, W / 2, H / 2);
+    CHECK(helper_job.runs == runs, "a helper without its wait is not used");
+    mind_cubo_set_helper(NULL, NULL);
+    CHECK(frames == 72 && helper_job.runs == frames && helper_job.waits == frames, "the helper runs once per frame and is waited for (%d runs, %d waits, %d frames)",
+          helper_job.runs, helper_job.waits, frames);
+    CHECK(bad == 0, "the face prepared by a helper = by the caller (%d of %d frames differ)", bad, frames);
+    if (was_on) {
+        size_t n = mind_cubo_mesh_work_size(mind_cubo_mesh_cube());
+        mind_cubo_set_mesh(mind_cubo_mesh_cube(), malloc(n), n);
+    } else {
+        mind_cubo_set_mesh(NULL, NULL, 0);
+    }
+    free(work); free(a); free(b);
+}
+
 int cubo_tests(void)
 {
     test_parity();
     test_face_accessories();
     test_accessory_pools();
     test_edges_in_rows();
+    test_prepare_helper();
     test_accessory_anim();
     test_motion_v2();
     test_spans();

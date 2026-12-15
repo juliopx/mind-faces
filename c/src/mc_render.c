@@ -666,6 +666,17 @@ MC_COLD static halfplane_t round_rect[2][8][4];  /* each hull edge pushed out by
 
 void mind_cubo_set_spans(bool on) { spans_on = on; }
 
+/* The preparation's helper (mind_cubo_set_helper): none, the caller prepares the whole frame. */
+typedef struct { void (*run)(mind_cubo_job_t fn, void *arg); void (*wait)(void); } helper_t;
+static void (*helper_run)(mind_cubo_job_t fn, void *arg);
+static void (*helper_wait)(void);
+void mind_cubo_set_helper(void (*run)(mind_cubo_job_t fn, void *arg), void (*wait)(void))
+{
+    const bool both = run && wait;
+    helper_run = both ? run : NULL;
+    helper_wait = both ? wait : NULL;
+}
+
 /* The largest singular value of a 2x2 matrix [[a, b], [c, d]] (of entry bounds: |M| <= it). */
 static float sigma_max(float a, float b, float c, float d)
 {
@@ -1551,197 +1562,17 @@ bool mind_cubo_holds_breath(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t
     return holds(&s, glyph, tg, box_px, cx, cy);
 }
 
-static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
-                    const mind_cubo_target_t *tg, int box_px, int cx, int cy)
+/* The face: the plane's transform and the parts. It reads the scene, the glyph and the view (F.ox, F.oy,
+ * the box and k) and writes the face's own state (the shapes with their edges, tiles, bands and spans,
+ * the maps and the layers), nothing of the body's: a helper may run it beside the body's preparation
+ * (mind_cubo_set_helper). */
+typedef struct { const mind_cubo_scene_t *sc; const mind_cubo_glyph_t *glyph; float k; } face_job_t;
+static void prepare_face(void *arg)
 {
-    F.ready = false;
-    if (!sc || !tg || !tg->buf || box_px <= 0) return;
-#ifndef MC_ALPHA
-    if (tg->format == MIND_CUBO_RGBA8888_PREMUL) return; /* drawn only by a build with MC_ALPHA */
-#endif
-    F.box = box_px;
-    F.spans = spans_on;
-    F.round_in = F.round_out = false;
-    F.left = cx - box_px / 2; F.top = cy - box_px / 2;
-    F.bx0 = F.left < 0 ? 0 : F.left; F.by0 = F.top < 0 ? 0 : F.top;
-    F.bx1 = F.left + box_px > tg->w ? tg->w : F.left + box_px;
-    F.by1 = F.top + box_px > tg->h ? tg->h : F.top + box_px;
-    if (F.bx0 >= F.bx1 || F.by0 >= F.by1) return;
-
-    /* The cube: head x orientation. */
-    float head[3][3], m[3][3];
-    mc_head_matrix(sc->head[0], sc->head[1], sc->head[2], head);
-    mind_cubo_mat_mul(head, sc->orient, m);
-
-    /* The body accessories, drawn with a mesh body (mc_body_dress): they ride the head times the
-     * dress's ride, each part bent by the head accessory's sway, the head accessory in its own stretch.
-     * A head accessory zooms the whole view out about the box's centre and lowers it
-     * (HEAD_ACCESSORY_VIEW), the breath on top, unzoomed. */
-    const float k0 = (float)box_px / 100.0f;
-    bool head_on = false;
-    {
-        const mc_acc_body_t *worn[2] = {NULL, NULL};
-        const uint8_t pick[2] = {sc->dress.head, sc->dress.neck};
-        static const int SLOT[2] = {MIND_CUBO_SLOT_HEAD, MIND_CUBO_SLOT_NECK};
-        const mc_acc_body_t *table = mc_acc_bodies();
-        for (int w = 0; w < 2; w++) {
-            const int index = (int)pick[w] - 1;
-            if (index < 0 || mind_cubo_accessory_slot(index) != SLOT[w]) continue;
-            for (int i = 0; i < MC_ACC_BODY_COUNT; i++)
-                if (table[i].accessory == index) worn[w] = &table[i];
-        }
-        float ride[3][3], hr[3][3];
-        bool zero = true;
-        for (int i = 0; i < 9; i++) zero = zero && sc->dress.ride[i / 3][i % 3] == 0;
-        if (zero || !isfinite(sc->dress.ride[0][0])) { static const float I[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}; memcpy(ride, I, sizeof ride); }
-        else memcpy(ride, sc->dress.ride, sizeof ride);
-        mind_cubo_mat_mul(head, ride, hr);
-        const int track = sc->dress.track >= 1 && sc->dress.track <= 3 ? sc->dress.track - 1 : -1;
-        const float at = isfinite(sc->dress.track_at) ? sc->dress.track_at : 0; /* floorf's int of a NaN or an infinity: undefined */
-        /* the stretch as below; the head accessory's own (its lagging jiggle), the body's times the
-         * dress's, checked the same way (0 in the dress: the body's) */
-        float body_y = 1 + sc->stretch_m1;
-        if (!(body_y > 0.25f && body_y < 4.0f)) body_y = 1;
-        float hat_y = body_y * (1 + sc->dress.hat_stretch_m1);
-        if (!(hat_y > 0.25f && hat_y < 4.0f)) hat_y = body_y;
-        F.dressed = mc_body_dress(worn[0], worn[1], mind_cubo_avatar_drawn(), hr, track, at, body_y, hat_y, sc->dress.hat_sway);
-        head_on = F.dressed && worn[0];
-        if (F.dressed)
-            for (int w = 0; w < 2; w++)
-                for (int r = 0; r < 3; r++)
-                    for (int j = 0; j < 3; j++)
-                        F.mat_rgb[1 + 3 * w + r][j] = (uint8_t)to8(w ? sc->dress.neck_rgb[r][j] : sc->dress.head_rgb[r][j]);
-    }
-    const float k = head_on ? k0 * MF_ACCESSORY_VIEW_ZOOM : k0;
-    F.k = k;
-    F.ox = (float)F.left + (float)box_px / 2;
-    F.oy = (float)F.top + (float)box_px / 2 + sc->breath * k0 + (head_on ? MF_ACCESSORY_VIEW_DROP * k0 : 0);
-    /* The stretch (a turn's jiggle, the spin's): the body's height x sy and its width x 1/sqrt(sy) on
-     * screen, about the box's centre, as the web's CSS scale on the body; the light and shade keep the
-     * rotation's normals. ms is m with its x and y rows scaled: the positions. It is applied vertically
-     * on screen, after the head; the prototype stretched before the head, so at the head's reach the two
-     * differ by a few degrees (the TS library does the same as this). */
-    float stretch_y = 1 + sc->stretch_m1;
-    if (!(stretch_y > 0.25f && stretch_y < 4.0f)) stretch_y = 1; /* not a number, or absurd: none */
-    const float stretch_x = stretch_y == 1 ? 1.0f : mc_rsqrt(stretch_y);
-    float ms[3][3];
-    for (int j = 0; j < 3; j++) { ms[0][j] = m[0][j] * stretch_x; ms[1][j] = m[1][j] * stretch_y; ms[2][j] = m[2][j] * stretch_x; }
-
-    /* A mesh body: its triangles ready for the rows, and the colour at each fresnel. Flat while
-     * still; the more it moves, the more what turns edge-on mirrors a pale surround. */
-    F.mesh = mc_body_prepare(m, stretch_x, stretch_y, k, F.ox - (float)F.left, F.oy - (float)F.top, box_px, F.bx0 - F.left, F.by0 - F.top,
-                          F.bx1 - F.left, F.by1 - F.top);
-    if (F.mesh) {
-        /* still below the drawn cube's shading threshold: the flat colour, no sheen and no dither */
-        const float km = sc->motion >= MC_SHADING_THRESHOLD ? clamp01(sc->motion * MC_SHEEN_MOTION) : 0;
-        const uint8_t base[3] = {to8(sc->colour[0]), to8(sc->colour[1]), to8(sc->colour[2])};
-        mc_body_colours_t *const body = mc_body_colours();
-        const bool rgb565 = tg->format == MIND_CUBO_RGB565 || tg->format == MIND_CUBO_RGB565_SWAPPED;
-        if (body != F.body || km != F.body_km || memcmp(base, F.body_base, 3) || (uint8_t)tg->format != F.body_fmt) {
-            /* 16 bits hold 32 reds and blues and 64 greens: the sheen's slow gradient would break
-             * into tinted steps. An ordered 4 x 4 dither mixes the two nearest levels instead.
-             * Still (no sheen), the plain rounded colour: a flat body stays one colour. */
-            for (int i = 0; i < 256; i++) {
-                int c[MC_CH], c16[3]; /* 8 bits, and 8.4 for the dither */
-#ifdef MC_ALPHA
-                c[3] = 255;
-#endif
-                for (int j = 0; j < 3; j++) {
-                    c16[j] = sheen_tone16(base[j], km, i);
-                    c[j] = (c16[j] + 8) >> 4;
-                    body->rgb[i][j] = (uint8_t)c[j];
-                }
-                body->px[i] = pack(tg, c);
-                if (!rgb565) continue;
-                const uint32_t e = mc_dither_565(c16);
-                for (int d = 0; d < 16; d++) /* d: the place in the tile, (y & 3) << 2 | (x & 3) */
-                    body->shades[(d << 8) | i] = km > 0 ? mc_dither_px(e, mc_dither_th(d & 3, d >> 2), tg->format == MIND_CUBO_RGB565_SWAPPED)
-                                                        : (uint16_t)body->px[i];
-            }
-            F.body = body; F.body_km = km; F.body_fmt = (uint8_t)tg->format;
-            memcpy(F.body_base, base, 3);
-        }
-        F.acc_km = km;
-        if (F.dressed) acc_tones(tg);
-    }
-    if (!F.mesh) {
-    /* The hull: the inner cube's hull grown by the radius (hullPath). */
-    const float inner = MC_CUBE_HALF - MC_CORNER_RADIUS / sqrtf(2.0f);
-    v2 pts[8], hpts[8], full[8];
-    for (int i = 0; i < 8; i++) {
-        float v[3] = {VERT[i][0], VERT[i][1], VERT[i][2]}, w[3];
-        mc_mat_apply(ms, v, w);
-        pts[i].x = F.ox + w[0] * inner * k; pts[i].y = F.oy - w[1] * inner * k;
-        full[i].x = F.ox + w[0] * MC_CUBE_HALF * k; full[i].y = F.oy - w[1] * MC_CUBE_HALF * k;
-    }
-    int nh = convex_hull(pts, 8, hpts);
-    if (nh < 3) return;
-    convex_init(&F.hull, hpts, nh);
-    /* Stretched, the web's outline is the stretched one: S (inner hull + disk) = S inner hull + an
-     * ellipse of r sx by r sy. The rounding here is a circle: of the ellipse's mean radius r sqrt(sx sy),
-     * within r |sy - sqrt(sx sy)| of it (1.5 units at the tallest jiggle, for a frame or two); the
-     * mesh body stretches exactly. */
-    F.r = MC_CORNER_RADIUS * k * (stretch_y == 1 ? 1.0f : sqrtf(stretch_x * stretch_y));
-    F.nin = convex_halfplanes(&F.hull, F.r - 0.5f, F.r - 0.5f > 0, true, F.hin);
-    float opaque[3];
-    for (int i = 0; i < 3; i++) opaque[i] = (float)to8(sc->colour[i]);
-    layer_make(&F.hull_layer, opaque, 1);
-    F.nout = convex_halfplanes(&F.hull, F.r + 0.5f, true, false, F.hout);
-    for (int i = 0; i < 3; i++) F.colour[i] = (float)to8(sc->colour[i]);
-    if (F.spans) round_prepare();
-
-    /* The light and shade (shadeFaces), back to front. */
-    F.nshade = 0;
-    if (sc->motion > MC_SHADING_THRESHOLD) {
-        /* The light, already normalised in the header (the library computes it in double). The watch used
-         * to normalise it in float and its Y came out 1 ulp higher (0.707106829 against 0.70710677): the
-         * library's, the more exact one, is used; the test cases are byte-identical with either. */
-        static const float L[3] = {MF_LIGHT_X, MF_LIGHT_Y, MF_LIGHT_Z};
-        vis_t vis[6];
-        int nv = 0;
-        for (int f = 0; f < 6; f++) {
-            float n[3] = {FACES[f].n[0], FACES[f].n[1], FACES[f].n[2]}, w[3];
-            mc_mat_apply(m, n, w);
-            if (w[2] > 0.001f) {
-                vis[nv].f = f; vis[nv].wz = w[2]; vis[nv].b = w[0] * L[0] + w[1] * L[1] + w[2] * L[2]; nv++;
-            }
-        }
-        for (int i = 1; i < nv; i++) { /* stable, by depth */
-            vis_t v = vis[i];
-            int j = i - 1;
-            while (j >= 0 && vis[j].wz > v.wz) { vis[j + 1] = vis[j]; j--; }
-            vis[j + 1] = v;
-        }
-        float shown = 0, mean = 0;
-        for (int i = 0; i < nv; i++) { shown += vis[i].wz; mean += vis[i].b * vis[i].wz; }
-        mean = shown > 0 ? mean / shown : 0;
-        float km = clamp01(sc->motion);
-        for (int i = 0; i < nv && F.nshade < 3; i++) {
-            shade_face_t *s = &F.shades[F.nshade++];
-            v2 q[4];
-            for (int j = 0; j < 4; j++) q[j] = full[FACES[vis[i].f].idx[j]];
-            convex_init(&s->poly, q, 4);
-            convex_halfplanes(&s->poly, -0.5f, false, false, s->in);
-            convex_halfplanes(&s->poly, 0.5f, false, false, s->out);
-            float tone = (vis[i].b - mean) * MF_SHADE_CONTRAST * km;
-            if (tone > 0) {
-                s->tone[0] = s->tone[1] = s->tone[2] = 255;
-                s->alpha = tone < MC_MAX_LIGHT ? tone : MC_MAX_LIGHT;
-            } else {
-                s->tone[0] = (MF_SHADE_RGB >> 16) & 0xff; s->tone[1] = (MF_SHADE_RGB >> 8) & 0xff; s->tone[2] = MF_SHADE_RGB & 0xff;
-                s->alpha = -tone < MC_MAX_SHADE ? -tone : MC_MAX_SHADE;
-            }
-            if (s->alpha < 0) s->alpha = 0;
-            s->sheen = MF_SHEEN_ALPHA * km * (vis[i].wz > 0 ? vis[i].wz : 0);
-            static const float WHITE[3] = {255, 255, 255};
-            layer_make(&F.tone_layer[F.nshade - 1], s->tone, s->alpha);
-            layer_make(&F.sheen_layer[F.nshade - 1], WHITE, s->sheen);
-        }
-    }
-
-    }
-
-    /* The face: the plane's transform and the parts. */
+    const face_job_t *const job = arg;
+    const mind_cubo_scene_t *const sc = job->sc;
+    const mind_cubo_glyph_t *const glyph = job->glyph;
+    const float k = job->k;
     F.nprep = 0; F.nedges = 0; F.ntiles = 0; F.nindex = 0; F.nwind = 0; F.nwind_shapes = 0;
     pool_full = 0;
     float fop = clamp01(sc->face_opacity);
@@ -1816,6 +1647,208 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
         }
         if (dressed) prep_accessories(sc, fs, Hi, plane_x, plane_y, r1, r2, k);
     }
+}
+
+static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
+                    const mind_cubo_target_t *tg, int box_px, int cx, int cy)
+{
+    F.ready = false;
+    if (!sc || !tg || !tg->buf || box_px <= 0) return;
+#ifndef MC_ALPHA
+    if (tg->format == MIND_CUBO_RGBA8888_PREMUL) return; /* drawn only by a build with MC_ALPHA */
+#endif
+    F.box = box_px;
+    F.spans = spans_on;
+    F.round_in = F.round_out = false;
+    F.left = cx - box_px / 2; F.top = cy - box_px / 2;
+    F.bx0 = F.left < 0 ? 0 : F.left; F.by0 = F.top < 0 ? 0 : F.top;
+    F.bx1 = F.left + box_px > tg->w ? tg->w : F.left + box_px;
+    F.by1 = F.top + box_px > tg->h ? tg->h : F.top + box_px;
+    if (F.bx0 >= F.bx1 || F.by0 >= F.by1) return;
+
+    /* The cube: head x orientation. */
+    float head[3][3], m[3][3];
+    mc_head_matrix(sc->head[0], sc->head[1], sc->head[2], head);
+    mind_cubo_mat_mul(head, sc->orient, m);
+
+    /* The body accessories, drawn with a mesh body (mc_body_dress): they ride the head times the
+     * dress's ride, each part bent by the head accessory's sway, the head accessory in its own stretch.
+     * A head accessory zooms the whole view out about the box's centre and lowers it
+     * (HEAD_ACCESSORY_VIEW), the breath on top, unzoomed. */
+    const float k0 = (float)box_px / 100.0f;
+    bool head_on = false;
+    {
+        const mc_acc_body_t *worn[2] = {NULL, NULL};
+        const uint8_t pick[2] = {sc->dress.head, sc->dress.neck};
+        static const int SLOT[2] = {MIND_CUBO_SLOT_HEAD, MIND_CUBO_SLOT_NECK};
+        const mc_acc_body_t *table = mc_acc_bodies();
+        for (int w = 0; w < 2; w++) {
+            const int index = (int)pick[w] - 1;
+            if (index < 0 || mind_cubo_accessory_slot(index) != SLOT[w]) continue;
+            for (int i = 0; i < MC_ACC_BODY_COUNT; i++)
+                if (table[i].accessory == index) worn[w] = &table[i];
+        }
+        float ride[3][3], hr[3][3];
+        bool zero = true;
+        for (int i = 0; i < 9; i++) zero = zero && sc->dress.ride[i / 3][i % 3] == 0;
+        if (zero || !isfinite(sc->dress.ride[0][0])) { static const float I[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}; memcpy(ride, I, sizeof ride); }
+        else memcpy(ride, sc->dress.ride, sizeof ride);
+        mind_cubo_mat_mul(head, ride, hr);
+        const int track = sc->dress.track >= 1 && sc->dress.track <= 3 ? sc->dress.track - 1 : -1;
+        const float at = isfinite(sc->dress.track_at) ? sc->dress.track_at : 0; /* floorf's int of a NaN or an infinity: undefined */
+        /* the stretch as below; the head accessory's own (its lagging jiggle), the body's times the
+         * dress's, checked the same way (0 in the dress: the body's) */
+        float body_y = 1 + sc->stretch_m1;
+        if (!(body_y > 0.25f && body_y < 4.0f)) body_y = 1;
+        float hat_y = body_y * (1 + sc->dress.hat_stretch_m1);
+        if (!(hat_y > 0.25f && hat_y < 4.0f)) hat_y = body_y;
+        F.dressed = mc_body_dress(worn[0], worn[1], mind_cubo_avatar_drawn(), hr, track, at, body_y, hat_y, sc->dress.hat_sway);
+        head_on = F.dressed && worn[0];
+        if (F.dressed)
+            for (int w = 0; w < 2; w++)
+                for (int r = 0; r < 3; r++)
+                    for (int j = 0; j < 3; j++)
+                        F.mat_rgb[1 + 3 * w + r][j] = (uint8_t)to8(w ? sc->dress.neck_rgb[r][j] : sc->dress.head_rgb[r][j]);
+    }
+    const float k = head_on ? k0 * MF_ACCESSORY_VIEW_ZOOM : k0;
+    F.k = k;
+    F.ox = (float)F.left + (float)box_px / 2;
+    F.oy = (float)F.top + (float)box_px / 2 + sc->breath * k0 + (head_on ? MF_ACCESSORY_VIEW_DROP * k0 : 0);
+    /* The face beside the body, with a helper: neither reads what the other writes. */
+    face_job_t face = {sc, glyph, k};
+    const helper_t helper = {helper_run, helper_wait};
+    const bool helped = helper.run != NULL;
+    if (helped) helper.run(prepare_face, &face);
+    /* The stretch (a turn's jiggle, the spin's): the body's height x sy and its width x 1/sqrt(sy) on
+     * screen, about the box's centre, as the web's CSS scale on the body; the light and shade keep the
+     * rotation's normals. ms is m with its x and y rows scaled: the positions. It is applied vertically
+     * on screen, after the head; the prototype stretched before the head, so at the head's reach the two
+     * differ by a few degrees (the TS library does the same as this). */
+    float stretch_y = 1 + sc->stretch_m1;
+    if (!(stretch_y > 0.25f && stretch_y < 4.0f)) stretch_y = 1; /* not a number, or absurd: none */
+    const float stretch_x = stretch_y == 1 ? 1.0f : mc_rsqrt(stretch_y);
+    float ms[3][3];
+    for (int j = 0; j < 3; j++) { ms[0][j] = m[0][j] * stretch_x; ms[1][j] = m[1][j] * stretch_y; ms[2][j] = m[2][j] * stretch_x; }
+
+    /* A mesh body: its triangles ready for the rows, and the colour at each fresnel. Flat while
+     * still; the more it moves, the more what turns edge-on mirrors a pale surround. */
+    F.mesh = mc_body_prepare(m, stretch_x, stretch_y, k, F.ox - (float)F.left, F.oy - (float)F.top, box_px, F.bx0 - F.left, F.by0 - F.top,
+                          F.bx1 - F.left, F.by1 - F.top);
+    if (F.mesh) {
+        /* still below the drawn cube's shading threshold: the flat colour, no sheen and no dither */
+        const float km = sc->motion >= MC_SHADING_THRESHOLD ? clamp01(sc->motion * MC_SHEEN_MOTION) : 0;
+        const uint8_t base[3] = {to8(sc->colour[0]), to8(sc->colour[1]), to8(sc->colour[2])};
+        mc_body_colours_t *const body = mc_body_colours();
+        const bool rgb565 = tg->format == MIND_CUBO_RGB565 || tg->format == MIND_CUBO_RGB565_SWAPPED;
+        if (body != F.body || km != F.body_km || memcmp(base, F.body_base, 3) || (uint8_t)tg->format != F.body_fmt) {
+            /* 16 bits hold 32 reds and blues and 64 greens: the sheen's slow gradient would break
+             * into tinted steps. An ordered 4 x 4 dither mixes the two nearest levels instead.
+             * Still (no sheen), the plain rounded colour: a flat body stays one colour. */
+            for (int i = 0; i < 256; i++) {
+                int c[MC_CH], c16[3]; /* 8 bits, and 8.4 for the dither */
+#ifdef MC_ALPHA
+                c[3] = 255;
+#endif
+                for (int j = 0; j < 3; j++) {
+                    c16[j] = sheen_tone16(base[j], km, i);
+                    c[j] = (c16[j] + 8) >> 4;
+                    body->rgb[i][j] = (uint8_t)c[j];
+                }
+                body->px[i] = pack(tg, c);
+                if (!rgb565) continue;
+                const uint32_t e = mc_dither_565(c16);
+                for (int d = 0; d < 16; d++) /* d: the place in the tile, (y & 3) << 2 | (x & 3) */
+                    body->shades[(d << 8) | i] = km > 0 ? mc_dither_px(e, mc_dither_th(d & 3, d >> 2), tg->format == MIND_CUBO_RGB565_SWAPPED)
+                                                        : (uint16_t)body->px[i];
+            }
+            F.body = body; F.body_km = km; F.body_fmt = (uint8_t)tg->format;
+            memcpy(F.body_base, base, 3);
+        }
+        F.acc_km = km;
+        if (F.dressed) acc_tones(tg);
+    }
+    if (!F.mesh) {
+    /* The hull: the inner cube's hull grown by the radius (hullPath). */
+    const float inner = MC_CUBE_HALF - MC_CORNER_RADIUS / sqrtf(2.0f);
+    v2 pts[8], hpts[8], full[8];
+    for (int i = 0; i < 8; i++) {
+        float v[3] = {VERT[i][0], VERT[i][1], VERT[i][2]}, w[3];
+        mc_mat_apply(ms, v, w);
+        pts[i].x = F.ox + w[0] * inner * k; pts[i].y = F.oy - w[1] * inner * k;
+        full[i].x = F.ox + w[0] * MC_CUBE_HALF * k; full[i].y = F.oy - w[1] * MC_CUBE_HALF * k;
+    }
+    int nh = convex_hull(pts, 8, hpts);
+    if (nh < 3) {
+        if (helped) helper.wait();
+        return;
+    }
+    convex_init(&F.hull, hpts, nh);
+    /* Stretched, the web's outline is the stretched one: S (inner hull + disk) = S inner hull + an
+     * ellipse of r sx by r sy. The rounding here is a circle: of the ellipse's mean radius r sqrt(sx sy),
+     * within r |sy - sqrt(sx sy)| of it (1.5 units at the tallest jiggle, for a frame or two); the
+     * mesh body stretches exactly. */
+    F.r = MC_CORNER_RADIUS * k * (stretch_y == 1 ? 1.0f : sqrtf(stretch_x * stretch_y));
+    F.nin = convex_halfplanes(&F.hull, F.r - 0.5f, F.r - 0.5f > 0, true, F.hin);
+    float opaque[3];
+    for (int i = 0; i < 3; i++) opaque[i] = (float)to8(sc->colour[i]);
+    layer_make(&F.hull_layer, opaque, 1);
+    F.nout = convex_halfplanes(&F.hull, F.r + 0.5f, true, false, F.hout);
+    for (int i = 0; i < 3; i++) F.colour[i] = (float)to8(sc->colour[i]);
+    if (F.spans) round_prepare();
+
+    /* The light and shade (shadeFaces), back to front. */
+    F.nshade = 0;
+    if (sc->motion > MC_SHADING_THRESHOLD) {
+        /* The light, already normalised in the header (the library computes it in double). The watch used
+         * to normalise it in float and its Y came out 1 ulp higher (0.707106829 against 0.70710677): the
+         * library's, the more exact one, is used; the test cases are byte-identical with either. */
+        static const float L[3] = {MF_LIGHT_X, MF_LIGHT_Y, MF_LIGHT_Z};
+        vis_t vis[6];
+        int nv = 0;
+        for (int f = 0; f < 6; f++) {
+            float n[3] = {FACES[f].n[0], FACES[f].n[1], FACES[f].n[2]}, w[3];
+            mc_mat_apply(m, n, w);
+            if (w[2] > 0.001f) {
+                vis[nv].f = f; vis[nv].wz = w[2]; vis[nv].b = w[0] * L[0] + w[1] * L[1] + w[2] * L[2]; nv++;
+            }
+        }
+        for (int i = 1; i < nv; i++) { /* stable, by depth */
+            vis_t v = vis[i];
+            int j = i - 1;
+            while (j >= 0 && vis[j].wz > v.wz) { vis[j + 1] = vis[j]; j--; }
+            vis[j + 1] = v;
+        }
+        float shown = 0, mean = 0;
+        for (int i = 0; i < nv; i++) { shown += vis[i].wz; mean += vis[i].b * vis[i].wz; }
+        mean = shown > 0 ? mean / shown : 0;
+        float km = clamp01(sc->motion);
+        for (int i = 0; i < nv && F.nshade < 3; i++) {
+            shade_face_t *s = &F.shades[F.nshade++];
+            v2 q[4];
+            for (int j = 0; j < 4; j++) q[j] = full[FACES[vis[i].f].idx[j]];
+            convex_init(&s->poly, q, 4);
+            convex_halfplanes(&s->poly, -0.5f, false, false, s->in);
+            convex_halfplanes(&s->poly, 0.5f, false, false, s->out);
+            float tone = (vis[i].b - mean) * MF_SHADE_CONTRAST * km;
+            if (tone > 0) {
+                s->tone[0] = s->tone[1] = s->tone[2] = 255;
+                s->alpha = tone < MC_MAX_LIGHT ? tone : MC_MAX_LIGHT;
+            } else {
+                s->tone[0] = (MF_SHADE_RGB >> 16) & 0xff; s->tone[1] = (MF_SHADE_RGB >> 8) & 0xff; s->tone[2] = MF_SHADE_RGB & 0xff;
+                s->alpha = -tone < MC_MAX_SHADE ? -tone : MC_MAX_SHADE;
+            }
+            if (s->alpha < 0) s->alpha = 0;
+            s->sheen = MF_SHEEN_ALPHA * km * (vis[i].wz > 0 ? vis[i].wz : 0);
+            static const float WHITE[3] = {255, 255, 255};
+            layer_make(&F.tone_layer[F.nshade - 1], s->tone, s->alpha);
+            layer_make(&F.sheen_layer[F.nshade - 1], WHITE, s->sheen);
+        }
+    }
+
+    }
+
+    if (helped) helper.wait();
+    else prepare_face(&face);
     F.ready = true;
 }
 

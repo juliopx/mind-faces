@@ -19,11 +19,14 @@ typedef struct {
 } cubo_t;
 
 #if defined(ESP_PLATFORM) && !defined(CONFIG_FREERTOS_UNICORE)
-/* Both cores take blocks of rows from one counter, so the one with more time draws more. */
+/* Both cores take blocks of rows from one counter, so the one with more time draws more. Before the
+ * rows, the worker prepares the frame's face while this core prepares its body (mind_cubo_set_helper). */
 #define ROWS 8
 static SemaphoreHandle_t go, done;
 static const mind_cubo_target_t *job;
 static int next_row;
+static mind_cubo_job_t side; /* the preparation's job for the worker; NULL: the rows */
+static void *side_arg;
 
 static void draw_rows(void)
 {
@@ -39,9 +42,24 @@ static void worker(void *arg)
 {
     for (;;) {
         xSemaphoreTake(go, portMAX_DELAY);
-        draw_rows();
+        if (side) side(side_arg);
+        else draw_rows();
         xSemaphoreGive(done);
     }
+}
+
+static void side_run(mind_cubo_job_t fn, void *arg)
+{
+    side = fn; side_arg = arg;
+    xSemaphoreGive(go); /* the semaphore publishes the job */
+}
+
+static void side_wait(void)
+{
+    /* taken back: the worker never woke (its core was busy), and the job is done here */
+    if (xSemaphoreTake(go, 0) == pdTRUE) side(side_arg);
+    else xSemaphoreTake(done, portMAX_DELAY);
+    side = NULL;
 }
 
 static bool two_cores(void)
@@ -53,6 +71,7 @@ static bool two_cores(void)
         int core = 1 - xPortGetCoreID();
         state = go && done && xTaskCreatePinnedToCoreWithCaps(worker, "mind_cubo", 4096, NULL,
                                                       uxTaskPriorityGet(NULL), NULL, core, MALLOC_CAP_SPIRAM) == pdPASS ? 1 : -1;
+        if (state > 0) mind_cubo_set_helper(side_run, side_wait);
     }
     return state > 0;
 }
