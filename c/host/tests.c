@@ -3761,6 +3761,58 @@ static void test_prepare_helper(void)
     free(work); free(a); free(b);
 }
 
+/* The mean of two pixels, a channel at a time, rounded down (RGB565 as the machine reads it, or 4 bytes). */
+static uint32_t px_mean(mind_cubo_format_t f, uint32_t a, uint32_t b)
+{
+    if (f == MIND_CUBO_RGB565) {
+        const uint32_t r = ((a >> 11) + (b >> 11)) >> 1, g = (((a >> 5) & 63) + ((b >> 5) & 63)) >> 1, bl = ((a & 31) + (b & 31)) >> 1;
+        return (r << 11) | (g << 5) | bl;
+    }
+    uint32_t v = 0;
+    for (int c = 0; c < 32; c += 8) v |= ((((a >> c) & 255) + ((b >> c) & 255)) >> 1) << c;
+    return v;
+}
+static uint32_t px_get(mind_cubo_format_t f, const uint8_t *buf, size_t i)
+{
+    if (f == MIND_CUBO_RGB565) { uint16_t v; memcpy(&v, buf + 2 * i, 2); return v; }
+    uint32_t v;
+    memcpy(&v, buf + 4 * i, 4);
+    return v;
+}
+static void px_put(mind_cubo_format_t f, uint8_t *buf, size_t i, uint32_t v)
+{
+    if (f == MIND_CUBO_RGB565) { const uint16_t w = (uint16_t)v; memcpy(buf + 2 * i, &w, 2); }
+    else memcpy(buf + 4 * i, &v, 4);
+}
+
+/* A draft as the docs describe it, made apart (RGB565 or XRGB8888): the scene drawn at half the box's
+ * size at the box's top left corner (into `small`), then each of its pixels as two by two in `out`:
+ * itself, its mean with the next one, its mean with the one below, and the mean of the four, with
+ * black beyond the half-size frame. Forgets what the engine knows of every buffer. */
+static void draft_ref(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *face, mind_cubo_format_t f, uint8_t *small, uint8_t *out,
+                      int w, int h, int box)
+{
+    const int left = w / 2 - box / 2, top = h / 2 - box / 2, half = box / 2;
+    const size_t bytes = f == MIND_CUBO_RGB565 ? 2 : 4;
+    const uint32_t black = f == MIND_CUBO_XRGB8888 ? 0xFF000000u : 0;
+    const mind_cubo_target_t t = {small, w, h, w, f};
+    memset(small, 0, (size_t)w * (size_t)h * bytes);
+    memset(out, 0, (size_t)w * (size_t)h * bytes);
+    mind_cubo_invalidate();
+    mind_cubo_render(sc, face, &t, half, left + half / 2, top + half / 2);
+    mind_cubo_invalidate();
+#define SMALL(i, j) ((i) < half && (j) < half ? px_get(f, small, (size_t)(top + (j)) * (size_t)w + (size_t)(left + (i))) : black)
+    for (int j = 0; j < half; j++)
+        for (int i = 0; i < half; i++) {
+            const uint32_t p = SMALL(i, j), q = SMALL(i + 1, j), r = SMALL(i, j + 1), u = SMALL(i + 1, j + 1);
+            const uint32_t pq = px_mean(f, p, q), ru = px_mean(f, r, u);
+            const size_t at = (size_t)(top + 2 * j) * (size_t)w + (size_t)(left + 2 * i);
+            px_put(f, out, at, p); px_put(f, out, at + 1, pq);
+            px_put(f, out, at + (size_t)w, px_mean(f, p, r)); px_put(f, out, at + (size_t)w + 1, px_mean(f, pq, ru));
+        }
+#undef SMALL
+}
+
 static uint64_t frame_hash(const uint16_t *p, size_t n)
 {
     uint64_t h = 1469598103934665603ull;
@@ -4065,6 +4117,169 @@ static void test_changed_rows(void)
         CHECK(unsent == 0, "what changes on the screen is in the rectangle sent (%d pixels outside)", unsent);
         free(screen[0]); free(screen[1]);
     }
+    /* drafts (mind_cubo_set_draft): the frame at half its size, stretched over the box (draft_ref),
+     * whatever the buffer held; the same scene without the draft is then drawn whole. For the cube
+     * without a mesh and for a dressed avatar, in 16 and 32 bits, the rows in pieces as two tasks would
+     * take them (an odd cut). */
+    {
+        static mind_cubo_anim_t anim;
+        uint8_t *const small = malloc(px * 4), *const want = malloc(px * 4), *const got = malloc(px * 4), *const whole_ref = malloc(px * 4);
+        int draft_bad = 0, second_bad = 0, redraw_bad = 0, not_whole = 0, rows_bad = 0, unfinished_bad = 0;
+        for (int k = 0; k < 4; k++) {
+            const mind_cubo_format_t format = k & 2 ? MIND_CUBO_XRGB8888 : MIND_CUBO_RGB565;
+            const size_t bytes = k & 2 ? 4 : 2;
+            mind_cubo_anim_init(&anim, MIND_CUBO_IDLE, 11);
+            if (!(k & 1)) mind_cubo_set_mesh(NULL, NULL, 0);
+            else {
+                CHECK(mind_cubo_set_avatar(&anim, 3, work, need), "malvavisco");
+                static const char *const WEAR[] = {"copa", "bufanda", "gafasdesol", "manillar"};
+                for (int i = 0; i < 4; i++) {
+                    const int index = mind_cubo_accessory_index(WEAR[i]);
+                    mind_cubo_anim_set_accessory(&anim, mind_cubo_accessory_slot(index), index, MIND_CUBO_DEFAULT_COLOUR);
+                }
+            }
+            for (int i = 0; i < 60; i++) mind_cubo_anim_tick(&anim, 33);
+            const mind_cubo_scene_t sc = *mind_cubo_anim_scene(&anim);
+            mind_cubo_scene_t turned = sc;
+            turned.head[1] += 25;
+            const mind_cubo_glyph_t *const face = mind_cubo_anim_glyph(&anim);
+            const mind_cubo_target_t t = {got, W, H, W, format}, full = {whole_ref, W, H, W, format};
+            mind_cubo_invalidate();
+            memset(whole_ref, 0, px * bytes);
+            mind_cubo_render(&sc, face, &full, box, W / 2, H / 2);
+            draft_ref(&sc, face, format, small, want, W, H, box);
+            memset(got, 0x5a, px * bytes); /* whatever was there */
+            mind_cubo_invalidate();
+            mind_cubo_set_draft(true);
+            CHECK(mind_cubo_prepare(&sc, face, &t, box, W / 2, H / 2), "a draft is prepared");
+            mind_cubo_set_draft(false);
+            int y0 = -1, y1 = -1;
+            if (!mind_cubo_frame_rows(&t, &y0, &y1) || y0 != 0 || y1 != H) rows_bad++;
+            mind_cubo_render_rows(&t, 0, 101);
+            mind_cubo_render_rows(&t, 101, 250);
+            mind_cubo_render_rows(&t, 250, H);
+            mind_cubo_finish(&t);
+            mind_cubo_finish(&t);
+            if (memcmp(got, want, px * bytes)) draft_bad++;
+            /* another draft over it, of the head turned: only that one is left */
+            mind_cubo_set_draft(true);
+            mind_cubo_render(&turned, face, &t, box, W / 2, H / 2);
+            mind_cubo_set_draft(false);
+            draft_ref(&turned, face, format, small, want, W, H, box); /* (forgets what the buffers hold) */
+            if (memcmp(got, want, px * bytes)) second_bad++;
+            /* the scene again, not as a draft: every row, and the whole redraw */
+            memset(got, 0x5a, px * bytes);
+            mind_cubo_set_draft(true);
+            mind_cubo_render(&turned, face, &t, box, W / 2, H / 2);
+            mind_cubo_set_draft(false);
+            if (!mind_cubo_prepare(&sc, face, &t, box, W / 2, H / 2) || !mind_cubo_frame_rows(&t, &y0, &y1) || y1 - y0 < 200) not_whole++;
+            mind_cubo_render_rows(&t, 0, H);
+            if (memcmp(got, whole_ref, px * bytes)) redraw_bad++;
+            /* a draft nobody finished: the next frame stretches it before it draws */
+            mind_cubo_set_draft(true);
+            mind_cubo_prepare(&turned, face, &t, box, W / 2, H / 2);
+            mind_cubo_set_draft(false);
+            mind_cubo_render_rows(&t, 0, H);
+            mind_cubo_render(&sc, face, &t, box, W / 2, H / 2);
+            if (memcmp(got, whole_ref, px * bytes)) unfinished_bad++;
+        }
+        CHECK(rows_bad == 0, "a draft's rows are all the box's (%d are not)", rows_bad);
+        CHECK(draft_bad == 0, "a draft is the frame at half its size, stretched (%d of 4 differ)", draft_bad);
+        CHECK(second_bad == 0, "a draft over a draft leaves only itself (%d of 4 differ)", second_bad);
+        CHECK(not_whole == 0 && redraw_bad == 0, "over a draft the same scene is drawn whole, and is the whole redraw (%d, %d)", not_whole, redraw_bad);
+        CHECK(unfinished_bad == 0, "a frame over a draft nobody finished is the whole redraw (%d of 4 differ)", unfinished_bad);
+        /* an odd box, or one that does not fit the target: no draft, the whole frame */
+        {
+            const mind_cubo_scene_t sc = *mind_cubo_anim_scene(&anim);
+            const mind_cubo_glyph_t *const face = mind_cubo_anim_glyph(&anim);
+            const mind_cubo_target_t t = {got, W, H, W, MIND_CUBO_RGB565}, full = {whole_ref, W, H, W, MIND_CUBO_RGB565};
+            int same = 0;
+            static const int BOX[2] = {box - 1, box + 40};
+            for (int i = 0; i < 2; i++) {
+                memset(whole_ref, 0, px * 2); memset(got, 0, px * 2);
+                mind_cubo_invalidate();
+                mind_cubo_render(&sc, face, &full, BOX[i], W / 2, H / 2);
+                mind_cubo_invalidate();
+                mind_cubo_set_draft(true);
+                mind_cubo_render(&sc, face, &t, BOX[i], W / 2, H / 2);
+                mind_cubo_set_draft(false);
+                same += !memcmp(got, whole_ref, px * 2);
+            }
+            CHECK(same == 2, "an odd box or one beyond the target is drawn whole, not as a draft (%d of 2)", same);
+        }
+        free(small); free(want); free(got); free(whole_ref);
+    }
+
+    /* drafts through the two buffers (mind_cubo_swap_set_draft): a dressed avatar talks and its head
+     * turns fast for a while. The frames of the turn are drafts, the first frame after it is the whole
+     * redraw, the next draws only the face's rows, and what changes on the screen is in what is sent. */
+    {
+        enum { N = 24, FROM = 6, TO = 14 };
+        static mind_cubo_anim_t anim;
+        static mind_cubo_scene_t want[N];
+        uint64_t got[N];
+        uint16_t *screen[2] = {calloc(px, 2), calloc(px, 2)};
+        uint8_t *const small = malloc(px * 2), *const stretched = malloc(px * 2);
+        int whole = 0, bad_drafts = 0, bad_frames = 0, unsent = 0;
+        mind_cubo_anim_init(&anim, MIND_CUBO_IDLE, 7);
+        CHECK(mind_cubo_set_avatar(&anim, 3, work, need), "malvavisco");
+        static const char *const WEAR[] = {"copa", "bufanda", "gafasdesol", "manillar"};
+        for (int i = 0; i < 4; i++) {
+            const int index = mind_cubo_accessory_index(WEAR[i]);
+            mind_cubo_anim_set_accessory(&anim, mind_cubo_accessory_slot(index), index, MIND_CUBO_DEFAULT_COLOUR);
+        }
+        mind_cubo_anim_set_state(&anim, MIND_CUBO_SPEAKING);
+        for (int i = 0; i < 90; i++) mind_cubo_anim_tick(&anim, 33);
+        const mind_cubo_glyph_t *const face = mind_cubo_anim_glyph(&anim);
+        mind_cubo_scene_t sc = *mind_cubo_anim_scene(&anim);
+        sc.breath = 0;
+        mind_cubo_swap_t sw;
+        memset(buf[0], 0, px * 2); memset(buf[1], 0, px * 2);
+        mind_cubo_invalidate();
+        mind_cubo_swap_init(&sw, buf[0], buf[1], W, H, W, MIND_CUBO_RGB565);
+        mind_cubo_swap_set_draft(&sw, 1.5f);
+        for (int i = 0; i < N; i++) {
+            sc.mouth_open = 0.5f + 0.4f * sinf((float)i * 0.9f);
+            if (i >= FROM && i < TO) sc.head[1] += 3; /* about 7 px a frame */
+            if (mind_cubo_swap_prepare(&sw, &sc, face, true)) {
+                const mind_cubo_target_t *const t = &sw.t[!sw.shown];
+                int y0 = 0, y1 = 0;
+                mind_cubo_frame_rows(t, &y0, &y1);
+                whole += y1 - y0 > 200;
+                mind_cubo_render_rows(t, 0, 101);
+                mind_cubo_render_rows(t, 101, H);
+            }
+            int u[4] = {0, 0, 0, 0};
+            const bool sent = mind_cubo_swap_pending(&sw) && mind_cubo_swap_present(&sw, u);
+            const uint16_t *const shown = buf[sw.shown];
+            want[i] = sc;
+            got[i] = frame_hash(shown, px);
+            uint16_t *const now = screen[1], *const before = screen[0];
+            memcpy(now, shown, px * 2);
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                    if (now[y * W + x] != before[y * W + x] && (!sent || x < u[0] || x >= u[2] || y < u[1] || y >= u[3])) unsent++;
+            screen[0] = now; screen[1] = before;
+        }
+        for (int i = 0; i < N; i++) {
+            if (i >= FROM && i < TO) { /* a draft */
+                draft_ref(&want[i], face, MIND_CUBO_RGB565, small, stretched, W, H, box);
+                if (frame_hash((const uint16_t *)(const void *)stretched, px) != got[i]) bad_drafts++;
+                continue;
+            }
+            const mind_cubo_target_t t = {ref, W, H, W, MIND_CUBO_RGB565};
+            memset(ref, 0, px * 2);
+            mind_cubo_invalidate();
+            mind_cubo_render(&want[i], face, &t, box, W / 2, H / 2);
+            if (frame_hash(ref, px) != got[i]) bad_frames++;
+        }
+        CHECK(whole == 2 + (TO - FROM) + 1, "the turn's frames and the first after it draw every row, the next only the face's (%d whole)", whole);
+        CHECK(bad_drafts == 0, "the frames of a fast turn are drafts: half the size, stretched (%d of %d differ)", bad_drafts, TO - FROM);
+        CHECK(bad_frames == 0, "around a fast turn every other frame = the whole redraw (%d of %d differ)", bad_frames, N - (TO - FROM));
+        CHECK(unsent == 0, "with drafts, what changes on the screen is in the rectangle sent (%d pixels outside)", unsent);
+        free(screen[0]); free(screen[1]); free(small); free(stretched);
+    }
+
     if (was_on) {
         size_t n = mind_cubo_mesh_work_size(mind_cubo_mesh_cube());
         mind_cubo_set_mesh(mind_cubo_mesh_cube(), malloc(n), n);

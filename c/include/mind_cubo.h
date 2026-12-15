@@ -257,6 +257,22 @@ void mind_cubo_render_slice(const mind_cubo_target_t *target, int slice, int nsl
  *  this is for sharing the work out. False: no frame is prepared for this target. */
 bool mind_cubo_frame_rows(const mind_cubo_target_t *target, int *y0, int *y1);
 
+/** Draft frames (opt-in; off by default). While on, `mind_cubo_prepare` prepares a draft: the rows
+ *  functions draw the frame at half its size (at the box's top left corner), and
+ *  `mind_cubo_finish` stretches it over the box: each pixel becomes two by two, itself and its means
+ *  with the next one, the one below and the four (a bilinear filter), in place. For the frames of a
+ *  fast move, where the eye does not tell a sharp picture from a soft one. `mind_cubo_frame_rows`
+ *  and the rows functions keep speaking of the box's rows: rows 2j and 2j + 1 stand for the draft's
+ *  row j. A buffer left with a draft counts as holding no frame, so the next frame that is not a
+ *  draft draws it whole. Only for an even box that lies whole inside the target (and no larger than
+ *  the engine records, 640 px unless built for more): any other frame is drawn whole.
+ *  `mind_cubo_swap_set_draft` turns this on and off by how fast the drawing moves. */
+void mind_cubo_set_draft(bool on);
+/** After all the rows of a frame, before it is shown or its bounds are asked for: stretches a draft
+ *  over its box. Nothing for a frame that is not a draft. `mind_cubo_render` and
+ *  `mind_cubo_swap_present` call it, and so does the next `mind_cubo_prepare` if nobody did. */
+void mind_cubo_finish(const mind_cubo_target_t *target);
+
 /** Where the frames two buffers hold differ, as a box [*x0, *x1) x [*y0, *y1) (empty, all 0: nowhere),
  *  when they were drawn for the same view and hold the same body, so only shapes of the face differ.
  *  False: not known (other bodies, another view, a buffer never drawn): take it all to differ. For
@@ -300,6 +316,9 @@ typedef struct {
     float hold;                /* mind_cubo_swap_set_hold */
     bool posed;
     mind_cubo_scene_t pose;    /* the last body drawn (its breath's part of a pixel in it) */
+    float draft;               /* mind_cubo_swap_set_draft */
+    bool seen;
+    mind_cubo_scene_t last;    /* the last frame's scene */
 } mind_cubo_swap_t;
 void mind_cubo_swap_init(mind_cubo_swap_t *sw, void *buf0, void *buf1, int w, int h, int stride,
                          mind_cubo_format_t format);
@@ -313,6 +332,12 @@ bool mind_cubo_swap_prepare(mind_cubo_swap_t *sw, const mind_cubo_scene_t *scene
  *  their rows (`mind_cubo_frame_rows`); the breath moves by whole rows meanwhile. A small change of
  *  look: the drift advances in steps of at most `px` (a third of a pixel is not seen). */
 void mind_cubo_swap_set_hold(mind_cubo_swap_t *sw, float px);
+/** Draft frames while the drawing moves fast (opt-in; 0, the default: never). A frame whose pose is
+ *  more than `px` pixels from the last frame's is drawn as a draft (`mind_cubo_set_draft`: at half its
+ *  size, stretched with a bilinear filter), and the first frame after the move is drawn whole. A
+ *  turning head at half its size is hard to tell from a sharp one on a small, dense screen, and it
+ *  turns at half as many frames a second again. */
+void mind_cubo_swap_set_draft(mind_cubo_swap_t *sw, float px);
 /** Whether `present` has anything to do. */
 bool mind_cubo_swap_pending(const mind_cubo_swap_t *sw);
 /** Switches; the rectangle [x0, x1) x [y0, y1) that changed on the screen. False: nothing did. */

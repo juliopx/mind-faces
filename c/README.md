@@ -68,6 +68,17 @@ glasses and a moustache goes from 18 to 28 frames a second with it (the thread a
 On a screen that small and dense a whole pixel (`1.0f`) is not seen either, and the body is then
 drawn about half as often.
 
+**Drafts while it moves fast.** A head that turns (the thinking spin) is a new body at every frame, so
+the two savings above do not apply. `mind_cubo_lv_set_draft(1.5f)` (`mind_cubo_swap_set_draft` on your
+own buffers) draws a frame that moves more than that many pixels from the last one as a draft: the
+frame at half its size, then stretched over the box with a bilinear filter (each pixel becomes two by
+two, mixed with its neighbours), in place and with no more memory. The first frame after the move is
+drawn whole again. Off by default, as it softens the picture while it moves; on the watch the spin goes
+from 16 to 24 frames a second, and on a screen that dense the softness is not seen in motion. With your
+own calls to `mind_cubo_prepare` and the rows functions, `mind_cubo_set_draft` asks for a draft and
+`mind_cubo_finish` stretches it once its rows are drawn. A draft needs an even box that lies whole
+inside the target; any other frame is drawn whole.
+
 **Shapes, accessories and work memory.** The flat cube needs no work memory. A mesh body (the rounder
 cube, `mind_cubo_set_mesh`, or one of the 14 shapes, `mind_cubo_set_avatar`) draws in work memory you give
 it and keep: `mind_cubo_avatar_work_size()` fits any shape wearing any head and neck accessory, 176,456

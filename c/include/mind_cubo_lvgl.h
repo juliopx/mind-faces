@@ -41,6 +41,11 @@ void mind_cubo_lv_set_quiet(bool on);
  *  (`mind_cubo_swap_set_hold`). A talking face with accessories costs about half as much. */
 void mind_cubo_lv_set_hold(float px);
 
+/** Draft frames while the face moves fast (opt-in; 0: never), for `mind_cubo_lv_thread_start`: a frame
+ *  that moves more than `px` pixels from the last is drawn at half its size and stretched with a
+ *  bilinear filter, and the first one after the move is drawn whole (`mind_cubo_swap_set_draft`). */
+void mind_cubo_lv_set_draft(float px);
+
 /** An LVGL timer that ticks `anim` by the real elapsed time and renders it every `period_ms`. */
 lv_timer_t *mind_cubo_lv_animate(lv_obj_t *obj, mind_cubo_anim_t *anim, uint32_t period_ms);
 
