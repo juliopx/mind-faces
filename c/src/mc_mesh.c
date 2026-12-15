@@ -112,7 +112,8 @@ static struct {
 #define DEPTH_Q 128.0f
 #define DEPTH_MID 16384.0f
 #define DEPTH_MAX 32767
-enum { EDGE_OUTLINE, EDGE_INNER, EDGE_MIXED }; /* the background beyond all of it, none of it, some */
+/* A silhouette edge: the background beyond all of it, none of it, some; not asked yet (edge_beyond) */
+enum { EDGE_OUTLINE, EDGE_INNER, EDGE_MIXED, EDGE_UNKNOWN };
 /* A listed triangle's depth: z + gx (x - x_top) + gy (y - y_top), from its top corner (tri_t's), gx per
  * pixel across and gy per 1/16 px down. */
 typedef struct { float z, gx, gy; } plane_t;
@@ -124,7 +125,8 @@ static MC_COLD struct {
     uint32_t *bits;          /* per task, two rows of bits: the pixels one triangle covers, and two */
     int16_t (*box)[2];       /* per listed triangle: its x from a hair left of its leftmost corner to a
                               * hair right of its rightmost (1/16 px) */
-    uint8_t *inner;          /* per silhouette edge: whether the body goes on beyond it (EDGE_*) */
+    uint8_t *inner;          /* per silhouette edge: whether the body goes on beyond it (EDGE_*), found by the
+                              * first row that draws the edge */
     uint16_t *under;         /* dressed: MC_BODY_TASKS rows, the listed triangle under each pixel's owner */
     uint16_t *mix;           /* dressed: MC_BODY_TASKS rows, each pixel's materials (mc_body_mix) */
     uint32_t *acc_tones;     /* dressed: the accessories' tones (mc_body_acc_tones) */
@@ -716,6 +718,24 @@ static inline __attribute__((always_inline)) void list_triangle(int t, int va, i
     for (int b = r0 / BAND; b <= r1 / BAND; b++) { count[b]++; (*listed)++; }
 }
 
+/* A deep frame: whether the body goes on beyond a silhouette edge, from points 0.6 px out (past the half
+ * pixel a pixel's antialiasing reaches; out: where ex qy - ey qx > 0, away from its own triangle) of its
+ * ends and its middle: all three on body, none, or some (a cusp's edge). The rows ask it, the first that
+ * draws the edge: they are drawn by two tasks at once where preparing the frame is one's, and an edge of
+ * rows that are not drawn is never asked. Two tasks may ask the same edge at the same time: both find
+ * the same answer. */
+__attribute__((noinline)) static uint8_t edge_beyond(int i)
+{
+    const rim_t *r = &B.rim[i];
+    const int ya = B.vy[r->a], yb = B.vy[r->b];
+    const float fx = (float)(B.vx[r->b] - B.vx[r->a]) * 0.0625f, fy = (float)(yb - ya) * 0.0625f, l2 = fx * fx + fy * fy;
+    const float il = l2 > 1e-6f ? EDGE_OUT * mc_rsqrt(l2) : 0, nx = -fy * il, ny = fx * il;
+    const float ax = (float)B.vx[r->a] * 0.0625f, ay = (float)ya * 0.0625f;
+    const float out[3][2] = {{ax + nx, ay + ny}, {ax + 0.5f * fx + nx, ay + 0.5f * fy + ny}, {ax + fx + nx, ay + fy + ny}};
+    const int on = covered3(out);
+    return (uint8_t)(on == 0 ? EDGE_OUTLINE : on == 3 ? EDGE_INNER : EDGE_MIXED);
+}
+
 /* The silhouette edges of one piece (its triangles from `t0` in the frame's, its vertices from `v0`). */
 #define FRONT(t) ((B.front[(t) >> 5] >> ((t) & 31)) & 1u)
 static void list_rims(const uint16_t *tri, const uint16_t *adj, int ntris, int t0, int v0, uint8_t mat0, const mc_acc_body_t *acc,
@@ -735,16 +755,7 @@ static void list_rims(const uint16_t *tri, const uint16_t *adj, int ntris, int t
             const float fx = (float)(B.vx[r->b] - B.vx[r->a]) * 0.0625f, fy = (float)(yb - ya) * 0.0625f, l2 = fx * fx + fy * fy;
             r->iy = fy > 1e-6f || fy < -1e-6f ? mc_rcp(fy) : 0;
             r->il2 = l2 > 1e-6f ? mc_rcp(l2) : 0;
-            /* a self-hiding body: whether the body goes on beyond this edge, from a point just out of
-             * its middle (out: where ex qy - ey qx > 0, away from its own triangle) */
-            if (B.deep) { /* 0.6 px out (past the half pixel a pixel's antialiasing reaches) of its ends
-                           * and its middle: all three on body, none, or some (a cusp's edge) */
-                const float il = l2 > 1e-6f ? EDGE_OUT * mc_rsqrt(l2) : 0, nx = -fy * il, ny = fx * il;
-                const float ax = (float)B.vx[r->a] * 0.0625f, ay = (float)ya * 0.0625f;
-                const float out[3][2] = {{ax + nx, ay + ny}, {ax + 0.5f * fx + nx, ay + 0.5f * fy + ny}, {ax + fx + nx, ay + fy + ny}};
-                const int on = covered3(out);
-                D.inner[B.nrim] = on == 0 ? EDGE_OUTLINE : on == 3 ? EDGE_INNER : EDGE_MIXED;
-            }
+            if (B.deep) D.inner[B.nrim] = EDGE_UNKNOWN; /* the rows ask (edge_beyond) */
             if (B.dressed) B.rim_mat[B.nrim] = acc ? (uint8_t)(mat0 + acc->parts[acc->part[tri[3 * t]]].role) : 0;
             B.nrim++;
         }
@@ -1098,7 +1109,11 @@ MC_HOT void mc_body_row(int py, uint16_t *cov, int *plo, int *phi)
         const float il2 = r->il2;
         const int ka = B.vk[r->a], kb = B.vk[r->b];
         const float qy = (float)py + 0.5f - ay;
-        const uint8_t inner = deep ? D.inner[i] : EDGE_OUTLINE;
+        uint8_t inner = EDGE_OUTLINE;
+        if (deep) {
+            inner = D.inner[i];
+            if (inner == EDGE_UNKNOWN) D.inner[i] = inner = edge_beyond(i);
+        }
         const int me = dressed ? B.rim_mat[i] : 0;
         for (int px = p0; px <= p1; px++) {
             const float qx = (float)px + 0.5f - ax;

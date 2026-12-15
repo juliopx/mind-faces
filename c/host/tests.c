@@ -3595,11 +3595,70 @@ static void test_avatar_face(void)
     }
 }
 
+/* A deep frame's rows find whether the body goes on beyond each silhouette edge, the first that draws
+ * it (mc_mesh.c, edge_beyond): two threads drawing the rows of a self-hiding body, and of a dressed
+ * one, by blocks from one counter, draw what one thread draws. */
+static void test_edges_in_rows(void)
+{
+    const int W = 404, H = 404, box = 404;
+    uint16_t *a = calloc((size_t)W * H, 2), *b = malloc((size_t)W * H * 2);
+    static const int BLOCKS[] = {1, 3, 8, 64}, SHAPES[] = {6, 3, 7, 11}; /* nube, malvavisco, konpeito, prismahex */
+    static mind_cubo_glyph_t g;
+    const bool was_on = mc_body_colours() != NULL;
+    const size_t need = mind_cubo_avatar_work_size();
+    void *work = mesh_alloc(need);
+    int bad = 0, frames = 0, deep = 0;
+    CHECK(mind_cubo_glyph_set(&g, ALL[0]), "a glyph");
+    for (int k = 0; k < 4; k++) {
+        CHECK(mind_cubo_set_avatar(NULL, SHAPES[k], work, need), "shape %d", SHAPES[k]);
+        for (int v = 0; v < 10; v++) {
+            mind_cubo_scene_t s;
+            mind_cubo_scene_rest(&s, MIND_CUBO_IDLE);
+            const mind_cubo_pose_t p = {(float)v * 3 - 13, (float)v * 5 - 21, (float)(v % 3) - 1, 1, v & 1 ? 1.0f : -1.0f, 0.5f,
+                                        (float)(v % 3) * 0.45f, (float)v / 5 - 1, 1};
+            mind_cubo_scene_pose(&s, &p);
+            const bool dressed = (v & 1) || !mind_cubo_avatar_self_hiding(SHAPES[k]);
+            if (dressed) {
+                s.dress.head = (uint8_t)(mind_cubo_accessory_index(v % 4 < 2 ? "copa" : "gorro") + 1);
+                s.dress.neck = (uint8_t)(mind_cubo_accessory_index(v % 3 ? "bufanda" : "pajarita") + 1);
+                for (int r = 0; r < 3; r++)
+                    for (int c = 0; c < 3; c++) { s.dress.head_rgb[r][c] = 60.0f + 60 * r; s.dress.neck_rgb[r][c] = 200.0f - 50 * r; }
+            }
+            mind_cubo_target_t tb = {b, W, H, W, MIND_CUBO_RGB565};
+            memset(b, 0x55, (size_t)W * H * 2);
+            mind_cubo_invalidate();
+            mind_cubo_render(&s, &g, &tb, box, W / 2, H / 2);
+            deep += dressed ? mc_body_dressed() : 1;
+            mind_cubo_invalidate();
+            rows_job.t = (mind_cubo_target_t){a, W, H, W, MIND_CUBO_RGB565};
+            rows_job.block = BLOCKS[(v + k) % 4];
+            __atomic_store_n(&rows_job.next, 0, __ATOMIC_RELAXED);
+            CHECK(mind_cubo_prepare(&s, &g, &rows_job.t, box, W / 2, H / 2), "shape %d, pose %d: prepare draws", SHAPES[k], v);
+            pthread_t th;
+            CHECK(!pthread_create(&th, NULL, rows_thread, NULL), "thread");
+            rows_thread(NULL);
+            pthread_join(th, NULL);
+            if (memcmp(a, b, (size_t)W * H * 2)) bad++;
+            frames++;
+        }
+    }
+    CHECK(frames == 40 && deep == frames, "every frame keeps a depth per pixel: self-hiding or dressed (%d of %d)", deep, frames);
+    CHECK(bad == 0, "a deep body's rows by two threads = serial (%d of %d frames differ)", bad, frames);
+    if (was_on) {
+        size_t n = mind_cubo_mesh_work_size(mind_cubo_mesh_cube());
+        mind_cubo_set_mesh(mind_cubo_mesh_cube(), malloc(n), n);
+    } else {
+        mind_cubo_set_mesh(NULL, NULL, 0);
+    }
+    free(work); free(a); free(b);
+}
+
 int cubo_tests(void)
 {
     test_parity();
     test_face_accessories();
     test_accessory_pools();
+    test_edges_in_rows();
     test_accessory_anim();
     test_motion_v2();
     test_spans();
