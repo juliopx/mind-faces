@@ -13,7 +13,10 @@ import {
   type RigDrawRequest, type RigFrame, type RigRenderer, type RollFrame, type StateColours, type Turn,
 } from '../cube/index.js';
 import { FaceAccessoryMotion, faceTraits, type FaceTraits } from '../cube/accessoryFace.js';
-import { accessoryPartColours, accessoryPose } from './accessoryDraw.js';
+import { accessoryMountOn, accessoryPartColours, accessoryPartFlex, accessoryPose } from './accessoryDraw.js';
+import {
+  AccessorySway, NO_FLEX, NO_SWAY, hatLagProgress, hatStretch, swayAnchor, swayFrame, type AccessorySwayPose,
+} from '../cube/accessoryMotion.js';
 import { AccessoryMeshMissingError, type AccessoryMeshLoader } from './accessoryLoader.js';
 import type { ACCESSORY_SILHOUETTES, ACCESSORY_SILHOUETTE_ROLES } from './accessorySilhouettes.js';
 import { BODY_ACCESSORIES, type BodyAccessoryId } from './accessoryWear.js';
@@ -187,18 +190,20 @@ const loadOutlines = (): Promise<Outlines> => {
 };
 
 /** One moment of the body as an exposure draws it: its pose (head · spin · orientation), what its
- *  accessories ride (head · spin · ride), its stretch, its roll's place on the tracks and the jitter. */
+ *  accessories ride (head · spin · ride), its stretch, the head accessory's own (the lagging jiggle,
+ *  accessoryMotion.ts `hatStretch`), its roll's place on the tracks and the jitter. */
 interface Moment {
   readonly world: Mat3;
   readonly carry: Mat3;
   readonly height: number;
+  readonly hat: number;
   readonly track: AccessoryTrackPhase | null;
   readonly jitter: readonly [number, number];
 }
 
 /** A body that is not turning: MIN_EXPOSURES copies of one moment, each at its own jitter. */
-const stillMoments = (world: Mat3, carry: Mat3, height: number, track: AccessoryTrackPhase | null): Moment[] =>
-  Array.from({ length: MIN_EXPOSURES }, (_, i) => ({ world, carry, height, track, jitter: exposureJitter(i) }));
+const stillMoments = (world: Mat3, carry: Mat3, height: number, hat: number, track: AccessoryTrackPhase | null): Moment[] =>
+  Array.from({ length: MIN_EXPOSURES }, (_, i) => ({ world, carry, height, hat, track, jitter: exposureJitter(i) }));
 
 export class AvatarView implements RigRenderer {
   private readonly root: HTMLElement;
@@ -211,6 +216,10 @@ export class AvatarView implements RigRenderer {
   private readonly head = new HeadFollow();
   /** The face accessories' springs, and the traits of the glyph they ease to. */
   private readonly accessoryMotion = new FaceAccessoryMotion();
+  /** The head accessory's sway (accessoryMotion.ts): its parts bend with it, the bow tie's a little. */
+  private readonly sway = new AccessorySway();
+  /** A mounted head accessory was drawn with motion on the last frame (stepSway). */
+  private swayOn = false;
   private traits: { glyph: string; traits: FaceTraits } | null = null;
   private accessories: AvatarAccessories = {};
   private accessoriesKey = '{}';
@@ -312,6 +321,8 @@ export class AvatarView implements RigRenderer {
     if (before.eyes?.id !== this.accessories.eyes?.id || before.face?.id !== this.accessories.face?.id) {
       this.accessoryMotion.reset();
     }
+    // Another head accessory (or none) starts its sway at rest.
+    if (before.head?.id !== this.accessories.head?.id) this.sway.reset();
     // A body accessory, its colour or the tint: the body is drawn again whatever the drift throttle.
     this.drawnKey = null;
     this.outfitCache = null;
@@ -407,6 +418,7 @@ export class AvatarView implements RigRenderer {
     if (this.disposed) return;
     this.head.reset();
     this.accessoryMotion.reset();
+    this.sway.reset();
     this.roll.jump();
     this.paintRest();
   }
@@ -489,12 +501,12 @@ export class AvatarView implements RigRenderer {
     delete this.root.dataset.rolling;
     // Reduced motion and forced colours draw no GPU frame: the silhouette.
     if (this.flat || this.env.reducedMotion()) { this.showBody('silhouette'); return; }
-    this.paintBody(stillMoments(this.roll.orientation, RIDE_AT_REST.ride, 1, null), 0, this.roll.colour, true);
+    this.paintBody(stillMoments(this.roll.orientation, RIDE_AT_REST.ride, 1, 1, null), 0, this.roll.colour, true, NO_SWAY);
   }
 
   /** The body accessories of a frame, or null while one of them is still loading its first time (its
    *  fetch started). One whose fetch failed is left out, and asked for again once the loader allows. */
-  private accessoryFrames(moments: readonly Moment[], colour: readonly [number, number, number]): AccessoryFrame[] | null {
+  private accessoryFrames(moments: readonly Moment[], colour: readonly [number, number, number], sway: AccessorySwayPose): AccessoryFrame[] | null {
     for (const slot of ['head', 'neck'] as const) {
       const id = this.accessories[slot]?.id;
       if (id && isBodyAccessory(id) && this.accessoryFailed.has(id)) this.waitForAccessory(id);
@@ -505,10 +517,13 @@ export class AvatarView implements RigRenderer {
     for (const { id, pick } of this.bodyWorn()) {
       const mesh = this.env.accessories!.get(id);
       if (!mesh) { loading = true; this.waitForAccessory(id); continue; }
+      // The head accessory lags the jiggle in its own frame; the neck's rides the body's stretch.
+      const head = mesh.slot === 'head';
       frames.push({
         id, mesh,
         colours: accessoryPartColours(mesh, accessoryColours(id, pick, body, this.accessories.tint === true)),
-        poses: moments.map((m) => accessoryPose(mesh, this.shape.id, m.carry, m.height, m.track)),
+        poses: moments.map((m) => accessoryPose(mesh, this.shape.id, m.carry, m.height, m.track, head ? m.hat : null)),
+        flex: accessoryPartFlex(mesh, sway),
       });
     }
     return loading ? null : frames;
@@ -551,7 +566,7 @@ export class AvatarView implements RigRenderer {
   }
 
   /** Hand the GPU a body. `force` skips the drift throttle (a rest frame, a new colour or size). */
-  private paintBody(moments: Moment[], motion: number, colour: readonly [number, number, number], force: boolean): void {
+  private paintBody(moments: Moment[], motion: number, colour: readonly [number, number, number], force: boolean, sway: AccessorySwayPose): void {
     if (!this.surface) return;
     if (this.env.hidden()) {
       // Not drawn while hidden (it may never be shown): the silhouette until the page is back.
@@ -562,7 +577,7 @@ export class AvatarView implements RigRenderer {
     if (this.pixels.width === 0) this.measure();
     const { width, height } = this.pixels;
     if (width === 0 || height === 0) return;
-    const accessories = this.accessoryFrames(moments, colour);
+    const accessories = this.accessoryFrames(moments, colour, sway);
     if (!accessories) {
       // The silhouette (with the accessory's outline) until its mesh is here, as for the body's.
       this.showBody('silhouette');
@@ -634,10 +649,13 @@ export class AvatarView implements RigRenderer {
     const turn: Turn | null = frame.progress === null ? null : this.roll.rolling;
     const p = frame.progress ?? 0;
     const poseAgo = (ago: number, jitter: readonly [number, number] = [0, 0]): Moment => {
-      const at = turn ? this.roll.sample(turnProgressAt(p, turn.ms, ago))! : frame;
+      const q = turn ? turnProgressAt(p, turn.ms, ago) : 0;
+      const at = turn ? this.roll.sample(q)! : frame;
       const spun = this.spin.sample(ago);
       const head = mul(headTurn, spun.matrix);
-      return { world: mul(head, at.orientation), carry: mul(head, at.ride.ride), height: at.stretch * spun.stretch, track: at.ride.track, jitter };
+      const lagged = (turn ? this.roll.sample(hatLagProgress(q))!.stretch : 1) * this.roll.hatLagLeft(ago);
+      const hat = hatStretch(lagged, spun.stretch);
+      return { world: mul(head, at.orientation), carry: mul(head, at.ride.ride), height: at.stretch * spun.stretch, hat, track: at.ride.track, jitter };
     };
     const travel = (ms: number) => edgeTravel(Array.from({ length: TRAVEL_PIECES + 1 }, (_, k) => {
       const m = poseAgo((ms * k) / TRAVEL_PIECES);
@@ -645,6 +663,21 @@ export class AvatarView implements RigRenderer {
     }), this.boxPx);
     const { ms, count } = fitShutter(travel, this.shutterMs, this.env.maxExposures);
     return exposureAges(ms, count).map((ago, i) => poseAgo(ago, exposureJitter(i)));
+  }
+
+  /**
+   * The head accessory's sway one frame on (accessoryMotion.ts): its anchor where `carry` (head · spin ·
+   * ride, now) puts its mount on this body, at the roll's place on the tracks. None while no mounted head
+   * accessory is drawn (not worn, still loading), under reduced motion, or with a frame that is not a
+   * number: the springs start over at rest.
+   */
+  private stepSway(carry: Mat3, track: AccessoryTrackPhase | null, dt: number): AccessorySwayPose {
+    const id = this.accessories.head?.id;
+    const mesh = id && isBodyAccessory(id) && this.env.accessories ? this.env.accessories.get(id) : undefined;
+    const mount = mesh && this.bodyWorn().some((w) => w.id === id) ? accessoryMountOn(mesh, this.shape.id, track) : null;
+    this.swayOn = !!mount && !this.env.reducedMotion();
+    if (!mount || !this.swayOn) { this.sway.reset(); return NO_SWAY; }
+    return this.sway.step(swayAnchor(carry, mount), swayFrame(carry, mount), dt);
   }
 
   /** The face accessories' reactions to a glyph, kept while it is the one shown. */
@@ -671,6 +704,7 @@ export class AvatarView implements RigRenderer {
 
     if (flat) {
       // The silhouette never turns: the face stays where the layout puts it, and lives.
+      this.sway.reset();
       this.showBody('silhouette');
       this.nodes.plane.place(facePlaneTransform({ rotX: 0, rotY: 0, rotZ: 0 }, FACE_AT_REST, NO_FACE_TURN, this.placement, this.view), frame.faceOpacity);
     } else {
@@ -680,10 +714,18 @@ export class AvatarView implements RigRenderer {
       // A turn or the spin redraws every frame, blurred; the head's drift alone at 30 fps at most.
       const moving = frame.progress !== null || this.spin.turning;
       const turned = mul(headTurn, spin.matrix);
+      const carry = mul(turned, frame.ride.ride);
+      // the hat's lagging jiggle: the turn's a little earlier, and what a landed turn left of it
+      const left = this.roll.hatLagLeft();
+      const lagged = (frame.progress === null ? 1 : this.roll.sample(hatLagProgress(frame.progress))?.stretch ?? 1) * left;
       const moments = moving && this.shutterMs > 0
         ? this.blurred(headTurn, frame)
-        : stillMoments(mul(turned, frame.orientation), mul(turned, frame.ride.ride), frame.stretch * spin.stretch, frame.ride.track);
-      this.paintBody(moments, motion, frame.colour, moving);
+        : stillMoments(mul(turned, frame.orientation), carry, frame.stretch * spin.stretch, hatStretch(lagged, spin.stretch), frame.ride.track);
+      const sway = this.stepSway(carry, frame.ride.track, dt);
+      // A swinging accessory redraws the body every frame, as a turn does, until its springs settle
+      // (the key holds the bends, so a settled one draws nothing new); so does a hat easing out its lag.
+      const swinging = this.swayOn && (this.sway.swing > SWAY_FORCE_RAD || left !== 1);
+      this.paintBody(moments, motion, frame.colour, moving || swinging, sway);
       this.nodes.plane.place(facePlaneTransform(face, spin.face, frame.faceTurn, this.placement, this.view), frame.faceOpacity);
     }
     this.nodes.plane.paintEyes(pose, a);
@@ -699,6 +741,10 @@ export class AvatarView implements RigRenderer {
     return ask.breathRate !== undefined || ask.blink ? ask : undefined;
   }
 }
+
+/** A sway whose springs still swing past this (rad, `AccessorySway.swing`) redraws every frame, not at
+ *  the drift's 30 fps: a pompom ~40 box units out moves under 0.1 px of a 200 px box below it. */
+export const SWAY_FORCE_RAD = 1e-3;
 
 /** Two bodies whose every point is within this many device px of each other are the same picture. */
 export const FRAME_KEY_PX = 0.1;
@@ -726,12 +772,17 @@ export function frameKey(frame: BodyFrame): string {
     parts.push(r(e.jitter[0]), r(e.jitter[1]));
   }
   // The accessories: each one's colours, and its matrices and offset (box units: 50 to a matrix
-  // entry's unit) as the body's; the sets' blend in steps of 1/256.
+  // entry's unit) as the body's; the sets' blend in steps of 1/256; each part's bend the same way.
   for (const a of frame.accessories ?? []) {
     parts.push(a.id, ...a.colours.flatMap((c) => c.map((v) => Math.round(v * 4))));
     for (const pose of a.poses) {
       for (const row of pose.matrix) parts.push(r(row[0]), r(row[1]), r(row[2]));
       parts.push(...pose.offset.map((v) => r(v / 50)), pose.a, pose.b, Math.round(pose.t * 256));
+    }
+    for (let i = 0; i < a.mesh.parts.length; i++) {
+      const f = a.flex?.[i] ?? NO_FLEX; // none given: not bent
+      for (const row of f.matrix) parts.push(r(row[0]), r(row[1]), r(row[2]));
+      parts.push(...f.offset.map((v) => r(v / 50)));
     }
   }
   return parts.join(',');

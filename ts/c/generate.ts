@@ -21,7 +21,7 @@ import {
   HOP_MOTION, HOP_SQUASH, HOP_SQUASH_FADE, HOP_WOBBLE_RAD, SPIN_TURN_BULGE, SPIN_TURN_JITTER, SPIN_TURN_MIN_MS,
 } from '../src/core/motionConstants.js';
 import {
-  ACCESSORY_DARKEN, ACCESSORY_SLOTS, HEAD_ACCESSORY_VIEW, ACCESSORY_TINT_ACCENT_WHITE, AVATAR_ACCESSORIES, AVATAR_ACCESSORY_TABLE,
+  ACCESSORY_DARKEN, ACCESSORY_PARTS_MAX, ACCESSORY_SLOTS, HEAD_ACCESSORY_VIEW, ACCESSORY_TINT_ACCENT_WHITE, AVATAR_ACCESSORIES, AVATAR_ACCESSORY_TABLE,
 } from '../src/core/avatarAccessories.js';
 import { AVATAR_SHAPES } from '../src/core/avatarShapes.js';
 import { GAMUT_SEARCH, SRGB_CHROMA_CEILING } from '../src/core/oklab.js';
@@ -43,6 +43,9 @@ import {
   MOUSTACHE_SCALE, MOUSTACHE_Y, MOUTH_Y_MOUSTACHE, SUN_SHINE_PATH,
 } from '../src/cube/accessoryFace.js';
 import { ACCESSORY_ROLL_TIP } from '../src/cube/accessoryMount.js';
+import {
+  HAT_LAG, HAT_LAG_GAIN, SWAY_ANCHOR_UP, SWAY_GAIN, SWAY_LAND, SWAY_MAX, SWAY_MIN_DT, SWAY_SPRING,
+} from '../src/cube/accessoryMotion.js';
 import {
   ANGULAR_MOTION_GAIN, ANGULAR_MOTION_MAX, CUBE_CORNER_RADIUS, CUBE_FACES, CUBE_HALF,
   CUBE_SPIN_PERIOD_MS, SPIN_TURN_DRAWS, TURN_VARIATION_DRAWS, CUBE_VERTICES, FACE_DEPTH, FACE_WIDTH, LIGHT, MAX_LIGHT,
@@ -599,6 +602,25 @@ export function cConstants(): CGroup[] {
     {
       title: 'The body accessories\' mounts', file: 'cube/accessoryMount.ts', entries: [
         float('ACCESSORY_ROLL_TIP', ACCESSORY_ROLL_TIP, 'ACCESSORY_ROLL_TIP', 'through a roll the accessories tip with the body by this share of the angle times sin(πq) (0: they ride the wobble, the track re-seats them)'),
+      ],
+    },
+    {
+      title: 'The body accessories drawn', file: 'core/avatarAccessories.ts', entries: [
+        int('ACCESSORY_PARTS_MAX', ACCESSORY_PARTS_MAX, 'ACCESSORY_PARTS_MAX', 'the most parts a body accessory is drawn with: a colour and a bend each'),
+      ],
+    },
+    {
+      title: 'The body accessories\' secondary motion', file: 'cube/accessoryMotion.ts', entries: [
+        float('ACCESSORY_SWAY_K', SWAY_SPRING.k, 'SWAY_SPRING.k', 'the sway\'s springs (stepped as the face accessories\')'),
+        float('ACCESSORY_SWAY_C', SWAY_SPRING.c, 'SWAY_SPRING.c'),
+        float('ACCESSORY_SWAY_GAIN', SWAY_GAIN, 'SWAY_GAIN', 'rad per box unit/s² of the anchor\'s acceleration'),
+        float('ACCESSORY_SWAY_MAX', SWAY_MAX, 'SWAY_MAX', 'rad: the target is held within ± this'),
+        float('ACCESSORY_SWAY_ANCHOR_UP', SWAY_ANCHOR_UP, 'SWAY_ANCHOR_UP', 'box units up the head accessory\'s axis from its mount point'),
+        float('ACCESSORY_SWAY_MIN_DT', SWAY_MIN_DT, 'SWAY_MIN_DT', 'ms: the acceleration\'s step is the frame\'s dt, at least this'),
+        float('ACCESSORY_SWAY_LAND_X', SWAY_LAND.x, 'SWAY_LAND.x', 'quiet mode: a sway spring this close (rad) lands'),
+        float('ACCESSORY_SWAY_LAND_V', SWAY_LAND.v, 'SWAY_LAND.v', 'and this slow (rad/s)'),
+        float('ACCESSORY_HAT_LAG', HAT_LAG, 'HAT_LAG', 'the head accessory\'s stretch is the turn\'s this much earlier in its progress'),
+        float('ACCESSORY_HAT_LAG_GAIN', HAT_LAG_GAIN, 'HAT_LAG_GAIN', 'and its change times this'),
       ],
     },
     {

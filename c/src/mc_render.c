@@ -1436,7 +1436,8 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
     mind_cubo_mat_mul(head, sc->orient, m);
 
     /* The body accessories, drawn with a mesh body (mc_body_dress): they ride the head times the
-     * dress's ride. A head accessory zooms the whole view out about the box's centre and lowers it
+     * dress's ride, each part bent by the head accessory's sway, the head accessory in its own stretch.
+     * A head accessory zooms the whole view out about the box's centre and lowers it
      * (HEAD_ACCESSORY_VIEW), the breath on top, unzoomed. */
     const float k0 = (float)box_px / 100.0f;
     bool head_on = false;
@@ -1459,7 +1460,13 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
         mind_cubo_mat_mul(head, ride, hr);
         const int track = sc->dress.track >= 1 && sc->dress.track <= 3 ? sc->dress.track - 1 : -1;
         const float at = isfinite(sc->dress.track_at) ? sc->dress.track_at : 0; /* floorf's int of a NaN or an infinity: undefined */
-        F.dressed = mc_body_dress(worn[0], worn[1], mind_cubo_avatar_drawn(), hr, track, at);
+        /* the stretch as below; the head accessory's own (its lagging jiggle), the body's times the
+         * dress's, checked the same way (0 in the dress: the body's) */
+        float body_y = 1 + sc->stretch_m1;
+        if (!(body_y > 0.25f && body_y < 4.0f)) body_y = 1;
+        float hat_y = body_y * (1 + sc->dress.hat_stretch_m1);
+        if (!(hat_y > 0.25f && hat_y < 4.0f)) hat_y = body_y;
+        F.dressed = mc_body_dress(worn[0], worn[1], mind_cubo_avatar_drawn(), hr, track, at, body_y, hat_y, sc->dress.hat_sway);
         head_on = F.dressed && worn[0];
         if (F.dressed)
             for (int w = 0; w < 2; w++)

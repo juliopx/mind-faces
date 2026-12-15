@@ -140,7 +140,8 @@ whatever moves it.
   for a roll, whose rotation is in the track. A mounted accessory sits at its rest mount, or along a roll
   at the mount blended between the two track samples around the roll's phase; the scarf, built in place,
   blends its two vertex sets the same way. The body's stretch (the jiggle, a hop's squash) is applied on
-  screen after it all, as for the body. `accessoryMatrices` gives the matrix, its normals' and the offset;
+  screen after it all, as for the body, but for the head accessory: it takes its own, lagging stretch in its
+  own frame (`accessoryMatrices`' `own`; see «Motion»), its place still on the stretched body. `accessoryMatrices` gives the matrix, its normals' and the offset;
   `mc_accessory.c` is its C port, replayed by the parity table (`mounts`: the ride along four turns, and
   the placed matrices of three accessories every fifth frame).
 - **Colour and shading.** Each part takes its role's colour (`accessoryColours`: main, dark, accent) and the
@@ -150,8 +151,9 @@ whatever moves it.
   (`HEAD_ACCESSORY_VIEW`, the prototype's `VIEW`); the breath is added after it. Without one the view is as
   it always was: the shapes' goldens do not change.
 - **The web.** Each exposure draws the accessories into its depth pass and its colour pass with the body,
-  one draw each, so they blur with it and hide what is behind them. Their uniform block (256 bytes) holds the
-  matrices, the offset, the two vertex sets' blend and each part's colour; the vertex's part byte picks it.
+  one draw each, so they blur with it and hide what is behind them. Their uniform block (640 bytes) holds the
+  matrices, the offset, the two vertex sets' blend, and each part's colour and bend (three rows, the offset
+  in their w); the vertex's part byte picks them.
   The view keys a frame by the accessories too (`frameKey`), so a hat that moves redraws the body. The
   meshes are fetched when first worn (`createAccessoryMeshLoader`, one module per accessory); until one is
   here the silhouette shows. The silhouette fallback (no GPU, reduced motion, forced colours, a mesh still
@@ -193,6 +195,31 @@ Every turn of the body is a little different, so it never looks mechanical:
   quarter turn about their own axes; the others go once round about one of their spin axes when the state
   changes, and hop when only the face changes), a face layout and a size factor. The table is generated
   into the C header as the X-macro `MF_AVATAR_SHAPES`.
-- **Reduced motion** (`prefers-reduced-motion`): no wobble, no jiggle and no spin drift.
+- **The body accessories' secondary motion** (`cube/accessoryMotion.ts`, `mc_accessory.c`; the
+  accessories prototype's, number for number, and no random numbers):
+  - *Sway.* The head accessory's anchor, 12 box units up its mount, rides head · spin · ride. Its
+    acceleration, from the last three anchors and the two frame times between them (`2 ((a2 - a1)/d2 -
+    (a1 - a0)/d1) / (d1 + d2)`, each d at least 8 ms; `(a2 - 2 a1 + a0) / d²` at a steady rate), is read in
+    the accessory's own frame and pulls two damped springs (k 160, c 9, two semi-implicit half steps, dt
+    capped at 50 ms): the hat leans away from where it is pushed, about its own x and z, up to 0.5 rad.
+    Uneven frames (a dropped one, the watch's real elapsed time) read a steady speed as no acceleration,
+    and a frame with no time is skipped. In quiet mode the springs snap home within 1e-4 rad, so a still
+    face stops redrawing; another hat, another body, a flat silhouette or reduced motion starts them at
+    rest. The web redraws every frame while the springs still swing (their amplitude, not the angle
+    alone) or a landed turn's lag is easing out.
+  - *Bends.* Each part bends with the sway by its baked `flex` about the mount's origin (`F = RX(x·flex) ·
+    RZ(z·flex)`), and a part with `flex2` bends again about its `pivot` first (the pompom, the sprout's
+    leaves, the beret's stalk): `A = F·F2`, `b = F(pivot - F2·pivot)`. The bow tie bends a little with
+    the hat's sway (0.12); the scarf not at all. The web packs `A` and `b` per part; C bends each part
+    once a frame (`mc_body_dress`, in PSRAM on the watch) and picks it per vertex by its part byte.
+  - *Lagging jiggle.* The head accessory's height scale is the turn's stretch 0.07 of the turn earlier,
+    its excess over 1 times 1.4, times the thinking spin's: `(1 + (s(q - 0.07) - 1) · 1.4) · spin`. When
+    the turn lands (or is cut short) at progress p, what the hat still had, `s(p - 0.07)`, eases out over
+    0.07 of the turn as `(1 - u)²` instead of snapping (`hatLagLeft`). The C scene's
+    `dress.hat_stretch_m1` is the hat's height scale over the body's, minus 1: 0 stretches it as the body.
+
+  The parity table's `motion` section replays all three on a scripted head path through four turns, one
+  on uneven frames.
+- **Reduced motion** (`prefers-reduced-motion`): no wobble, no jiggle, no spin drift and no sway.
 
 Breath, blinks, saccades, head movement, speech gestures, sleeping and waking do not depend on the shape.

@@ -45,10 +45,12 @@ int mind_cubo_accessory_slot(int index)
 }
 
 /* Another accessory in the eyes or face slot starts the face accessories' springs at rest
- * (setAccessories); a colour alone keeps them where they are. */
+ * (setAccessories), another in the head slot its sway; a colour alone keeps them where they are. */
 static void worn(mind_cubo_anim_t *a, int slot, uint8_t value)
 {
     if ((slot == MIND_CUBO_SLOT_EYES || slot == MIND_CUBO_SLOT_FACE) && a->accessory[slot] != value) a->acc_live = 0;
+    /* another head accessory (or none): its sway starts at rest */
+    if (slot == MIND_CUBO_SLOT_HEAD && a->accessory[slot] != value) mc_acc_sway_reset(a->sway_spring, &a->sway_n);
     a->accessory[slot] = value;
 }
 
@@ -269,7 +271,8 @@ static void quat_matrix(const float q[4], float r[3][3])
     r[2][0] = 2 * (x * z - w * y);     r[2][1] = 2 * (y * z + w * x);     r[2][2] = 1 - 2 * (x * x + y * y);
 }
 
-void mc_acc_matrices(const float frame[3][3], float height, const mc_mount_t *mount, float m[3][3], float n[3][3], float off[3])
+void mc_acc_matrices(const float frame[3][3], float height, const mc_mount_t *mount, float own, float m[3][3], float n[3][3],
+                     float off[3])
 {
     const float h = height > 0 && isfinite(height) ? height : 1, w = 1 / sqrtf(h);
     const float S[3] = {w, h, w};
@@ -288,10 +291,147 @@ void mc_acc_matrices(const float frame[3][3], float height, const mc_mount_t *mo
         memcpy(placed, frame, sizeof placed);
         off[0] = off[1] = off[2] = 0;
     }
+    if (mount && own > 0 && isfinite(own)) { /* its own stretch, in its own frame; not the body's on screen */
+        const float lw = 1 / sqrtf(own);
+        const float D[3] = {sx * lw, sy * own, sx * lw};
+        for (int i = 0; i < 3; i++)
+            for (int c = 0; c < 3; c++) {
+                m[i][c] = placed[i][c] * D[c];
+                n[i][c] = placed[i][c] / D[c];
+            }
+        return;
+    }
     const float D[3] = {sx, sy, sx};
     for (int i = 0; i < 3; i++)
         for (int c = 0; c < 3; c++) {
             m[i][c] = S[i] * placed[i][c] * D[c];
             n[i][c] = placed[i][c] / (S[i] * D[c]);
         }
+}
+
+const mc_acc_body_t *mc_acc_body_of(int accessory)
+{
+    const mc_acc_body_t *table = mc_acc_bodies();
+    for (int i = 0; i < MC_ACC_BODY_COUNT; i++)
+        if (table[i].accessory == accessory) return &table[i];
+    return NULL;
+}
+
+/* ── The secondary motion (cube/accessoryMotion.ts) ──────────────────────────────────────────── */
+
+void mc_acc_sway_anchor(const float carry[3][3], const mc_mount_t *mount, float anchor[3], float frame[3][3])
+{
+    float r[3][3], up[3], p[3];
+    quat_matrix(mount->q, r);
+    const float u[3] = {0, MF_ACCESSORY_SWAY_ANCHOR_UP, 0};
+    mc_mat_apply(r, u, up);
+    for (int i = 0; i < 3; i++) p[i] = mount->p[i] + up[i];
+    mc_mat_apply(carry, p, anchor);
+    mind_cubo_mat_mul(carry, r, frame);
+}
+
+void mc_acc_sway_reset(float spring[2][2], uint8_t *n)
+{
+    memset(spring, 0, 2 * sizeof spring[0]);
+    *n = 0;
+}
+
+/* Held within ±MF_ACCESSORY_SWAY_MAX, and +0 for -0 (a still anchor's target: the same bits each frame). */
+static float clamp_sway(float v)
+{
+    return (v < -MF_ACCESSORY_SWAY_MAX ? -MF_ACCESSORY_SWAY_MAX : v > MF_ACCESSORY_SWAY_MAX ? MF_ACCESSORY_SWAY_MAX : v) + 0.0f;
+}
+
+void mc_acc_sway_step(float spring[2][2], float hist[3][3], float gaps[2], uint8_t *n, const float anchor[3],
+                      const float frame[3][3], float dt, bool quiet, float out[2])
+{
+    if (!isfinite(anchor[0]) || !isfinite(anchor[1]) || !isfinite(anchor[2])) {
+        mc_acc_sway_reset(spring, n);
+        out[0] = out[1] = 0;
+        return;
+    }
+    if (!(dt > 0)) { /* a frame with no time: nothing recorded, nothing moves */
+        out[0] = spring[0][0];
+        out[1] = spring[1][0];
+        return;
+    }
+    if (*n == 3) { memmove(hist[0], hist[1], 2 * sizeof hist[0]); gaps[0] = gaps[1]; *n = 2; }
+    if (*n > 0) gaps[*n - 1] = dt;
+    memcpy(hist[*n], anchor, sizeof hist[0]);
+    (*n)++;
+    if (*n == 3) {
+        /* the second difference on an uneven grid: 2 ((p2 - p1)/d2 - (p1 - p0)/d1) / (d1 + d2) */
+        const float d1 = (gaps[0] > MF_ACCESSORY_SWAY_MIN_DT ? gaps[0] : MF_ACCESSORY_SWAY_MIN_DT) / 1000.0f;
+        const float d2 = (gaps[1] > MF_ACCESSORY_SWAY_MIN_DT ? gaps[1] : MF_ACCESSORY_SWAY_MIN_DT) / 1000.0f, k = 2 / (d1 + d2);
+        float a[3];
+        for (int i = 0; i < 3; i++) a[i] = ((hist[2][i] - hist[1][i]) / d2 - (hist[1][i] - hist[0][i]) / d1) * k;
+        /* frameᵀ · a: the acceleration in the accessory's own axes */
+        float local[3];
+        for (int c = 0; c < 3; c++) local[c] = frame[0][c] * a[0] + frame[1][c] * a[1] + frame[2][c] * a[2];
+        const float tz = clamp_sway(local[0] * MF_ACCESSORY_SWAY_GAIN), tx = clamp_sway(-local[2] * MF_ACCESSORY_SWAY_GAIN);
+        mc_spring_step(spring[1], tz, dt, MF_ACCESSORY_SWAY_K, MF_ACCESSORY_SWAY_C);
+        mc_spring_step(spring[0], tx, dt, MF_ACCESSORY_SWAY_K, MF_ACCESSORY_SWAY_C);
+        if (quiet) {
+            mc_spring_land(spring[1], tz, MF_ACCESSORY_SWAY_LAND_X, MF_ACCESSORY_SWAY_LAND_V);
+            mc_spring_land(spring[0], tx, MF_ACCESSORY_SWAY_LAND_X, MF_ACCESSORY_SWAY_LAND_V);
+        }
+    }
+    out[0] = spring[0][0];
+    out[1] = spring[1][0];
+}
+
+/* The prototype's rotPart: R(x, sway.x · gain) · R(z, sway.z · gain). */
+static void bend(const float sway[2], float gain, float out[3][3])
+{
+    static const float X[3] = {1, 0, 0}, Z[3] = {0, 0, 1};
+    float rx[3][3], rz[3][3];
+    mind_cubo_rot_axis(X, sway[0] * gain, rx);
+    mind_cubo_rot_axis(Z, sway[1] * gain, rz);
+    mind_cubo_mat_mul(rx, rz, out);
+}
+
+void mc_acc_part_flex(const float sway[2], float flex, float flex2, const float pivot[3], float a[3][3], float b[3])
+{
+    static const float I[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    if (flex == 0 || (sway[0] == 0 && sway[1] == 0) || !isfinite(sway[0]) || !isfinite(sway[1])) {
+        memcpy(a, I, sizeof I);
+        b[0] = b[1] = b[2] = 0;
+        return;
+    }
+    float f[3][3], r[3];
+    bend(sway, flex, f);
+    if (flex2 != 0) {
+        float f2[3][3], d[3];
+        bend(sway, flex2, f2);
+        mind_cubo_mat_mul(f, f2, a);
+        mc_mat_apply(f2, pivot, r);
+        for (int i = 0; i < 3; i++) d[i] = pivot[i] - r[i];
+        mc_mat_apply(f, d, b);
+        return;
+    }
+    memcpy(a, f, sizeof f);
+    mc_mat_apply(f, pivot, r);
+    for (int i = 0; i < 3; i++) b[i] = pivot[i] - r[i];
+}
+
+void mc_acc_baked_flex(const float sway[2], const mc_acc_part_t *part, float a[3][3], float b[3])
+{
+    const float pivot[3] = {(float)part->pivot[0] / (float)MC_ACC_POS_ONE, (float)part->pivot[1] / (float)MC_ACC_POS_ONE,
+                            (float)part->pivot[2] / (float)MC_ACC_POS_ONE};
+    mc_acc_part_flex(sway, (float)part->flex / 100.0f, (float)part->flex2 / 100.0f, pivot, a, b);
+}
+
+float mc_acc_hat_lag_left_m1(float lagged_m1, float since, float turn_ms)
+{
+    const float span = MF_ACCESSORY_HAT_LAG * turn_ms;
+    if (!(span > 0) || !isfinite(lagged_m1) || !(since < span)) return 0;
+    const float w = 1 - (since > 0 ? since : 0) / span;
+    return lagged_m1 * w * w;
+}
+
+float mc_acc_hat_stretch_m1(float lagged_m1, float spin_m1)
+{
+    const float turn = isfinite(lagged_m1) ? lagged_m1 * MF_ACCESSORY_HAT_LAG_GAIN : 0;
+    const float spin = isfinite(spin_m1) ? spin_m1 : 0;
+    return turn + spin + turn * spin;
 }

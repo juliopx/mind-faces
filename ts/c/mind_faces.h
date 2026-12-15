@@ -517,6 +517,23 @@
 
 #define MF_ACCESSORY_ROLL_TIP (0.0f) /* ACCESSORY_ROLL_TIP: through a roll the accessories tip with the body by this share of the angle times sin(πq) (0: they ride the wobble, the track re-seats them) */
 
+/* ── The body accessories drawn (core/avatarAccessories.ts) ── */
+
+#define MF_ACCESSORY_PARTS_MAX (8) /* ACCESSORY_PARTS_MAX: the most parts a body accessory is drawn with: a colour and a bend each */
+
+/* ── The body accessories' secondary motion (cube/accessoryMotion.ts) ── */
+
+#define MF_ACCESSORY_SWAY_K (160.0f) /* SWAY_SPRING.k: the sway's springs (stepped as the face accessories') */
+#define MF_ACCESSORY_SWAY_C (9.0f) /* SWAY_SPRING.c */
+#define MF_ACCESSORY_SWAY_GAIN (0.000035f) /* SWAY_GAIN: rad per box unit/s² of the anchor's acceleration */
+#define MF_ACCESSORY_SWAY_MAX (0.5f) /* SWAY_MAX: rad: the target is held within ± this */
+#define MF_ACCESSORY_SWAY_ANCHOR_UP (12.0f) /* SWAY_ANCHOR_UP: box units up the head accessory's axis from its mount point */
+#define MF_ACCESSORY_SWAY_MIN_DT (8.0f) /* SWAY_MIN_DT: ms: the acceleration's step is the frame's dt, at least this */
+#define MF_ACCESSORY_SWAY_LAND_X (0.0001f) /* SWAY_LAND.x: quiet mode: a sway spring this close (rad) lands */
+#define MF_ACCESSORY_SWAY_LAND_V (0.001f) /* SWAY_LAND.v: and this slow (rad/s) */
+#define MF_ACCESSORY_HAT_LAG (0.07f) /* HAT_LAG: the head accessory's stretch is the turn's this much earlier in its progress */
+#define MF_ACCESSORY_HAT_LAG_GAIN (1.4f) /* HAT_LAG_GAIN: and its change times this */
+
 /* ── The face accessories (cube/accessoryFace.ts) ── */
 
 #define MF_ACCESSORY_MOUTH_Y_MOUSTACHE (7.0f) /* MOUTH_Y_MOUSTACHE: face units: the mouth under a moustache */

@@ -23,6 +23,7 @@ import * as avatarAccessories from '../src/core/avatarAccessories.js';
 import * as avatarShapes from '../src/core/avatarShapes.js';
 import * as accessoryFace from '../src/cube/accessoryFace.js';
 import * as accessoryMount from '../src/cube/accessoryMount.js';
+import * as accessoryMotion from '../src/cube/accessoryMotion.js';
 import * as shapes from '../src/avatar/shapes.js';
 import {
   EMPHASIS_WORDS, FRAME_MS, HEAD_CORRECTION_LIMIT_DEG, SACCADE_RANGE_EM, STATE_DWELL_MS,
@@ -332,6 +333,13 @@ const EXCLUDED: Record<string, { module: object; why: Record<string, string> }> 
     why: {
       TRACK_STEPS: 'the tracks\' samples per quarter: the bake writes it beside the tracks (MC_ACC_TRACK_STEPS, mc_mesh_accessories.h)',
       RIDE_AT_REST: 'the ride at rest: the identity and no track (mc_body_t)',
+    },
+  },
+  'cube/accessoryMotion': {
+    module: accessoryMotion,
+    why: {
+      NO_SWAY: 'the sway at rest: both angles 0 (a zeroed dress)',
+      NO_FLEX: 'a part that does not bend: the identity and no offset (mc_acc_part_flex)',
     },
   },
   'cube/accessoryFace': {

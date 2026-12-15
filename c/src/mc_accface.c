@@ -90,7 +90,7 @@ void mc_face_traits(const char *glyph, float t[MC_FACE_TRAITS])
 /* ── The springs ──────────────────────────────────────────────────────────────────────────── */
 
 /* springStep: semi-implicit Euler in MF_ACCESSORY_SPRING_SUBSTEPS half steps, dt clamped. */
-static float spring_step(float s[2], float target, float dt, float k, float c)
+float mc_spring_step(float s[2], float target, float dt, float k, float c)
 {
     const float h = (dt < MF_ACCESSORY_SPRING_MAX_DT ? dt : MF_ACCESSORY_SPRING_MAX_DT) / 1000.0f / MF_ACCESSORY_SPRING_SUBSTEPS;
     for (int i = 0; i < MF_ACCESSORY_SPRING_SUBSTEPS; i++) {
@@ -101,7 +101,7 @@ static float spring_step(float s[2], float target, float dt, float k, float c)
 }
 
 /* Quiet mode: a spring close enough, and slow enough, lands on its target (ACCESSORY_LAND, CORD_LAND). */
-static float land(float s[2], float target, float near_x, float near_v)
+float mc_spring_land(float s[2], float target, float near_x, float near_v)
 {
     if (fabsf(target - s[0]) < near_x && fabsf(s[1]) < near_v) { s[0] = target; s[1] = 0; }
     return s[0];
@@ -123,16 +123,16 @@ void mc_accessory_springs_step(float spring[MC_ACCESSORY_SPRINGS][2], float *las
 {
     float x[MC_FACE_TRAITS];
     for (int i = 0; i < MC_FACE_TRAITS; i++) {
-        x[i] = spring_step(spring[i], traits[i], dt, MF_ACCESSORY_SPRING_K, MF_ACCESSORY_SPRING_C);
-        if (quiet) x[i] = land(spring[i], traits[i], MF_ACCESSORY_LAND_X, MF_ACCESSORY_LAND_V);
+        x[i] = mc_spring_step(spring[i], traits[i], dt, MF_ACCESSORY_SPRING_K, MF_ACCESSORY_SPRING_C);
+        if (quiet) x[i] = mc_spring_land(spring[i], traits[i], MF_ACCESSORY_LAND_X, MF_ACCESSORY_LAND_V);
     }
     const float turn = !*seen || !(dt > 0) ? 0.0f : (face_y - *last_y) / MC_HEAD_GAIN / dt;
     *last_y = face_y;
     *seen = 1;
     float *cord = spring[MC_FACE_TRAITS];
     cord[1] -= turn * MF_ACCESSORY_CORD_KICK;
-    spring_step(cord, 0, dt, MF_ACCESSORY_CORD_SPRING_K, MF_ACCESSORY_CORD_SPRING_C);
-    if (quiet) land(cord, 0, MF_ACCESSORY_CORD_LAND_X, MF_ACCESSORY_CORD_LAND_V); /* CORD_LAND: it rings longest */
+    mc_spring_step(cord, 0, dt, MF_ACCESSORY_CORD_SPRING_K, MF_ACCESSORY_CORD_SPRING_C);
+    if (quiet) mc_spring_land(cord, 0, MF_ACCESSORY_CORD_LAND_X, MF_ACCESSORY_CORD_LAND_V); /* CORD_LAND: it rings longest */
     cord[0] = cord[0] > MF_ACCESSORY_CORD_SWING ? MF_ACCESSORY_CORD_SWING
             : cord[0] < -MF_ACCESSORY_CORD_SWING ? -MF_ACCESSORY_CORD_SWING : cord[0];
     for (int i = 0; i < 7; i++) out->glasses[i] = x[i];

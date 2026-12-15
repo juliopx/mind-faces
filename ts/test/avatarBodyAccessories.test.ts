@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { accessoryPartColours, accessoryPose } from '../src/avatar/accessoryDraw.js';
+import { accessoryPartColours, accessoryPartFlex, accessoryPose } from '../src/avatar/accessoryDraw.js';
 import { AccessoryMeshMissingError, createAccessoryMeshLoader, decodeAccessoryMesh, type AccessoryMeshLoader } from '../src/avatar/accessoryLoader.js';
 import { AVATAR_ACCESSORY_IMPORTERS } from '../src/avatar/accessoryMeshes.js';
 import { ACCESSORY_SILHOUETTES, ACCESSORY_SILHOUETTE_ROLES } from '../src/avatar/accessorySilhouettes.js';
@@ -10,7 +10,7 @@ import { ACCESSORY as COPA } from '../src/avatar/accessories/copa.js';
 import { ACCESSORY as CORONA } from '../src/avatar/accessories/corona.js';
 import { silhouetteViewBox } from '../src/avatar/avatarRest.js';
 import {
-  ACCESSORY_FLOATS, ACCESSORY_PARTS_MAX, EXPOSURE_FLOATS, NO_VIEW, packAccessory, packExposure, stillExposures, type BodyFrame,
+  ACCESSORY_FLEX_AT, ACCESSORY_FLOATS, ACCESSORY_PARTS_MAX, EXPOSURE_FLOATS, NO_VIEW, packAccessory, packExposure, stillExposures, type BodyFrame,
 } from '../src/avatar/avatarShading.js';
 import { frameKey } from '../src/avatar/avatarView.js';
 import { HEAD_ACCESSORY_VIEW, accessoryColours } from '../src/core/avatarAccessories.js';
@@ -18,6 +18,7 @@ import { AVATAR_SHAPES } from '../src/core/avatarShapes.js';
 import { NEUTRAL_POSE } from '../src/core/faceMotion.js';
 import { FRAME_MS } from '../src/core/motionConstants.js';
 import { accessoryMatrices, accessoryMountAt, trackSamples } from '../src/cube/accessoryMount.js';
+import { hatLagProgress, hatStretch } from '../src/cube/accessoryMotion.js';
 import { FACE_AT_REST, NO_FACE_TURN, facePlaneTransform } from '../src/cube/index.js';
 import { rotAxis, type Mat3 } from '../src/cube/cubeGeometry.js';
 import { accessoryLoader, settle, setup } from './fixtures/avatarEnv.js';
@@ -126,8 +127,8 @@ describe('the uniform blocks and the framing', () => {
     accessories: [{ id: 'copa', mesh: copa, colours: [[255, 0, 0], [0, 0, 255]], poses: exposures.map(() => ({ ...pose, t: 0.25 })) }],
   };
 
-  it('pack an accessory in 256 bytes: matrices, offset, blend, shift, weight, motion and part colours', () => {
-    expect(ACCESSORY_FLOATS * 4).toBe(256);
+  it('pack an accessory in 640 bytes: matrices, offset, blend, shift, weight, motion, part colours and bends', () => {
+    expect(ACCESSORY_FLOATS * 4).toBe(640);
     const out = new Float32Array(ACCESSORY_FLOATS).fill(9);
     packAccessory(dressed, 0, 3, out, 0);
     const z = HEAD_ACCESSORY_VIEW.zoom;
@@ -140,7 +141,34 @@ describe('the uniform blocks and the framing', () => {
     expect(out[30]).toBeCloseTo(1 / exposures.length, 9);
     expect(out[31]).toBeCloseTo(0.4, 6);
     expect([...out.slice(32, 40)]).toEqual([1, 0, 0, 1, 0, 0, 1, 1]);
-    expect([...out.slice(40)].every((v) => v === 0)).toBe(true);
+    expect([...out.slice(40, ACCESSORY_FLEX_AT)].every((v) => v === 0)).toBe(true);
+    // No bend given: every part's rows are the identity's, the offset 0.
+    const identityRows = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+    for (let i = 0; i < ACCESSORY_PARTS_MAX; i++) {
+      expect([...out.slice(ACCESSORY_FLEX_AT + 12 * i, ACCESSORY_FLEX_AT + 12 * i + 12)]).toEqual(identityRows);
+    }
+  });
+
+  it('pack each part\'s bend as three rows with the offset in w, picked by the part byte', () => {
+    const sway = { x: 0.2, z: -0.3 };
+    const flex = accessoryPartFlex(copa, sway);
+    const bent: BodyFrame = { ...dressed, accessories: [{ ...dressed.accessories![0]!, flex }] };
+    const out = new Float32Array(ACCESSORY_FLOATS);
+    packAccessory(bent, 0, 0, out, 0);
+    flex.forEach((f, i) => {
+      for (let r = 0; r < 3; r++) {
+        const o = ACCESSORY_FLEX_AT + 12 * i + 4 * r;
+        for (let c = 0; c < 3; c++) expect(out[o + c]).toBeCloseTo(f.matrix[r]![c]!, 6);
+        expect(out[o + 3]).toBeCloseTo(f.offset[r]!, 5);
+      }
+    });
+    // Parts past the accessory's own stay the identity.
+    expect([...out.slice(ACCESSORY_FLEX_AT + 12 * copa.parts.length, ACCESSORY_FLEX_AT + 12 * copa.parts.length + 12)])
+      .toEqual([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
+    // And the key sees the bend: a swaying hat is a new picture.
+    expect(frameKey(bent)).not.toBe(frameKey(dressed));
+    expect(frameKey({ ...dressed, accessories: [{ ...dressed.accessories![0]!, flex: accessoryPartFlex(copa, { x: 0, z: 0 }) }] }))
+      .toBe(frameKey(dressed));
   });
 
   it('zoom and lower the body with the head\'s framing, and leave it alone without', () => {
@@ -208,6 +236,120 @@ describe('the view', () => {
     const f = frames.at(-1)!;
     const offsets = new Set(f.accessories![0]!.poses.map((p) => p.offset.map((v) => v.toFixed(3)).join()));
     expect(offsets.size).toBeGreaterThan(1);
+  });
+
+  it('sways a hat through a turn, bends its pompom more than its crown, and settles after', async () => {
+    const { view, frames } = setup({ shape: 'bola', accessories: { head: { id: 'gorro' }, neck: { id: 'pajarita' } } });
+    await settle();
+    view.draw(frame());
+    expect(frames.at(-1)!.accessories!.every((a) => (a.flex ?? []).every((f) => f.matrix[0][0] === 1 && f.offset[0] === 0))).toBe(true);
+    view.setTarget('thinking', '•ᴗ•');
+    let most = 0, pompom = 0, crown = 0, bow = 0;
+    for (let i = 0; i < 90; i++) {
+      view.draw(frame());
+      const [hat, tie] = frames.at(-1)!.accessories!;
+      // The angle each part turns by: the pompom (flex 0.4 · 1.3 more about its pivot) the most.
+      const angle = (m: Mat3) => Math.acos(Math.min(1, (m[0][0] + m[1][1] + m[2][2] - 1) / 2));
+      const turns = hat!.flex!.map((f) => angle(f.matrix));
+      if (turns[2]! > most) { most = turns[2]!; pompom = turns[2]!; crown = turns[0]!; bow = angle(tie!.flex![0]!.matrix); }
+    }
+    expect(most).toBeGreaterThan(0.01);
+    expect(pompom).toBeGreaterThan(crown * 2);
+    // The bow tie bends 0.12 of the sway: less than the crown's 0.4.
+    expect(bow).toBeGreaterThan(0);
+    expect(bow).toBeLessThan(crown);
+    // Long after, with the head still, the springs have settled: no bend left to see.
+    for (let i = 0; i < 400; i++) view.draw(frame());
+    const settled = frames.at(-1)!.accessories![0]!.flex!.map((f) => Math.abs(f.offset[0]) + Math.abs(f.offset[2]));
+    expect(Math.max(...settled)).toBeLessThan(0.05);
+  });
+
+  const unbent = (a: { flex?: readonly { matrix: Mat3; offset: readonly number[] }[] }) =>
+    (a.flex ?? []).every((f) => maxDiff(f.matrix, IDENTITY) === 0 && f.offset.every((v) => v === 0));
+  const swayOf = (view: unknown) => (view as { sway: { pose: { x: number; z: number } } }).sway.pose;
+
+  it('starts another hat put on mid-sway unbent, the bow tie too', async () => {
+    const { view, frames, dress } = setup({ shape: 'bola', accessories: { head: { id: 'gorro' }, neck: { id: 'pajarita' } } });
+    await dress.loader.load('copa');
+    await settle();
+    view.draw(frame());
+    view.setTarget('thinking', '•ᴗ•');
+    for (let i = 0; i < 40 && Math.abs(swayOf(view).x) + Math.abs(swayOf(view).z) < 0.02; i++) view.draw(frame());
+    expect(frames.at(-1)!.accessories!.some((a) => !unbent(a))).toBe(true);
+    view.setAccessories({ head: { id: 'copa' }, neck: { id: 'pajarita' } });
+    view.draw(frame());
+    const now = frames.at(-1)!.accessories!;
+    expect(now.map((a) => a.id)).toEqual(['copa', 'pajarita']);
+    expect(now.every(unbent)).toBe(true);
+    expect(swayOf(view)).toEqual({ x: 0, z: 0 });
+  });
+
+  it('sways nothing under reduced motion', async () => {
+    const options = { shape: 'bola' as const, reduced: false, accessories: { head: { id: 'gorro' as const } } };
+    const { view, frames } = setup(options);
+    await settle();
+    view.draw(frame());
+    view.setTarget('thinking', '•ᴗ•');
+    for (let i = 0; i < 30; i++) view.draw(frame());
+    expect(Math.abs(swayOf(view).x) + Math.abs(swayOf(view).z)).toBeGreaterThan(1e-3);
+    options.reduced = true;
+    const drawn = frames.length;
+    view.setTarget('listening', '•ᴗ•');
+    for (let i = 0; i < 30; i++) {
+      view.draw(frame());
+      expect(swayOf(view)).toEqual({ x: 0, z: 0 });
+    }
+    for (const f of frames.slice(drawn)) for (const a of f.accessories ?? []) expect(unbent(a)).toBe(true);
+  });
+
+  it('stops forcing redraws once the sway has settled', async () => {
+    const { view, frames } = setup({ shape: 'bola', accessories: { head: { id: 'gorro' } } });
+    await settle();
+    // paintBody(moments, motion, colour, force, sway): whether this frame draws whatever the drift's 30 fps
+    const paint = vi.spyOn(view as unknown as { paintBody: (...args: unknown[]) => void }, 'paintBody');
+    const forced = (from: number) => paint.mock.calls.slice(from).filter((c) => c[3] === true).length;
+    view.draw(frame());
+    view.setTarget('thinking', '•ᴗ•');
+    while (view.rolls.rolling) view.draw(frame());
+    // just after the turn lands the swinging hat forces every frame, and those that move it are drawn
+    let calls = paint.mock.calls.length, drawn = frames.length;
+    for (let i = 0; i < 10; i++) view.draw(frame());
+    expect(forced(calls)).toBe(10);
+    expect(frames.length - drawn).toBeGreaterThanOrEqual(8);
+    // settled, with the head's drift alone: nothing forced, drawn at 30 fps at most
+    for (let i = 0; i < 600; i++) view.draw(frame());
+    expect((view as unknown as { sway: { swing: number } }).sway.swing).toBeLessThan(1e-3);
+    calls = paint.mock.calls.length;
+    drawn = frames.length;
+    for (let i = 0; i < 60; i++) view.draw(frame());
+    expect(forced(calls)).toBe(0);
+    expect(frames.length - drawn).toBeLessThanOrEqual(31);
+  });
+
+
+  it('lags the hat\'s jiggle behind the body\'s: its own stretch is the turn\'s 0.07 earlier, × 1.4', async () => {
+    const { view, frames } = setup({ shape: 'bola', shutterMs: 0, accessories: { head: { id: 'copa' } } });
+    await settle();
+    view.draw(frame());
+    view.setTarget('thinking', '•ᴗ•');
+    const copa = decodeAccessoryMesh(COPA);
+    const plain = accessoryPose(copa, 'bola', IDENTITY, 1, null).matrix;
+    // The height column over the width's, against the unstretched mount's: own^1.5 (L = diag(1/√own, own, 1/√own)).
+    const aspect = (m: Mat3) => Math.hypot(m[0][1], m[1][1], m[2][1]) / Math.hypot(m[0][0], m[1][0], m[2][0]);
+    let lagging = 0, checked = 0;
+    for (let i = 0; i < 60; i++) {
+      view.draw(frame());
+      const turn = view.rolls.rolling;
+      if (!turn) break;
+      const p = Math.min(1, (view.rolls.now - turn.start) / turn.ms);
+      const own = hatStretch(view.rolls.sample(hatLagProgress(p))!.stretch);
+      const hat = frames.at(-1)!.accessories![0]!.poses[0]!.matrix;
+      expect(aspect(hat) / aspect(plain)).toBeCloseTo(own ** 1.5, 4);
+      checked++;
+      if (Math.abs(own - view.rolls.sample(p)!.stretch) > 1e-3) lagging++;
+    }
+    expect(checked).toBeGreaterThan(30);
+    expect(lagging).toBeGreaterThan(20);
   });
 
   it('a neck accessory alone keeps the framing; taking them off draws the bare body again', async () => {

@@ -571,8 +571,26 @@ static float turn_progress(const mind_cubo_anim_t *a)
     return p < 1 ? p : 1;
 }
 
+/* The turn's stretch minus 1 at progress p - HAT_LAG (hatLagProgress): the head accessory's lagging jiggle. */
+static float lagged_hat_m1(const mind_cubo_anim_t *a, float p)
+{
+    const int kind = turn_kind(a);
+    const float ql = p - MF_ACCESSORY_HAT_LAG > 0 ? p - MF_ACCESSORY_HAT_LAG : 0;
+    float h = mind_cubo_turn_stretch(&a->turn_var, ql);
+    if (kind != TURN_ROLL) {
+        const float extra = kind == TURN_SPIN ? mc_spin_turn_bulge(ql) : mc_hop_squash(ql);
+        h = h + extra + h * extra;
+    }
+    return h;
+}
+
 static void land(mind_cubo_anim_t *a)
 {
+    /* the lag the head accessory had when the turn landed (or was cut short), eased out from here */
+    const float p = turn_progress(a);
+    a->hat_left = lagged_hat_m1(a, p);
+    a->hat_left_at = a->turn_start + a->turn_ms * p;
+    a->hat_left_ms = a->turn_ms;
     if (turn_kind(a) == TURN_ROLL) {
         float r[3][3], m[3][3];
         mind_cubo_rot_axis(a->turn_axis, a->turn_angle, r);
@@ -651,6 +669,7 @@ static void roll(mind_cubo_anim_t *a, const float *to, const char *face, float m
 
 typedef struct {
     float orient[3][3], stretch, face_turn[4], motion, colour[3], face_opacity, ride[3][3], track_at;
+    float hat; /* the turn's stretch HAT_LAG earlier (the head accessory's lagging jiggle), minus 1 */
     int8_t track;
     bool woke;
 } roll_frame_t;
@@ -685,6 +704,7 @@ static void roll_step(mind_cubo_anim_t *a, roll_frame_t *f)
 
     memcpy(f->orient, a->base, sizeof f->orient);
     f->stretch = 0;
+    f->hat = 0;
     memset(f->face_turn, 0, sizeof f->face_turn);
     f->motion = 0;
     memcpy(f->colour, a->colour, sizeof f->colour);
@@ -737,6 +757,7 @@ static void roll_step(mind_cubo_anim_t *a, roll_frame_t *f)
             const float extra = kind == TURN_SPIN ? mc_spin_turn_bulge(p) : mc_hop_squash(p);
             f->stretch = f->stretch + extra + f->stretch * extra;
         }
+        f->hat = lagged_hat_m1(a, p); /* the head accessory's lagging jiggle */
         f->motion = kind == TURN_HOP ? mc_hop_motion(p) : mind_cubo_roll_motion(p, a->turn_angle, a->turn_ms);
         for (int i = 0; i < 3; i++) f->colour[i] = a->turn_from[i] + (a->turn_to[i] - a->turn_from[i]) * e;
         if (a->turn_has_face && !a->turn_swapped && p >= MF_ROLL_FACE_SWAP_AT) { set_glyph_now(a, a->turn_face); a->turn_swapped = 1; }
@@ -752,11 +773,16 @@ static void roll_step(mind_cubo_anim_t *a, roll_frame_t *f)
             f->track_at = 0;
             memcpy(f->orient, a->base, sizeof f->orient);
             f->stretch = 0;
+            f->hat = 0;
             memset(f->face_turn, 0, sizeof f->face_turn);
             memcpy(f->colour, a->colour, sizeof f->colour);
             f->face_opacity = 1;
         }
     }
+    /* what a landed turn left of the hat's lag, on top of the running turn's (hatLagLeft) */
+    const float left = mc_acc_hat_lag_left_m1(a->hat_left, a->clock - a->hat_left_at, a->hat_left_ms);
+    if (left == 0) a->hat_left_ms = 0;
+    else f->hat = f->hat + left + f->hat * left;
     f->woke = a->woke;
     a->woke = 0;
 }
@@ -830,6 +856,7 @@ void mc_anim_set_avatar(struct mind_cubo_anim *a, int shape)
     }
     a->avatar = (uint8_t)shape;
     mc_avatar_rest(shape, a->base);
+    mc_acc_sway_reset(a->sway_spring, &a->sway_n); /* another body: its hat's anchor starts over */
 }
 
 void mind_cubo_anim_set_palette(mind_cubo_anim_t *a, const uint32_t body[MIND_CUBO_STATE_COUNT],
@@ -1012,6 +1039,7 @@ void mc_anim_body(mind_cubo_anim_t *a, float dt, mc_body_t *b)
     b->track_at = fr.track_at;
     /* the jiggle times the spin's stretch, as height scales */
     b->stretch_m1 = fr.stretch + spin_stretch + fr.stretch * spin_stretch;
+    b->hat_m1 = mc_acc_hat_stretch_m1(fr.hat, spin_stretch);
     memcpy(b->face_turn, fr.face_turn, sizeof b->face_turn);
     memcpy(b->face_spin, a->spin_face, sizeof b->face_spin);
     memcpy(b->colour, fr.colour, sizeof b->colour);
@@ -1036,6 +1064,22 @@ static void dress(mind_cubo_anim_t *a, mind_cubo_scene_t *s, const mc_body_t *b,
         memcpy(d->ride, b->ride, sizeof d->ride);
         d->track = (uint8_t)(b->track >= 0 ? b->track + 1 : 0);
         d->track_at = b->track >= 0 ? b->track_at : 0;
+    }
+    /* the head accessory's secondary motion (accessoryMotion.ts): its lagging jiggle, and its sway from
+     * its anchor's acceleration under the head, the spin and the ride */
+    const mc_acc_body_t *hat = d->head ? mc_acc_body_of(d->head - 1) : NULL;
+    mc_mount_t mount;
+    if (hat && mc_acc_mount_at(hat, a->avatar, b->track, b->track_at, &mount)) {
+        float head[3][3], carry[3][3], anchor[3], frame[3][3];
+        mc_head_matrix(s->head[0], s->head[1], s->head[2], head);
+        mind_cubo_mat_mul(head, b->ride, carry);
+        mc_acc_sway_anchor(carry, &mount, anchor, frame);
+        mc_acc_sway_step(a->sway_spring, a->sway_hist, a->sway_dt, &a->sway_n, anchor, frame, dt, a->quiet != 0, d->hat_sway);
+        /* relative to the body's: 0 is a hat that stretches as the body does */
+        const float body = 1 + b->stretch_m1;
+        d->hat_stretch_m1 = body > 0 ? (1 + b->hat_m1) / body - 1 : b->hat_m1;
+    } else {
+        mc_acc_sway_reset(a->sway_spring, &a->sway_n);
     }
     if (mind_cubo_anim_accessory_colours(a, MIND_CUBO_SLOT_EYES, s->colour, rgb)) {
         d->eyes = a->accessory[MIND_CUBO_SLOT_EYES];
