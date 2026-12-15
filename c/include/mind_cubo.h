@@ -297,11 +297,22 @@ typedef struct {
     int next, next_dy;         /* what the next present does */
     bool known[2];
     int bounds[2][4];          /* what each buffer holds, the breath's whole rows apart */
+    float hold;                /* mind_cubo_swap_set_hold */
+    bool posed;
+    mind_cubo_scene_t pose;    /* the last body drawn (its breath's part of a pixel in it) */
 } mind_cubo_swap_t;
 void mind_cubo_swap_init(mind_cubo_swap_t *sw, void *buf0, void *buf1, int w, int h, int stride,
                          mind_cubo_format_t format);
 bool mind_cubo_swap_prepare(mind_cubo_swap_t *sw, const mind_cubo_scene_t *scene, const mind_cubo_glyph_t *glyph,
                             bool whole_px);
+/** Holds the pose (opt-in; 0, the default: off). The idle drift moves the whole drawing a fraction of a
+ *  pixel a frame, and every such frame costs a whole redraw. With a hold of `px` pixels the body (and
+ *  the face's plane, and what the accessories ride) stays as last drawn while no point of it would be
+ *  more than `px` from where it belongs; only then is it drawn again, where it belongs. The eyes, the
+ *  mouth and a moustache follow at every frame over the held body, so those frames draw and show only
+ *  their rows (`mind_cubo_frame_rows`); the breath moves by whole rows meanwhile. A small change of
+ *  look: the drift advances in steps of at most `px` (a third of a pixel is not seen). */
+void mind_cubo_swap_set_hold(mind_cubo_swap_t *sw, float px);
 /** Whether `present` has anything to do. */
 bool mind_cubo_swap_pending(const mind_cubo_swap_t *sw);
 /** Switches; the rectangle [x0, x1) x [y0, y1) that changed on the screen. False: nothing did. */
