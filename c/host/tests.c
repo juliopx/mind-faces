@@ -4289,6 +4289,107 @@ static void test_changed_rows(void)
     free(work); free(buf[0]); free(buf[1]); free(ref);
 }
 
+/* The fast memory (mind_cubo_set_fast_memory): the tables every row reads live in a second memory, as
+ * many as fit. The frames are the same whatever that memory held, wherever it starts and however little
+ * of it there is; nothing is written outside it; without it, nothing changes. */
+static void test_fast_memory(void)
+{
+    enum { W = 240, H = 240, box = 240, SCENES = 4, GUARD = 64, BIG = 256 * 1024 };
+    const size_t px = (size_t)W * H;
+    uint16_t *buf = malloc(px * 2);
+    static const int SHAPES[] = {0, 3, 6}; /* cubo, malvavisco, nube (which hides parts of itself) */
+    static const char *const OUTFIT[] = {"gafasdesol", "manillar", "copa", "bufanda"};
+    static const size_t SIZES[] = {0 /* mind_cubo_fast_memory_size() */, BIG, 3000, 1};
+    static mind_cubo_glyph_t g;
+    const bool was_on = mc_body_colours() != NULL;
+    const size_t need = mind_cubo_avatar_work_size(), bare = mind_cubo_avatar_work_size_bare();
+    const size_t small = mind_cubo_fast_memory_size();
+    void *work = mesh_alloc(need);
+    uint8_t *mem = mesh_alloc(GUARD + BIG + GUARD);
+    CHECK(small == 19452, "the level 3 fast memory is the header's 19,452 bytes (%zu)", small);
+    CHECK(mind_cubo_glyph_set(&g, ALL[1]), "a glyph");
+    int differ = 0, frames = 0, spilled = 0, unaligned = 0, over = 0, sets = 0, unused = 0;
+    for (int k = 0; k < 3; k++) {
+        const mind_cubo_mesh_t *mesh = mind_cubo_avatar_mesh(SHAPES[k]);
+        mind_cubo_scene_t s[SCENES];
+        for (int i = 0; i < SCENES; i++) {
+            mind_cubo_scene_rest(&s[i], MIND_CUBO_IDLE);
+            const mind_cubo_pose_t p = {(float)i * 11 - 16, (float)k * 7 - 12, (float)(i % 3) - 1, 1, 1, 0.5f, 0.4f, 0.2f, 1};
+            mind_cubo_scene_pose(&s[i], &p);
+            for (int o = 0; o < 4; o++) {
+                const int index = mind_cubo_accessory_index(OUTFIT[o]);
+                const mind_cubo_slot_t slot = mind_cubo_accessory_slot(index);
+                if (slot == MIND_CUBO_SLOT_EYES) s[i].dress.eyes = (uint8_t)(index + 1);
+                else if (slot == MIND_CUBO_SLOT_FACE) s[i].dress.face = (uint8_t)(index + 1);
+                else if (slot == MIND_CUBO_SLOT_HEAD) s[i].dress.head = (uint8_t)(index + 1);
+                else s[i].dress.neck = (uint8_t)(index + 1);
+            }
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 3; c++) { s[i].dress.head_rgb[r][c] = 60.0f + 60 * r; s[i].dress.neck_rgb[r][c] = 200.0f - 50 * r; }
+            s[i].mouth_open = 0.3f * (float)i;
+        }
+        for (int dressed = 0; dressed < 2; dressed++) {
+            const size_t bytes = dressed ? need : bare;
+            const size_t first = dressed ? mc_body_dressed_fast_size(mesh) : 0;
+            uint64_t want[SCENES];
+            /* variant 0: no fast memory (the reference); the last: none again, after there was one */
+            for (int v = 0; v <= 9; v++) {
+                const bool none = v == 0 || v == 9;
+                const size_t size = SIZES[(v - 1) / 2 % 4] ? SIZES[(v - 1) / 2 % 4] : small;
+                const int odd = (v - 1) % 2; /* a start that is not 4-byte aligned */
+                memset(mem, 0xA5 ^ v, GUARD + BIG + GUARD);
+                if (none) mind_cubo_set_fast_memory(NULL, 0);
+                else mind_cubo_set_fast_memory(mem + GUARD + odd, size);
+                CHECK(mind_cubo_set_avatar(NULL, SHAPES[k], work, bytes), "shape %d is set with a fast memory", SHAPES[k]);
+                sets++;
+                unaligned += !mc_body_aligned();
+                const size_t used = mc_body_fast_used();
+                if (none) over += used != 0;
+                else {
+                    over += used > size - (odd ? 3 : 0);
+                    if (size == 1) over += used != 0;
+                    if (size == 3000) over += used == 0; /* a table that fits moves, though the first does not */
+                    if (size == small && !odd && dressed) over += used < first; /* its first tables all fit */
+                    if (size == BIG) over += used <= small + 9984;               /* the colours and the triangles, in a large one */
+                }
+                for (int i = 0; i < SCENES; i++, frames++) {
+                    const mind_cubo_target_t t = {buf, W, H, W, MIND_CUBO_RGB565};
+                    memset(buf, 0, px * 2);
+                    mind_cubo_invalidate();
+                    mind_cubo_render(&s[i], &g, &t, box, W / 2, H / 2);
+                    const uint64_t got = frame_hash(buf, px);
+                    if (v == 0) want[i] = got;
+                    else differ += got != want[i];
+                }
+                /* what lies around the memory given is as it was, and the frames wrote in what they took of it */
+                const size_t from = none ? 0 : GUARD + (size_t)odd, to = none ? 0 : from + size;
+                size_t written = 0;
+                for (size_t b = 0; b < GUARD + BIG + GUARD; b++) {
+                    if ((b < from || b >= to) && mem[b] != (uint8_t)(0xA5 ^ v)) spilled++;
+                    if (b >= from && b < to && mem[b] != (uint8_t)(0xA5 ^ v)) written++;
+                }
+                unused += used > 0 && written < used / 8;
+            }
+        }
+    }
+    CHECK(differ == 0, "with a fast memory the frames are the same, pixel for pixel (%d of %d differ)", differ, frames);
+    CHECK(spilled == 0, "nothing is written outside the fast memory (%d bytes)", spilled);
+    CHECK(unaligned == 0, "the tables in the fast memory are aligned (%d of %d sets)", unaligned, sets);
+    CHECK(unused == 0, "the frames are drawn through the fast memory: they write in it (%d sets did not)", unused);
+    CHECK(over == 0, "the fast memory holds what fits of it: the first tables in the smallest, the colours and the triangles in a large one, nothing in none (%d)", over);
+    mind_cubo_set_fast_memory(NULL, 0);
+    if (was_on) {
+        const mind_cubo_mesh_t *cube = mind_cubo_mesh_cube();
+        const size_t n = mind_cubo_mesh_work_size(cube);
+        mind_cubo_set_mesh(cube, mesh_alloc(n), n); /* as main() left it (that buffer is never freed) */
+    } else {
+        mind_cubo_set_mesh(NULL, NULL, 0);
+    }
+    free(mem);
+    free(work);
+    free(buf);
+}
+
 int cubo_tests(void)
 {
     test_parity();
@@ -4308,6 +4409,7 @@ int cubo_tests(void)
     for (unsigned s = 1; s <= 4; s++) test_swap(s, s > 2);
     test_swap_threads();
     test_frame_wake();
+    test_fast_memory();
     test_breath_and_cache();
     test_anim();
     test_dirty();

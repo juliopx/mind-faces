@@ -405,6 +405,18 @@ size_t mind_cubo_avatar_work_size(void);
  *  body accessories (a dress is ignored, the view not zoomed). Level 3: 122,716 bytes (the host tests
  *  hold it). Grow it to mind_cubo_avatar_work_size and call mind_cubo_set_avatar again to dress. */
 size_t mind_cubo_avatar_work_size_bare(void);
+/** A second, faster memory for a mesh body (optional; none by default). Where the work memory is slow
+ *  (an ESP32-S3's PSRAM, read through a small cache that the screen's refresh fights for), the tables
+ *  the rows read the most can live in a smaller, faster one (internal RAM): the rows' scratch and the
+ *  vertices, which `mind_cubo_fast_memory_size()` bytes hold for any shape wearing anything (19,452
+ *  at level 3; the host tests hold it) and which give most of the gain; then, if it is larger, the
+ *  colours (10 KB more) and the triangles (68 KB more). Each table moves whole, in that order, if it
+ *  still fits; the rest stay in the work memory, which is given as large as without this. The frames
+ *  are the same, pixel for pixel. It takes effect at the next `mind_cubo_set_avatar` or
+ *  `mind_cubo_set_mesh`: call it before them, keep the memory while a mesh is set, and set the mesh
+ *  again after changing it. NULL or 0 bytes: none. */
+void mind_cubo_set_fast_memory(void *mem, size_t bytes);
+size_t mind_cubo_fast_memory_size(void);
 /** The shape the renderer draws (mind_cubo_set_avatar's), or MIND_CUBO_AVATAR_CUSTOM after
  *  mind_cubo_set_mesh with a mesh that is not a cube. */
 #define MIND_CUBO_AVATAR_CUSTOM (-1)
