@@ -177,6 +177,7 @@ interface Pipelines {
   accAdd: GpuObject;
   composite: GpuObject;
   bodyLayout: GpuObject;
+  accessoryLayout: GpuObject;
   compositeLayout: GpuObject;
 }
 
@@ -211,12 +212,15 @@ export class WebGpuBackend implements AvatarBackend {
 
   /** The backend over a device, its pipelines compiled off the main thread's critical path. */
   static async create(device: GpuDeviceLike, format: string): Promise<WebGpuBackend> {
-    const bodyLayout = device.createBindGroupLayout({
+    // One layout per uniform block: WebGPU refuses a pipeline whose layout binds less than its shader reads.
+    const uniformLayout = (bytes: number) => device.createBindGroupLayout({
       entries: [{
         binding: 0, visibility: SHADER_STAGE.VERTEX | SHADER_STAGE.FRAGMENT,
-        buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: EXPOSURE_FLOATS * 4 },
+        buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: bytes },
       }],
     });
+    const bodyLayout = uniformLayout(EXPOSURE_FLOATS * 4);
+    const accessoryLayout = uniformLayout(ACCESSORY_FLOATS * 4);
     const compositeLayout = device.createBindGroupLayout({
       entries: [{ binding: 0, visibility: SHADER_STAGE.FRAGMENT, texture: { sampleType: 'float' } }],
     });
@@ -233,7 +237,7 @@ export class WebGpuBackend implements AvatarBackend {
     const primitive = { topology: 'triangle-list', cullMode: 'back', frontFace: 'ccw' };
     const add = { operation: 'add', srcFactor: 'one', dstFactor: 'one' };
     const accModule = device.createShaderModule({ code: ACCESSORY_WGSL, label: 'avatar accessory' });
-    const accLayout = device.createPipelineLayout({ bindGroupLayouts: [bodyLayout] });
+    const accLayout = device.createPipelineLayout({ bindGroupLayouts: [accessoryLayout] });
     const set = (first: number) => [{ shaderLocation: first, offset: 0, format: 'snorm16x4' }, { shaderLocation: first + 1, offset: 6, format: 'snorm8x2' }];
     const accVertex = {
       module: accModule, entryPoint: 'vs',
@@ -271,7 +275,7 @@ export class WebGpuBackend implements AvatarBackend {
       }),
     ]);
     return new WebGpuBackend(device, format, {
-      depth: depth!, add: sum!, composite: copy!, accDepth: accDepth!, accAdd: accAdd!, bodyLayout, compositeLayout,
+      depth: depth!, add: sum!, composite: copy!, accDepth: accDepth!, accAdd: accAdd!, bodyLayout, accessoryLayout, compositeLayout,
     });
   }
 
@@ -307,7 +311,7 @@ export class WebGpuBackend implements AvatarBackend {
       size: this.accSlot * ACCESSORY_SLOTS, usage: BUFFER_USAGE.UNIFORM | BUFFER_USAGE.COPY_DST, label: 'avatar accessories',
     });
     const accGroup = this.device.createBindGroup({
-      layout: this.pipelines.bodyLayout,
+      layout: this.pipelines.accessoryLayout,
       entries: [{ binding: 0, resource: { buffer: accUniforms, offset: 0, size: ACCESSORY_FLOATS * 4 } }],
     });
     const accStaging = new Float32Array((this.accSlot / 4) * ACCESSORY_SLOTS);

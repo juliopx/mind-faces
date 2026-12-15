@@ -13,6 +13,8 @@ import {
   ACCESSORY_FLEX_AT, ACCESSORY_FLOATS, ACCESSORY_PARTS_MAX, EXPOSURE_FLOATS, NO_VIEW, packAccessory, packExposure, stillExposures, type BodyFrame,
 } from '../src/avatar/avatarShading.js';
 import { frameKey } from '../src/avatar/avatarView.js';
+import type { GpuDeviceLike } from '../src/avatar/gpuTypes.js';
+import { WebGpuBackend } from '../src/avatar/webgpuBackend.js';
 import { HEAD_ACCESSORY_VIEW, accessoryColours } from '../src/core/avatarAccessories.js';
 import { AVATAR_SHAPES } from '../src/core/avatarShapes.js';
 import { NEUTRAL_POSE } from '../src/core/faceMotion.js';
@@ -202,6 +204,55 @@ describe('the uniform blocks and the framing', () => {
     const recoloured = { ...dressed, accessories: [{ ...dressed.accessories![0]!, colours: [[0, 255, 0], [0, 0, 255]] as const }] };
     expect(frameKey(recoloured)).not.toBe(frameKey(dressed));
     expect(frameKey({ ...dressed })).toBe(frameKey(dressed));
+  });
+});
+
+describe('the WebGPU pipelines', () => {
+  /** A device that checks, as the browser's does, that a pipeline's bind group layout holds the whole
+   *  uniform block its shader reads (the body's 128 bytes, an accessory's 640), and records the groups. */
+  function checkingDevice() {
+    type Layout = { entries: { buffer?: { minBindingSize: number } }[] };
+    const needs: Record<string, number> = { 'avatar body': EXPOSURE_FLOATS * 4, 'avatar accessory': ACCESSORY_FLOATS * 4 };
+    const pipelines: { shader: string; group: Layout }[] = [];
+    const groups: { buffer: string; layout: Layout; size: number }[] = [];
+    const device = {
+      lost: new Promise(() => {}),
+      limits: { minUniformBufferOffsetAlignment: 256 },
+      queue: { writeBuffer() {}, submit() {} },
+      createShaderModule: ({ label }: { label?: string }) => ({ label: label ?? '' }),
+      createBindGroupLayout: (descriptor: Layout) => descriptor,
+      createPipelineLayout: ({ bindGroupLayouts }: { bindGroupLayouts: Layout[] }) => ({ group: bindGroupLayouts[0]! }),
+      async createRenderPipelineAsync(descriptor: { layout: { group: Layout }; vertex: { module: { label: string } } }) {
+        const shader = descriptor.vertex.module.label;
+        const bound = descriptor.layout.group.entries[0]?.buffer?.minBindingSize ?? 0;
+        if (bound < (needs[shader] ?? 0)) throw new Error(`${shader} reads ${needs[shader]} bytes, the layout binds ${bound}`);
+        pipelines.push({ shader, group: descriptor.layout.group });
+        return {};
+      },
+      createBuffer: ({ label }: { label?: string }) => ({ label: label ?? '', destroy() {} }),
+      createBindGroup(descriptor: { layout: Layout; entries: { resource: { buffer?: { label: string }; size?: number } }[] }) {
+        const resource = descriptor.entries[0]!.resource;
+        groups.push({ buffer: resource.buffer?.label ?? '', layout: descriptor.layout, size: resource.size ?? 0 });
+        return {};
+      },
+      createTexture: () => ({ createView: () => ({}), destroy() {} }),
+      createCommandEncoder: () => ({}),
+      destroy() {},
+    };
+    return { device: device as unknown as GpuDeviceLike, pipelines, groups };
+  }
+
+  it('bind each uniform block at its full size, so WebGPU accepts the accessories\' pipelines', async () => {
+    const fake = checkingDevice();
+    const backend = await WebGpuBackend.create(fake.device, 'bgra8unorm');
+    const canvas = { className: '', setAttribute() {}, getContext: () => null };
+    backend.createSurface({ createElement: () => canvas } as unknown as Document);
+    const accessoryGroup = fake.groups.find((group) => group.buffer === 'avatar accessories')!;
+    expect(accessoryGroup.size).toBe(ACCESSORY_FLOATS * 4);
+    expect(accessoryGroup.layout).toBe(fake.pipelines.find((pipeline) => pipeline.shader === 'avatar accessory')!.group);
+    const bodyGroup = fake.groups.find((group) => group.buffer === 'avatar body')!;
+    expect(bodyGroup.layout).toBe(fake.pipelines.find((pipeline) => pipeline.shader === 'avatar body')!.group);
+    backend.dispose();
   });
 });
 
