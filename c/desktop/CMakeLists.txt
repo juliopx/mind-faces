@@ -7,7 +7,7 @@
 #               target_link_libraries(app PRIVATE mind_faces::mind_faces)
 # Installed:    cmake --install build --prefix <prefix>, then find_package(mind_faces CONFIG REQUIRED)
 cmake_minimum_required(VERSION 3.16)
-project(mind_face VERSION 0.1.1 LANGUAGES C) # x-release-please-version
+project(mind_face VERSION 0.2.0 LANGUAGES C) # x-release-please-version
 
 # Tests and examples by default only when this folder is the top-level project.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
