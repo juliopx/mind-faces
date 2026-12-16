@@ -2,7 +2,7 @@
 # ESP_PLATFORM). Its build name is juliopx__mind_faces; REQUIRES mind_faces also finds it. The headers keep
 # their names (mind_cubo.h, mind_cubo_anim.h, mind_cubo_lvgl.h). LVGL is not a dependency: the LVGL glue
 # (mind_cubo_lvgl.h) is compiled only when the app's build has LVGL 9 (lvgl/lvgl), and the core needs none.
-version: "0.1.1" # x-release-please-version
+version: "0.2.0" # x-release-please-version
 description: "Mind's animated faces: a portable C99 software renderer with no heap allocation, the face's motion, 14 avatar shapes, and an optional LVGL 9 widget."
 url: "https://juliopx.github.io/mind-faces/"
 repository: "https://github.com/juliopx/mind-faces.git"

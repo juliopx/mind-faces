@@ -7,7 +7,7 @@
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
-    "mind-faces": "0.1.1"
+    "mind-faces": "0.2.0"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
