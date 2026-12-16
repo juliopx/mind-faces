@@ -70,6 +70,19 @@ describe('the face accessories on the web', () => {
     expect(half()).not.toBe(still);
   });
 
+  it('tilt the glasses on a dazed face without flattening them: every coefficient keeps its digits', async () => {
+    const { root, view } = setup({ glyph: 'x_x', accessories: { eyes: { id: 'gafas' } } });
+    await settle();
+    for (let i = 0; i < 120; i++) view.draw(frame());
+    const matrix = root.querySelector('.cube-acc-eyes > g')!.getAttribute('transform')!;
+    const [a, b, c, d] = matrix.slice('matrix('.length, -1).split(',').map(Number);
+    // a turn, as drawn: cos and sin of the dazed tilt, the lens neither squashed nor stretched
+    expect(a).toBeCloseTo(d!, 3);
+    expect(b).toBeCloseTo(-c!, 3);
+    expect(Math.hypot(a!, b!)).toBeCloseTo(1, 2);
+    expect(Math.abs(b!)).toBeGreaterThan(0.1);
+  });
+
   it('ignore a body accessory and a value that says the same again', () => {
     const { root, view } = setup({ accessories: { head: { id: 'copa' } } });
     expect(root.querySelector('.cube-acc-eyes')!.childElementCount).toBe(0);
