@@ -252,7 +252,8 @@ export class FacePlane {
       faceAccessoryParts(slot.id, pose, look).forEach((part, i) => {
         const nodes = slot.parts[i];
         if (!nodes) return;
-        this.writer.put(nodes.group, 'transform', `matrix(${part.matrix.map(num).join(',')})`);
+        // not map(num): map would hand num each coefficient's index as its digits
+        this.writer.put(nodes.group, 'transform', `matrix(${part.matrix.map((v) => num(v)).join(',')})`);
         part.shapes.forEach(({ shape }, j) => {
           const node = nodes.nodes[j];
           if (!node) return;
