@@ -647,41 +647,45 @@ static void test_frame_wake(void)
 }
 
 /* Whether whole frames are too slow for the rate asked (mc_frame_slow): what the drawing task goes by
- * to draw a fast move as drafts. */
+ * to draw a fast move as drafts. Times in microseconds, against a period of 40 ms. */
 static void test_frame_slow(void)
 {
-    uint8_t v = 0;
+    enum { P = 40000 };
+    uint8_t run = 0;
     bool slow = false;
-    slow = mc_frame_slow(slow, &v, 20000, 40000);
-    CHECK(!slow, "a whole frame within the period: no drafts");
-    slow = mc_frame_slow(slow, &v, 40000, 40000);
-    CHECK(!slow, "exactly the period: still in time");
-    slow = mc_frame_slow(slow, &v, 48000, 40000);
-    CHECK(!slow && v == 0, "up to a quarter over the period: it keeps what it held (fast)");
-    slow = mc_frame_slow(slow, &v, 61000, 40000);
-    CHECK(!slow && v == 1, "one frame far over the period: not yet (something else may have delayed it)");
-    slow = mc_frame_slow(slow, &v, 30000, 40000);
-    CHECK(!slow && v == 0, "a frame in time after it: the count starts again");
-    slow = mc_frame_slow(slow, &v, 61000, 40000);
-    slow = mc_frame_slow(slow, &v, 45000, 40000);
-    CHECK(!slow && v == 0, "a near one between two slow ones: the count starts again too");
-    slow = mc_frame_slow(slow, &v, 61000, 40000);
-    slow = mc_frame_slow(slow, &v, 75000, 40000);
-    CHECK(slow, "two in a row far over the period: slow, drafts from now on");
-    slow = mc_frame_slow(slow, &v, 61000, 40000);
-    CHECK(slow, "and it stays slow while they are");
-    slow = mc_frame_slow(slow, &v, 50000, 40000);
-    CHECK(slow, "a quarter over the period: it keeps what it held (slow)");
-    slow = mc_frame_slow(slow, &v, 50001, 40000);
-    CHECK(slow, "a hair more: slow");
-    slow = mc_frame_slow(slow, &v, 39000, 40000);
-    CHECK(!slow && v == 0, "one whole frame in time: fast again at once");
-    slow = mc_frame_slow(slow, &v, 61000, 33000);
-    slow = mc_frame_slow(slow, &v, 41000, 33000);
-    CHECK(!slow, "against a shorter period, 41 ms is only near");
-    slow = mc_frame_slow(slow, &v, 42000, 33000);
-    slow = mc_frame_slow(slow, &v, 42000, 33000);
-    CHECK(slow, "and 42 ms twice is slow");
+#define WHOLE(us) (slow = mc_frame_slow(slow, &run, MC_FRAME_WHOLE, (us), (us) - 5000, P))
+#define DRAFT(draw) (slow = mc_frame_slow(slow, &run, MC_FRAME_DRAFT, (draw) + 8000, (draw), P))
+#define PART() (slow = mc_frame_slow(slow, &run, MC_FRAME_PART, 20000, 18000, P))
+    CHECK(!WHOLE(20000) && !WHOLE(40000), "whole frames in time: no drafts");
+    CHECK(!WHOLE(50000) && run == 0, "up to a quarter over the period: still none, and not counted");
+    CHECK(!WHOLE(61000) && !WHOLE(75000) && run == 2, "two whole frames far over the period: not yet");
+    CHECK(!PART() && run == 2, "a frame of the face's rows between them tells nothing");
+    CHECK(!WHOLE(30000) && run == 0, "one in time: the count starts again");
+    CHECK(!WHOLE(93000) && !WHOLE(272000) && !WHOLE(20000) && !WHOLE(84000) && run == 1,
+          "late frames now and then (the device busy) are not three in a row");
+    CHECK(!WHOLE(61000) && WHOLE(75000) && run == 0, "three in a row far over the period: drafts");
+    CHECK(DRAFT(40000) && DRAFT(36000) && run == 0, "drafts that take about the period: a whole frame would not fit, drafts stay");
+    CHECK(WHOLE(61000) && WHOLE(45000), "a whole frame after the move, late or nearly in time: still slow");
+    CHECK(DRAFT(20001) && run == 0, "a draft a hair over half the period: not quick");
+    for (int i = 0; i < 7; i++) DRAFT(11000);
+    CHECK(slow && run == 7, "seven quick drafts in a row: not yet");
+    CHECK(DRAFT(25000) && run == 0 && DRAFT(11000), "a slower one among them starts the count again");
+    for (int i = 0; i < 6; i++) DRAFT(11000);
+    CHECK(slow && !DRAFT(20000) && run == 0, "eight quick drafts in a row: a whole frame fits, whole frames again");
+    CHECK(!DRAFT(11000) && !DRAFT(40000), "a draft while not slow (the last of a move) tells nothing");
+    WHOLE(61000); WHOLE(61000); WHOLE(61000);
+    CHECK(slow && !WHOLE(39000), "slow, and one whole frame in time: whole frames at once");
+#undef WHOLE
+#undef DRAFT
+#undef PART
+    run = 0;
+    CHECK(!mc_frame_slow(false, &run, MC_FRAME_WHOLE, 41250, 40000, 33000) && run == 0
+          && !mc_frame_slow(false, &run, MC_FRAME_WHOLE, 41251, 40000, 33000) && run == 1,
+          "against a period of 33 ms, 41.25 ms is within a quarter over it and a hair more is late");
+    run = 0;
+    CHECK(mc_frame_slow(true, &run, MC_FRAME_DRAFT, 20000, 16501, 33000) && run == 0
+          && mc_frame_slow(true, &run, MC_FRAME_DRAFT, 20000, 16500, 33000) && run == 1,
+          "and a draft of 16.5 ms is quick, a hair more is not");
 }
 
 static void test_swap_threads(void)

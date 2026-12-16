@@ -277,7 +277,7 @@ static void thread_task(void *arg)
     bool taken = false;                              /* this frame's scene was taken as the last one was shown */
     bool spin = false;
     bool slow = false;                               /* whole frames do not reach the rate asked (mc_frame_slow) */
-    uint8_t slow_votes = 0;
+    uint8_t slow_run = 0;
     uint32_t slow_of = 0;                            /* ... of what: the avatar, what it wears and that rate */
     uint32_t avatars = 0;
     float dt = 0;
@@ -318,7 +318,7 @@ static void thread_task(void *arg)
         const uint32_t period_us = 1000u * (th.fastest ? th.fastest : th.period);
         const mind_cubo_dress_t *d = &scene.dress;
         const uint32_t of = ((avatars * 31u + d->eyes) * 31u + d->face) * 961u + d->head * 31u + d->neck + period_us * 29791u;
-        if (of != slow_of) { slow_of = of; slow = false; slow_votes = 0; }
+        if (of != slow_of) { slow_of = of; slow = false; slow_run = 0; }
         mind_cubo_swap_set_draft(sw, slow ? draft_px : 0);
         bool drawn = mind_cubo_swap_prepare(sw, &scene, glyph, whole_px);
         const int kind = drawn ? mc_frame_kind() : MC_FRAME_PART;
@@ -359,8 +359,8 @@ static void thread_task(void *arg)
         }
         int64_t c3 = esp_timer_get_time();
         uint32_t tot = US(c0, c3);
-        /* a whole frame says whether the rate asked is within reach without drafts */
-        if (kind == MC_FRAME_WHOLE) slow = mc_frame_slow(slow, &slow_votes, tot, period_us);
+        /* each whole frame and each draft says whether the rate asked is within reach without drafts */
+        if (drawn) slow = mc_frame_slow(slow, &slow_run, kind, tot, US(c1, c2), period_us);
         st.ticks++; st.drawn += drawn; st.drafts += kind == MC_FRAME_DRAFT; st.us_wait += US(c0, c1); st.us_render += US(c1, c2); st.us_present += US(c2, c3);
         st.us_prepare += US(c1, c1p); st.us_lock += US(c2, c2l); st.us_unlock += US(c2u, c3);
         if (tot > st.us_max) st.us_max = tot;

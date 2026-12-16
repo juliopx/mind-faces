@@ -193,11 +193,20 @@ uint32_t mc_frame_chain(uint32_t now, uint32_t wake, uint32_t period)
     return now - wake < 2 * period ? wake + period : now - period;
 }
 
-bool mc_frame_slow(bool slow, uint8_t *votes, uint32_t us, uint32_t period_us)
+bool mc_frame_slow(bool slow, uint8_t *run, int kind, uint32_t us, uint32_t draw_us, uint32_t period_us)
 {
-    if (us <= period_us) { *votes = 0; return false; }                    /* in time: fast, at once */
-    if (us <= period_us + period_us / 4) { *votes = 0; return slow; }     /* near: what it held */
-    if (slow || ++*votes < 2) return slow;
-    *votes = 0;
-    return true;
+    if (kind == MC_FRAME_WHOLE) {
+        if (us <= period_us) { *run = 0; return false; }                   /* in time: whole frames */
+        if (slow || us <= period_us + period_us / 4) { *run = 0; return slow; }
+        if (++*run < 3) return false;                                      /* late, but not yet three in a row */
+        *run = 0;
+        return true;
+    }
+    if (kind == MC_FRAME_DRAFT && slow) {
+        if (draw_us * 2 > period_us) { *run = 0; return true; }            /* a whole one would not fit */
+        if (++*run < 8) return true;
+        *run = 0;
+        return false;
+    }
+    return slow;
 }

@@ -44,10 +44,13 @@ void mind_cubo_lv_set_hold(float px);
 /** Draft frames while the face moves fast (opt-in; 0: never), for `mind_cubo_lv_thread_start`: a frame
  *  that moves more than `px` pixels from the last is drawn at half its size and stretched with a
  *  bilinear filter, and the first one after the move is drawn whole (`mind_cubo_swap_set_draft`).
- *  Only where it is needed: the task times its whole frames, and while they keep up with the rate
+ *  Only where it is needed: the task times its frames. While whole frames keep up with the rate
  *  asked (`mind_cubo_lv_thread_fastest`; within a quarter of its period) every frame is drawn whole,
- *  so a bare shape turns sharp and one with accessories, too slow for that, in drafts. Another
- *  avatar, other accessories or another rate are timed again, from whole frames. */
+ *  so a bare shape turns sharp; three whole frames in a row slower than that and fast moves are
+ *  drawn as drafts, as with accessories. Drafts are timed too: quick enough for a whole frame to fit
+ *  (drawn in half a period, eight in a row) and it goes back to whole frames, so a move that began
+ *  while the device was busy with something else (a radio starting) does not stay in drafts. Another
+ *  avatar, other accessories or another rate start from whole frames. */
 void mind_cubo_lv_set_draft(float px);
 
 /** An LVGL timer that ticks `anim` by the real elapsed time and renders it every `period_ms`. */
