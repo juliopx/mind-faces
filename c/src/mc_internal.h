@@ -384,13 +384,19 @@ uint32_t mc_frame_wake(uint32_t now, uint32_t wake, uint32_t period);
  *  the one asked; a frame far behind is followed by a period's worth of that, not by a burst. */
 uint32_t mc_frame_chain(uint32_t now, uint32_t wake, uint32_t period);
 /* The drawing task's: whether whole frames are too slow for the rate asked, so that a fast move is
- * worth drawing as drafts. A whole frame took `us` of work; `*best_us` keeps the quickest of the
- * `*seen` so far (both 0 to start again: another avatar, other accessories, another rate). Slow: from
- * the third whole frame on, while even the quickest took over a period and a quarter (a fifth of the
- * rate lost). The quickest, because whatever else the device is doing (a radio that starts, the
- * screen's refresh) only ever makes a frame longer: a frame that kept up once shows that this drawing
- * can, and a few late ones must not turn a sharp move into drafts. */
-bool mc_frame_slow(uint32_t *best_us, uint8_t *seen, uint32_t us, uint32_t period_us);
+ * worth drawing as drafts. `slow` is what it held and `*run` counts the frames in a row that say
+ * otherwise (0 to start again: another avatar, other accessories, another rate). Each frame drawn
+ * tells, by its kind (mc_frame_kind): `us` is all its work and `draw_us` the drawing alone, against
+ * a period of `period_us`.
+ * - A whole frame in time: whole frames, at once. Over a period and a quarter (a fifth of the rate
+ *   lost): slow at the third in a row, since something else may make a frame or two late (a radio
+ *   that starts). Between the two: what it held.
+ * - A draft, while slow: it keeps measuring, since no whole frame is drawn during a move. Drawn in
+ *   half a period or less, a whole frame (measured: 1.3 to 2.2 times a draft) would fit: whole
+ *   frames again at the eighth such draft in a row. So a move that began in drafts because the
+ *   device was busy turns sharp again once it is not; a drawing slow in itself never gets there.
+ * - Any other frame (the face's rows alone) tells nothing. */
+bool mc_frame_slow(bool slow, uint8_t *run, int kind, uint32_t us, uint32_t draw_us, uint32_t period_us);
 /* How the frame just prepared is drawn: its whole box at its whole size, a draft of it, or only the
  * rows where the face changed. */
 enum { MC_FRAME_PART, MC_FRAME_WHOLE, MC_FRAME_DRAFT };
