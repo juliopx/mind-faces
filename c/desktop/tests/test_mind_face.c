@@ -389,6 +389,22 @@ static void test_dirty_rect(mind_face_body body)
     free(prev);
 }
 
+/* A host texture starts undefined: the first frame's rectangle is the whole square, sharp or blurred. */
+static void test_first_rect(void)
+{
+    const int size = 200;
+    for (int blur = 0; blur <= 4; blur += 4)
+        for (int body = 0; body < 2; body++) {
+            mind_face *f = make(size, 1, (mind_face_body)body, blur);
+            int x = -1, y = -1, w = 0, h = 0;
+            const int changed = mind_face_advance(f, 16.0f);
+            const int has = mind_face_dirty_rect(f, &x, &y, &w, &h);
+            CHECK(changed && has && x == 0 && y == 0 && w == size && h == size,
+                  "body %d blur %d: the first frame reports the whole square, got %d,%d %dx%d", body, blur, x, y, w, h);
+            mind_face_destroy(f);
+        }
+}
+
 static void test_calls(void)
 {
     mind_face *f = make(128, 1, MIND_FACE_BODY_FLAT, 0);
@@ -658,6 +674,7 @@ int main(void)
     test_blur_average(MIND_FACE_MAX_BLUR);
     test_dirty_rect(MIND_FACE_BODY_FLAT);
     test_dirty_rect(MIND_FACE_BODY_MESH);
+    test_first_rect();
     test_accessories();
     test_face_accessories();
     test_body_accessories();
