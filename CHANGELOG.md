@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/juliopx/mind-faces/compare/v0.2.0...v0.2.1) (2026-12-19)
+
+
+### Bug fixes
+
+* **c:** report the whole square on the desktop library's first frame ([#49](https://github.com/juliopx/mind-faces/issues/49)) ([f9e4f73](https://github.com/juliopx/mind-faces/commit/f9e4f7330aac9f756c614b6e4f7d220ef86bff68))
+
 ## [0.2.0](https://github.com/juliopx/mind-faces/compare/v0.1.1...v0.2.0) (2026-12-16)
 
 
