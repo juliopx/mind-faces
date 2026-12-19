@@ -110,6 +110,9 @@ mind_face *mind_face_create(const mind_face_config *config)
     f->size = config->size;
     f->out = target_of(pixels, f->size);
     f->blur = 1;
+    /* a host texture starts undefined: the first frame reports the whole square, so an app that uploads
+     * only the dirty rectangle also writes the transparent pixels around the face */
+    f->drawn = (rect_t){0, 0, f->size, f->size};
     f->mesh_body = config->body == MIND_FACE_BODY_MESH;
     if (f->mesh_body) {
         /* bare: a head or neck accessory grows it (dress) */

@@ -154,7 +154,8 @@ int mind_face_set_motion_blur(mind_face *face, int samples);
 /* ── Frames ───────────────────────────────────────────────────────────────────────────────── */
 
 /** Moves the face on by dt milliseconds (at most 50 per call) and draws it. Returns 1 when the pixels
- *  changed; then mind_face_dirty_rect reports a rectangle (it returns 1). */
+ *  changed; then mind_face_dirty_rect reports a rectangle (it returns 1). The first frame's is the whole
+ *  square, so uploading only the rectangle also fills a new texture. */
 int mind_face_advance(mind_face *face, float dt_ms);
 
 const uint8_t *mind_face_pixels(const mind_face *face);
