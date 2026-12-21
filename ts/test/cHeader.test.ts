@@ -20,6 +20,7 @@ import * as cubePalette from '../src/cube/cubePalette.js';
 import * as cubeRig from '../src/cube/cubeRig.js';
 import * as cubeRoll from '../src/cube/cubeRoll.js';
 import * as avatarAccessories from '../src/core/avatarAccessories.js';
+import * as avatarFraming from '../src/core/avatarFraming.js';
 import * as avatarShapes from '../src/core/avatarShapes.js';
 import * as accessoryFace from '../src/cube/accessoryFace.js';
 import * as accessoryMount from '../src/cube/accessoryMount.js';
@@ -328,6 +329,15 @@ const EXCLUDED: Record<string, { module: object; why: Record<string, string> }> 
     why: { CUBE_PASTEL: 'the cube\'s pastels: MF_AVATAR_DEFAULT_PALETTE\'s body column (palette.test.ts holds them equal), not written twice' },
   },
   'core/avatarAccessories': { module: avatarAccessories, why: {} },
+  'core/avatarFraming': {
+    module: avatarFraming,
+    why: {
+      UNFRAMED: 'the TypeScript view\'s identity framing; the C engine starts from zoom 1, drop 0',
+      FRAMING_REFERENCE: 'what the table was derived against (tools/avatarFraming.ts), already in its numbers',
+      FRAMING_REACH: 'a limit the table was derived with (tools/avatarFraming.ts), already in its numbers',
+      FRAMING_HAT_TOP: 'a limit the table was derived with (tools/avatarFraming.ts), already in its numbers',
+    },
+  },
   'cube/accessoryMount': {
     module: accessoryMount,
     why: {

@@ -2407,7 +2407,7 @@ static void test_accessory_pools(void)
 /* The body accessories drawn with the mesh (mc_mesh.c, mc_body_dress): every one on every shape is
  * drawn (its colours on screen, the band lists fitting); an undressed frame is the same with the larger
  * work memory as without; with too little for them the dress is not drawn, nor the view zoomed; a head
- * accessory zooms the view to MF_ACCESSORY_VIEW_ZOOM and lowers it by MF_ACCESSORY_VIEW_DROP; and where
+ * accessory frames the view with the shape's head row of MF_AVATAR_FRAMING; and where
  * a hat meets the body the pixels are shared between the two colours. */
 static void test_body_accessories(void)
 {
@@ -2474,22 +2474,28 @@ static void test_body_accessories(void)
     CHECK(differs == 0, "an undressed frame does not change with the room for the accessories (%d differ)", differs);
     CHECK(dressed_small == 0, "without the room for them, the body accessories are not drawn nor the view zoomed (%d drawn)", dressed_small);
 
-    /* the zoom: the cube's lowest pixel at rest, bare and with a hat (its bottom corner: c + h, and
-     * c + drop + zoom h) */
+    /* the framing: the ball's lowest pixel at rest, bare and with a woolly hat (c + zoom h bare, and
+     * c + drop + zoom' h with the hat) */
     {
         mind_cubo_scene_t sc;
         mind_cubo_scene_rest(&sc, MIND_CUBO_IDLE);
         memcpy(sc.colour, MESH_BASE, sizeof sc.colour);
-        mind_cubo_set_avatar(NULL, 0, work, need);
+        mind_cubo_set_avatar(NULL, 1, work, need);
         int low[2] = {0, 0};
+        const int gorro = mind_cubo_accessory_index("gorro");
+        float zoom[2], drop[2];
+        mc_avatar_view(-1, &zoom[0], &drop[0]);
+        mc_avatar_view(gorro, &zoom[1], &drop[1]);
+        CHECK(zoom[0] > 1.05f && zoom[1] < zoom[0] && zoom[1] > 0.9f && drop[0] == 0 && drop[1] > 5,
+              "the ball is framed to the cube's size, and makes room for a woolly hat (%.3f; %.3f, %.2f)", zoom[0], zoom[1], drop[1]);
         for (int hat = 0; hat < 2; hat++) {
-            if (hat) { sc.dress.head = (uint8_t)(mind_cubo_accessory_index("boina") + 1); memcpy(sc.dress.head_rgb, RGB, sizeof RGB); }
+            if (hat) { sc.dress.head = (uint8_t)(gorro + 1); memcpy(sc.dress.head_rgb, RGB, sizeof RGB); }
             mesh_render(&sc, &gl, a, MIND_CUBO_RGB888);
             for (int y = 0; y < MB; y++)
                 for (int x = 0; x < MB; x++) if (a[3 * ((size_t)y * MB + x) + 2] > 100) low[hat] = y;
         }
-        const float c = MB / 2.0f, k = MB / 100.0f, want = c + MF_ACCESSORY_VIEW_DROP * k + MF_ACCESSORY_VIEW_ZOOM * ((float)low[0] + 0.5f - c);
-        CHECK(fabsf((float)low[1] + 0.5f - want) < 1.5f, "a hat zooms the view out and lowers it: the bottom at %d px, %.1f wanted (bare %d)",
+        const float c = MB / 2.0f, k = MB / 100.0f, want = c + drop[1] * k + zoom[1] / zoom[0] * ((float)low[0] + 0.5f - c);
+        CHECK(fabsf((float)low[1] + 0.5f - want) < 1.5f, "a hat reframes the view: the bottom at %d px, %.1f wanted (bare %d)",
               low[1], want, low[0]);
         /* where the beret meets the body, pixels shared between them (mc_body_mix) */
         uint16_t *cells = mc_body_cells_take();
@@ -3612,8 +3618,8 @@ static bool avatar_eyes(const uint8_t *rgb, float c[2][2])
 }
 
 /* The face layout: on each shape at rest the eyes sit as its row says, against the cube's: their
- * spacing times its scale, their height times its scale plus its drop (the face plane faces the
- * viewer at rest, so only the perspective's fraction of a pixel is left). */
+ * spacing times its scale, their height times its scale plus its drop, all of it at the shape's framing
+ * (the face plane faces the viewer at rest, so only the perspective's fraction of a pixel is left). */
 static void test_avatar_face(void)
 {
     const bool was_on = mc_body_colours() != NULL;
@@ -3637,8 +3643,10 @@ static void test_avatar_face(void)
         if (s == 0) { memcpy(cube, e, sizeof e); continue; }
         const mc_avatar_shape_t *sh = mc_avatar_shape(s);
         const float c = MB / 2.0f;
-        const float want_gap = (cube[1][0] - cube[0][0]) * sh->face_s;
-        const float want_y = c + ((cube[0][1] + cube[1][1]) / 2 - c) * sh->face_s + sh->face_y * k;
+        float zoom, drop;
+        mc_avatar_view(-1, &zoom, &drop); /* the shape's framing: all of it at its zoom about the centre */
+        const float want_gap = (cube[1][0] - cube[0][0]) * sh->face_s * zoom;
+        const float want_y = c + (((cube[0][1] + cube[1][1]) / 2 - c) * sh->face_s + sh->face_y * k) * zoom + drop * k;
         const double dg = fabs((e[1][0] - e[0][0]) - want_gap), dy = fabs((e[0][1] + e[1][1]) / 2 - want_y);
         if (dg > worst) worst = dg;
         if (dy > worst) worst = dy;

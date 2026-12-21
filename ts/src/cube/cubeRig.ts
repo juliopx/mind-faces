@@ -209,7 +209,7 @@ export const cssRotate3d = ({ axis, angle }: FaceTurn): string =>
  *  perspective and turn, with the spin's wobble on top. The spin's wobble only turns the plane: it does
  *  not move it round the cube the way the head's own turn does. A roll's wobble (motion v2, `turn`)
  *  turns the plane on the left of the head and carries it with it, as the prototype does. `view` (a
- *  head accessory's framing, `accessoryView`) draws all of it at its zoom about the box's centre and
+ *  avatar's framing, `avatarView`) draws all of it at its zoom about the box's centre and
  *  lowers it by its drop (box units): the plane is centred on its own centre, half its size from the
  *  box's, so the zoom about the box's centre is a shift of (1 − zoom) × 50 % of the plane first. */
 export function facePlaneTransform(

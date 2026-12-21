@@ -493,8 +493,6 @@
 #define MF_ACCESSORY_DARKEN_OWN (0.2) /* ACCESSORY_DARKEN.own: the lightness an accessory's dark colour loses (HSL, times 1 - this) */
 #define MF_ACCESSORY_DARKEN_TINTED (0.25) /* ACCESSORY_DARKEN.tinted: the same, for a tinted accessory */
 #define MF_ACCESSORY_TINT_ACCENT_WHITE (0.55) /* ACCESSORY_TINT_ACCENT_WHITE: how far toward white the body's colour goes for a tinted accessory's accent */
-#define MF_ACCESSORY_VIEW_ZOOM (0.8f) /* HEAD_ACCESSORY_VIEW.zoom: the whole view's scale about the box's centre while a head accessory is worn */
-#define MF_ACCESSORY_VIEW_DROP (3.5f) /* HEAD_ACCESSORY_VIEW.drop: box units: how far the view is lowered then */
 /* AVATAR_ACCESSORY_TABLE: row i is core/avatarAccessories.ts AVATAR_ACCESSORIES[i] (the watch stores i); slot: one of ACCESSORY_SLOTS (its index is the slot's); main and accent: the default colours (the accent is the main one when the accessory has one colour) */
 /* X(id, slot, main, accent) */
 #define MF_AVATAR_ACCESSORIES(X) \
@@ -512,6 +510,27 @@
   X("bigotito", FACE, 0x3c2a22u, 0x3c2a22u) \
   X("pajarita", NECK, 0xd4485au, 0xd4485au) \
   X("bufanda", NECK, 0xe5604cu, 0xf6e8d3u)
+
+/* ── The framing (core/avatarFraming.ts) ── */
+
+#define MF_AVATAR_HEAD_ACCESSORY_COUNT (6) /* core/avatarFraming.ts HEAD_ACCESSORIES.length: the head accessories, in MF_AVATAR_ACCESSORIES order: a framing row's columns */
+/* AVATAR_FRAMING: row i is MF_AVATAR_SHAPES row i; zoom: the whole view's scale about the box's centre, bare; then, for each head accessory, the zoom and the drop (box units, down) while it is worn */
+/* X(id, zoom, copa_zoom, copa_drop, gorro_zoom, gorro_drop, boina_zoom, boina_drop, corona_zoom, corona_drop, lazo_zoom, lazo_drop, brote_zoom, brote_drop) */
+#define MF_AVATAR_FRAMING(X) \
+  X(CUBO, 1.0f, 1.0f, 2.0f, 1.0f, 4.8f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f) \
+  X(BOLA, 1.058f, 1.025f, 8.74f, 0.959f, 10.99f, 1.058f, 0.0f, 1.058f, 3.32f, 1.058f, 0.0f, 1.058f, 6.7f) \
+  X(COJIN, 0.973f, 0.941f, 5.39f, 0.887f, 7.6f, 0.973f, 0.0f, 0.973f, 0.0f, 0.973f, 0.0f, 0.973f, 2.44f) \
+  X(MALVAVISCO, 1.058f, 0.995f, 7.55f, 0.918f, 10.37f, 1.058f, 0.56f, 1.058f, 3.53f, 1.058f, 0.0f, 1.037f, 6.03f) \
+  X(GOMINOLA, 1.109f, 1.008f, 2.28f, 0.985f, 3.23f, 1.109f, 0.0f, 1.084f, 0.0f, 1.109f, 0.0f, 1.027f, 1.47f) \
+  X(GOTA, 1.232f, 1.077f, 3.52f, 1.136f, 1.27f, 1.2f, 0.0f, 1.172f, 0.0f, 1.232f, 0.0f, 1.087f, 3.13f) \
+  X(NUBE, 1.05f, 0.971f, 3.31f, 0.919f, 5.47f, 1.05f, 0.0f, 1.05f, 0.0f, 1.05f, 0.0f, 1.05f, 0.0f) \
+  X(KONPEITO, 1.212f, 1.072f, 8.03f, 1.014f, 9.98f, 1.212f, 0.05f, 1.194f, 3.93f, 1.212f, 0.0f, 1.161f, 5.06f) \
+  X(TETRA, 1.018f, 0.891f, 5.5f, 0.907f, 4.8f, 1.018f, 0.0f, 0.957f, 2.63f, 1.018f, 0.0f, 0.916f, 4.4f) \
+  X(PIRAMIDE, 0.955f, 0.925f, 4.48f, 0.873f, 6.7f, 0.955f, 0.0f, 0.955f, 0.0f, 0.955f, 0.0f, 0.955f, 0.03f) \
+  X(PRISMATRI, 1.296f, 1.065f, 7.86f, 1.019f, 9.42f, 1.224f, 2.46f, 1.161f, 4.6f, 1.296f, 0.0f, 1.098f, 6.72f) \
+  X(PRISMAHEX, 1.083f, 0.968f, 5.87f, 0.889f, 8.96f, 1.079f, 1.48f, 1.049f, 2.67f, 1.083f, 0.0f, 1.007f, 4.34f) \
+  X(OCTAEDRO, 1.005f, 0.94f, 6.99f, 0.922f, 7.67f, 1.005f, 0.0f, 1.005f, 4.26f, 1.005f, 0.0f, 0.966f, 5.96f) \
+  X(TETRAKONPEITO, 1.017f, 0.875f, 6.14f, 0.866f, 6.51f, 0.999f, 0.76f, 0.937f, 3.46f, 1.017f, 0.0f, 0.898f, 5.16f)
 
 /* ── The body accessories' mounts (cube/accessoryMount.ts) ── */
 

@@ -21,11 +21,12 @@ import {
   HOP_MOTION, HOP_SQUASH, HOP_SQUASH_FADE, HOP_WOBBLE_RAD, SPIN_TURN_BULGE, SPIN_TURN_JITTER, SPIN_TURN_MIN_MS,
 } from '../src/core/motionConstants.js';
 import {
-  ACCESSORY_DARKEN, ACCESSORY_PARTS_MAX, ACCESSORY_SLOTS, HEAD_ACCESSORY_VIEW, ACCESSORY_TINT_ACCENT_WHITE, AVATAR_ACCESSORIES, AVATAR_ACCESSORY_TABLE,
+  ACCESSORY_DARKEN, ACCESSORY_PARTS_MAX, ACCESSORY_SLOTS, ACCESSORY_TINT_ACCENT_WHITE, AVATAR_ACCESSORIES, AVATAR_ACCESSORY_TABLE,
 } from '../src/core/avatarAccessories.js';
 import { AVATAR_SHAPES } from '../src/core/avatarShapes.js';
 import { GAMUT_SEARCH, SRGB_CHROMA_CEILING } from '../src/core/oklab.js';
 import { AVATAR_SHAPE_TABLE } from '../src/avatar/shapes.js';
+import { AVATAR_FRAMING, HEAD_ACCESSORIES } from '../src/core/avatarFraming.js';
 import { AVATAR_STATES, DEFAULT_PALETTE } from '../src/core/palette.js';
 import {
   BABBLE_COMMA_CHANCE, BABBLE_CONSONANTS, BABBLE_MAX_SYLLABLES, BABBLE_STOP_CHANCE, BABBLE_VOWELS,
@@ -589,14 +590,24 @@ export function cConstants(): CGroup[] {
         double('ACCESSORY_DARKEN_OWN', ACCESSORY_DARKEN.own, 'ACCESSORY_DARKEN.own', 'the lightness an accessory\'s dark colour loses (HSL, times 1 - this)'),
         double('ACCESSORY_DARKEN_TINTED', ACCESSORY_DARKEN.tinted, 'ACCESSORY_DARKEN.tinted', 'the same, for a tinted accessory'),
         double('ACCESSORY_TINT_ACCENT_WHITE', ACCESSORY_TINT_ACCENT_WHITE, 'ACCESSORY_TINT_ACCENT_WHITE', 'how far toward white the body\'s colour goes for a tinted accessory\'s accent'),
-        float('ACCESSORY_VIEW_ZOOM', HEAD_ACCESSORY_VIEW.zoom, 'HEAD_ACCESSORY_VIEW.zoom', 'the whole view\'s scale about the box\'s centre while a head accessory is worn'),
-        float('ACCESSORY_VIEW_DROP', HEAD_ACCESSORY_VIEW.drop, 'HEAD_ACCESSORY_VIEW.drop', 'box units: how far the view is lowered then'),
         table('AVATAR_ACCESSORIES', ['id', 'slot', 'main', 'accent'],
           AVATAR_ACCESSORIES.map((id) => {
             const row = AVATAR_ACCESSORY_TABLE[id];
             return [str(id), ident(row.slot), { type: 'colour', value: hex(row.main) }, { type: 'colour', value: hex(row.accent) }];
           }), 'AVATAR_ACCESSORY_TABLE',
           'row i is core/avatarAccessories.ts AVATAR_ACCESSORIES[i] (the watch stores i); slot: one of ACCESSORY_SLOTS (its index is the slot\'s); main and accent: the default colours (the accent is the main one when the accessory has one colour)'),
+      ],
+    },
+    {
+      title: 'The framing', file: 'core/avatarFraming.ts', entries: [
+        int('AVATAR_HEAD_ACCESSORY_COUNT', HEAD_ACCESSORIES.length, 'core/avatarFraming.ts HEAD_ACCESSORIES.length', 'the head accessories, in MF_AVATAR_ACCESSORIES order: a framing row\'s columns'),
+        table('AVATAR_FRAMING', ['id', 'zoom', ...HEAD_ACCESSORIES.flatMap((h) => [`${h}_zoom`, `${h}_drop`])],
+          AVATAR_SHAPES.map((id) => {
+            const row = AVATAR_FRAMING[id];
+            const f = (value: number): CCell => ({ type: 'float', value });
+            return [ident(id), f(row.zoom), ...HEAD_ACCESSORIES.flatMap((h) => { const v = row.head[h] ?? [row.zoom, 0]; return [f(v[0]), f(v[1])]; })];
+          }), 'AVATAR_FRAMING',
+          'row i is MF_AVATAR_SHAPES row i; zoom: the whole view\'s scale about the box\'s centre, bare; then, for each head accessory, the zoom and the drop (box units, down) while it is worn'),
       ],
     },
     {

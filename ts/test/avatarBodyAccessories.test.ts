@@ -15,7 +15,11 @@ import {
 import { frameKey } from '../src/avatar/avatarView.js';
 import type { GpuDeviceLike } from '../src/avatar/gpuTypes.js';
 import { WebGpuBackend } from '../src/avatar/webgpuBackend.js';
-import { HEAD_ACCESSORY_VIEW, accessoryColours } from '../src/core/avatarAccessories.js';
+import { accessoryColours } from '../src/core/avatarAccessories.js';
+import { avatarView } from '../src/core/avatarFraming.js';
+
+/** A framing that zooms out and lowers, for the packing arithmetic. */
+const HEAD_ACCESSORY_VIEW = { zoom: 0.8, drop: 3.5 } as const;
 import { AVATAR_SHAPES } from '../src/core/avatarShapes.js';
 import { NEUTRAL_POSE } from '../src/core/faceMotion.js';
 import { FRAME_MS } from '../src/core/motionConstants.js';
@@ -259,7 +263,7 @@ describe('the WebGPU pipelines', () => {
 describe('the view', () => {
   it('frames the silhouette for a hat and draws the accessories\' outlines on it', async () => {
     const { root, frames } = setup({ shape: 'cubo', backend: null, accessories: { head: { id: 'copa' }, neck: { id: 'bufanda' } } });
-    expect(root.querySelector('.avatar-silhouette')!.getAttribute('viewBox')).toBe('-62.5 -66.875 125 125');
+    expect(root.querySelector('.avatar-silhouette')!.getAttribute('viewBox')).toBe(silhouetteViewBox(avatarView('cubo', { head: { id: 'copa' } })));
     await settle();
     // The outlines load with the first dressed face; the silhouette has them.
     expect(root.querySelectorAll('.avatar-outfit path')).toHaveLength(COPA.parts.length + BUFANDA.parts.length);
@@ -272,10 +276,11 @@ describe('the view', () => {
     expect(dress.fetched.sort()).toEqual(['bufanda', 'copa']);
     expect(root.dataset.avatarBody).toBe('gpu');
     const last = frames.at(-1)!;
-    expect(last.view).toEqual(HEAD_ACCESSORY_VIEW);
+    expect(last.view).toEqual(avatarView('cubo', { head: { id: 'copa' } }));
+    expect(last.view).toEqual({ zoom: 1, drop: 2 });
     expect(last.accessories!.map((a) => a.id)).toEqual(['copa', 'bufanda']);
     for (const a of last.accessories!) expect(a.poses).toHaveLength(last.exposures.length);
-    expect(root.querySelector('.cube-face')!.getAttribute('style')).toContain('scale(0.8)');
+    expect(root.querySelector('.cube-face')!.getAttribute('style')).toContain('translate(0cqw, 2cqw) scale(1)');
   });
 
   it('rides a turn: the accessories\' poses are blurred with the body\'s', async () => {
@@ -406,8 +411,8 @@ describe('the view', () => {
   it('a neck accessory alone keeps the framing; taking them off draws the bare body again', async () => {
     const { view, root, frames } = setup({ shape: 'bola', accessories: { neck: { id: 'pajarita' } } });
     await settle();
-    expect(frames.at(-1)!.view).toEqual(NO_VIEW);
-    expect(root.querySelector('.avatar-silhouette')!.getAttribute('viewBox')).toBe('-50 -50 100 100');
+    expect(frames.at(-1)!.view).toEqual(avatarView('bola'));
+    expect(root.querySelector('.avatar-silhouette')!.getAttribute('viewBox')).toBe(silhouetteViewBox(avatarView('bola')));
     view.setAccessories({});
     expect(frames.at(-1)!.accessories).toEqual([]);
     expect(root.querySelectorAll('.avatar-outfit path')).toHaveLength(0);
@@ -443,8 +448,8 @@ describe('the view', () => {
       // Failed: the body, bare and unzoomed, not the silhouette, during the backoff.
       expect(root.dataset.avatarBody).toBe('gpu');
       expect(frames.at(-1)!.accessories).toEqual([]);
-      expect(frames.at(-1)!.view).toEqual(NO_VIEW);
-      expect(root.querySelector('.avatar-silhouette')!.getAttribute('viewBox')).toBe('-50 -50 100 100');
+      expect(frames.at(-1)!.view).toEqual(avatarView('bola'));
+      expect(root.querySelector('.avatar-silhouette')!.getAttribute('viewBox')).toBe(silhouetteViewBox(avatarView('bola')));
       await vi.advanceTimersByTimeAsync(2000);
       expect(asked).toBe(1);
       // Asked again after the backoff, still failing: still the bare body.
@@ -458,7 +463,7 @@ describe('the view', () => {
       await flush();
       expect(asked).toBe(3);
       expect(frames.at(-1)!.accessories!.map((a) => a.id)).toEqual(['copa']);
-      expect(frames.at(-1)!.view).toEqual(HEAD_ACCESSORY_VIEW);
+      expect(frames.at(-1)!.view).toEqual(avatarView('bola', { head: { id: 'copa' } }));
     } finally {
       vi.useRealTimers();
     }
@@ -499,7 +504,7 @@ describe('the view', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     const none = setup({ shape: 'bola', accessoryLoader: null, accessories: { head: { id: 'copa' } } });
     await settle();
-    expect(none.frames.at(-1)!.view).toEqual(NO_VIEW);
+    expect(none.frames.at(-1)!.view).toEqual(avatarView('bola'));
     warn.mockRestore();
   });
 });

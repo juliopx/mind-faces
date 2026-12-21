@@ -1857,10 +1857,10 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
 
     /* The body accessories, drawn with a mesh body (mc_body_dress): they ride the head times the
      * dress's ride, each part bent by the head accessory's sway, the head accessory in its own stretch.
-     * A head accessory zooms the whole view out about the box's centre and lowers it
-     * (HEAD_ACCESSORY_VIEW), the breath on top, unzoomed. */
+     * The whole view is framed about the box's centre (mc_avatar_view): the shape's own zoom, and with a
+     * head accessory the room for it, the breath on top, unzoomed. */
     const float k0 = (float)box_px / 100.0f;
-    bool head_on = false;
+    int head_worn = -1;
     {
         const mc_acc_body_t *worn[2] = {NULL, NULL};
         const uint8_t pick[2] = {sc->dress.head, sc->dress.neck};
@@ -1887,17 +1887,19 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
         float hat_y = body_y * (1 + sc->dress.hat_stretch_m1);
         if (!(hat_y > 0.25f && hat_y < 4.0f)) hat_y = body_y;
         F.dressed = mc_body_dress(worn[0], worn[1], mind_cubo_avatar_drawn(), hr, track, at, body_y, hat_y, sc->dress.hat_sway);
-        head_on = F.dressed && worn[0];
+        if (F.dressed && worn[0]) head_worn = (int)pick[0] - 1;
         if (F.dressed)
             for (int w = 0; w < 2; w++)
                 for (int r = 0; r < 3; r++)
                     for (int j = 0; j < 3; j++)
                         F.mat_rgb[1 + 3 * w + r][j] = (uint8_t)to8(w ? sc->dress.neck_rgb[r][j] : sc->dress.head_rgb[r][j]);
     }
-    const float k = head_on ? k0 * MF_ACCESSORY_VIEW_ZOOM : k0;
+    float zoom, drop;
+    mc_avatar_view(head_worn, &zoom, &drop);
+    const float k = k0 * zoom;
     F.k = k;
     F.ox = (float)F.left + (float)box_px / 2;
-    F.oy = (float)F.top + (float)box_px / 2 + sc->breath * k0 + (head_on ? MF_ACCESSORY_VIEW_DROP * k0 : 0);
+    F.oy = (float)F.top + (float)box_px / 2 + sc->breath * k0 + drop * k0;
     /* The face beside the body, with a helper: neither reads what the other writes. */
     face_job_t face = {sc, glyph, k};
     const helper_t helper = {helper_run, helper_wait};

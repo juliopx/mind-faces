@@ -146,10 +146,16 @@ whatever moves it.
   the placed matrices of three accessories every fifth frame).
 - **Colour and shading.** Each part takes its role's colour (`accessoryColours`: main, dark, accent) and the
   body's rule: flat at rest, the fresnel sheen in motion, scaled by the same motion as the body.
-- **Framing.** A hat would leave the box, so while a head accessory is worn the whole view (the body, its
-  accessories, the face layer) is drawn at 0.8 about the box's centre and lowered by 3.5 box units
-  (`HEAD_ACCESSORY_VIEW`, the prototype's `VIEW`); the breath is added after it. Without one the view is as
-  it always was: the shapes' goldens do not change.
+- **Framing.** The whole view (the body, its accessories, the face layer) is drawn at a zoom about the box's
+  centre and lowered by a drop (`avatarView`, the table `AVATAR_FRAMING` in `core/avatarFraming.ts`; in C
+  `MF_AVATAR_FRAMING`, `mc_avatar_view`); the breath is added after it. Bare, every shape gets the cube's
+  area at rest, so the shapes read as one size, unless its turns would then reach past 44 box units from the
+  centre (the widest shape's reach before this framing): `tetra`, `tetrakonpeito`, `prismatri`, `nube` and
+  `gominola` stop there, a few per cent smaller. With a head accessory the shape keeps that size and goes
+  down just enough for the accessory's top to stay under −46; only when the body would then reach past 44
+  below (any turn, or a neck accessory at rest) does the view get smaller, by as little as that needs (the
+  smallest is 0.87). The table is derived from the outlines and the meshes (`pnpm frame:avatars` prints it;
+  `test/avatarFraming.test.ts` fails while it is stale). A custom C mesh is framed as the cube.
 - **The web.** Each exposure draws the accessories into its depth pass and its colour pass with the body,
   one draw each, so they blur with it and hide what is behind them. Their uniform block (640 bytes) holds the
   matrices, the offset, the two vertex sets' blend, and each part's colour and bend (three rows, the offset

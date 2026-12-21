@@ -100,6 +100,7 @@
     "generate:parity": "tsx c/parity-cli.ts",
     "bake:avatar": "tsx tools/avatar-bake.ts",
     "bake:accessories": "tsx tools/accessory-bake.ts",
+    "frame:avatars": "tsx tools/avatarFraming.ts",
     "goldens": "tsx tools/goldens.ts",
     "goldens:update": "tsx tools/goldens.ts --update"
   },

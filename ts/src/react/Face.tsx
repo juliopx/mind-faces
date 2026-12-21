@@ -45,7 +45,7 @@ function paintWaiting(
 ): void {
   const writer = new DomWriter();
   const nodes = buildAvatarRest(root, shape, size, writer);
-  paintAvatarRest(root, nodes, writer, { state, glyph, colour: hexToRgb(palette[state].body), accessories });
+  paintAvatarRest(root, nodes, writer, { state, glyph, colour: hexToRgb(palette[state].body), accessories, shape });
   if (shape !== CUBE_SHAPE) writer.put(nodes.plane.element, 'style:visibility', 'hidden');
 }
 

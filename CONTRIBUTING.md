@@ -66,6 +66,7 @@ outputs together. The check fails while any generated file is stale.
 | `c/host/motion_parity.txt` | `ts/c/parity.ts` | `c/host/sync_faces.sh` |
 | `c/src/mc_mesh_shapes.h`, `c/src/mc_mesh_shapes_l3.c`, `c/src/mc_mesh_shapes_l4.c`, `ts/src/avatar/meshes/**`, `ts/src/avatar/silhouettes.ts` | `ts/src/avatar/shapes.ts` and the bake's other inputs (`BAKE_INPUTS` in `ts/tools/avatarBakeOutputs.ts`) | `pnpm bake:avatar` in `ts/` |
 | `c/src/mc_mesh_accessories.h`, `c/src/mc_mesh_accessories_l3.c`, `c/src/mc_mesh_accessories_l4.c`, `ts/src/avatar/accessories/**`, `ts/src/avatar/accessorySilhouettes.ts` | `ts/src/avatar/accessoryWear.ts`, `ts/tools/accessoryBuild.ts`, `ts/tools/accessorySeat.ts` and the bake's other inputs (`ACCESSORY_BAKE_INPUTS` in `ts/tools/accessoryBakeOutputs.ts`) | `pnpm bake:accessories` in `ts/` |
+| `AVATAR_FRAMING` in `ts/src/core/avatarFraming.ts` (a checked table, not a generated file) | the shapes' outlines and meshes and the accessories' outlines (`ts/tools/avatarFraming.ts`) | `pnpm frame:avatars` in `ts/` prints it to paste |
 | `c/src/mc_mesh_cube.c` | `c/host/make_cube_mesh.py` | `python3 host/make_cube_mesh.py 2` from `c/` |
 | `c/host/goldens/*.png` | the C renderer | `pnpm goldens:update` in `ts/` (only for a change you meant) |
 

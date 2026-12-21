@@ -1,6 +1,7 @@
 import {
-  HEAD_ACCESSORY_VIEW, accessoryColours, parseAvatarAccessories, type AccessoryPick, type AvatarAccessories,
+  accessoryColours, parseAvatarAccessories, type AccessoryPick, type AvatarAccessories,
 } from '../core/avatarAccessories.js';
+import { avatarView } from '../core/avatarFraming.js';
 import type { AvatarShapeId } from '../core/avatarShapes.js';
 import { hexToRgb } from '../core/colour.js';
 import { SLEEP_BREATH_RATE, type FaceSize } from '../core/motionConstants.js';
@@ -63,7 +64,7 @@ import { avatarShape, type AvatarShape } from './shapes.js';
  * the body in every exposure, riding what it rides; on the silhouette, their rest outlines. Their meshes
  * come from `env.accessories` (accessoryLoader.ts), each fetched when first worn: until it is here the
  * silhouette shows, as for the body's mesh. A loader without an accessory (or no loader) leaves it out,
- * warned once. A head accessory frames the whole view (`HEAD_ACCESSORY_VIEW`).
+ * warned once. Each shape is framed to the cube's size, with room for a head accessory (`avatarView`).
  */
 
 /** What the view reads from its page; the tests replace any of it. */
@@ -346,9 +347,9 @@ export class AvatarView implements RigRenderer {
     return worn;
   }
 
-  /** The framing now: a head accessory's, when one is drawn. */
+  /** The framing now: the shape's own, with a head accessory's room when one is drawn (`avatarView`). */
   private get view(): BodyView {
-    return this.bodyWorn().some(({ pick }) => pick === this.accessories.head) ? HEAD_ACCESSORY_VIEW : NO_VIEW;
+    return avatarView(this.shape.id, this.accessories, this.bodyWorn().some(({ pick }) => pick === this.accessories.head));
   }
 
   /** The body accessories' outlines on this shape, in their colours for a body of `colour`. */
