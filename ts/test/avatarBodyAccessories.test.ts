@@ -263,7 +263,7 @@ describe('the WebGPU pipelines', () => {
 describe('the view', () => {
   it('frames the silhouette for a hat and draws the accessories\' outlines on it', async () => {
     const { root, frames } = setup({ shape: 'cubo', backend: null, accessories: { head: { id: 'copa' }, neck: { id: 'bufanda' } } });
-    expect(root.querySelector('.avatar-silhouette')!.getAttribute('viewBox')).toBe(silhouetteViewBox(avatarView('cubo', { head: { id: 'copa' } })));
+    expect(root.querySelector('.avatar-silhouette')!.getAttribute('viewBox')).toBe(silhouetteViewBox(avatarView('cubo', { head: { id: 'copa' }, neck: { id: 'bufanda' } })));
     await settle();
     // The outlines load with the first dressed face; the silhouette has them.
     expect(root.querySelectorAll('.avatar-outfit path')).toHaveLength(COPA.parts.length + BUFANDA.parts.length);
@@ -276,11 +276,11 @@ describe('the view', () => {
     expect(dress.fetched.sort()).toEqual(['bufanda', 'copa']);
     expect(root.dataset.avatarBody).toBe('gpu');
     const last = frames.at(-1)!;
-    expect(last.view).toEqual(avatarView('cubo', { head: { id: 'copa' } }));
-    expect(last.view).toEqual({ zoom: 1, drop: 2 });
+    expect(last.view).toEqual(avatarView('cubo', { head: { id: 'copa' }, neck: { id: 'bufanda' } }));
+    expect(last.view).toEqual({ zoom: 0.983, drop: 1.16 }); // a little smaller than the hat alone: the scarf's tails
     expect(last.accessories!.map((a) => a.id)).toEqual(['copa', 'bufanda']);
     for (const a of last.accessories!) expect(a.poses).toHaveLength(last.exposures.length);
-    expect(root.querySelector('.cube-face')!.getAttribute('style')).toContain('translate(0cqw, 2cqw) scale(1)');
+    expect(root.querySelector('.cube-face')!.getAttribute('style')).toContain('translate(0cqw, 1.16cqw) scale(0.983)');
   });
 
   it('rides a turn: the accessories\' poses are blurred with the body\'s', async () => {

@@ -21,6 +21,7 @@ ts/src/avatar/silhouettes.ts linguist-generated=true -diff
 # The accessory bake (ts/tools/accessory-bake.ts), the same way: its inputs are ACCESSORY_BAKE_INPUTS in
 # ts/tools/accessoryBakeOutputs.ts (those under ts/src/avatar/ are LF above); a test checks this list.
 ts/src/core/avatarAccessories.ts text eol=lf
+ts/src/core/avatarFraming.ts text eol=lf
 ts/src/cube/cubeGeometry.ts text eol=lf
 ts/src/cube/accessoryMount.ts text eol=lf
 ts/tools/accessory*.ts text eol=lf

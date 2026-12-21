@@ -2484,8 +2484,14 @@ static void test_body_accessories(void)
         int low[2] = {0, 0};
         const int gorro = mind_cubo_accessory_index("gorro");
         float zoom[2], drop[2];
-        mc_avatar_view(-1, &zoom[0], &drop[0]);
-        mc_avatar_view(gorro, &zoom[1], &drop[1]);
+        mc_avatar_view(-1, -1, &zoom[0], &drop[0]);
+        mc_avatar_view(gorro, -1, &zoom[1], &drop[1]);
+        {
+            float zs, ds, zb, db;
+            mc_avatar_view(gorro, mind_cubo_accessory_index("bufanda"), &zs, &ds);
+            mc_avatar_view(gorro, mind_cubo_accessory_index("pajarita"), &zb, &db);
+            CHECK(zs < zoom[1] && zb == zoom[1] && db == drop[1], "a hat over a scarf leaves room for its tails, over a bow tie it does not (%.3f, %.3f, %.3f)", zs, zb, zoom[1]);
+        }
         CHECK(zoom[0] > 1.05f && zoom[1] < zoom[0] && zoom[1] > 0.9f && drop[0] == 0 && drop[1] > 5,
               "the ball is framed to the cube's size, and makes room for a woolly hat (%.3f; %.3f, %.2f)", zoom[0], zoom[1], drop[1]);
         for (int hat = 0; hat < 2; hat++) {
@@ -3466,7 +3472,7 @@ static void test_avatars(void)
         CHECK(odd > 0, "an odd band list was found (%d triangles)", odd);
         mind_cubo_set_avatar(NULL, 0, NULL, 0);
     }
-    CHECK(need == 176456, "the level 3 work memory is the header's 176,456 bytes (%zu)", need);
+    CHECK(need == 177364, "the level 3 work memory is the header's 177,364 bytes (%zu)", need);
     CHECK(mind_cubo_avatar_work_size_bare() == 122716, "the level 3 bare work memory is the header's 122,716 bytes (%zu)",
           mind_cubo_avatar_work_size_bare());
     for (int s = 0; s < MIND_CUBO_AVATAR_COUNT; s++) {
@@ -3644,7 +3650,7 @@ static void test_avatar_face(void)
         const mc_avatar_shape_t *sh = mc_avatar_shape(s);
         const float c = MB / 2.0f;
         float zoom, drop;
-        mc_avatar_view(-1, &zoom, &drop); /* the shape's framing: all of it at its zoom about the centre */
+        mc_avatar_view(-1, -1, &zoom, &drop); /* the shape's framing: all of it at its zoom about the centre */
         const float want_gap = (cube[1][0] - cube[0][0]) * sh->face_s * zoom;
         const float want_y = c + (((cube[0][1] + cube[1][1]) / 2 - c) * sh->face_s + sh->face_y * k) * zoom + drop * k;
         const double dg = fabs((e[1][0] - e[0][0]) - want_gap), dy = fabs((e[0][1] + e[1][1]) / 2 - want_y);

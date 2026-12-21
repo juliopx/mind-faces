@@ -347,9 +347,11 @@ export class AvatarView implements RigRenderer {
     return worn;
   }
 
-  /** The framing now: the shape's own, with a head accessory's room when one is drawn (`avatarView`). */
+  /** The framing now: the shape's own, with a head accessory's room when one is drawn, over the neck
+   *  accessory when that is drawn too (`avatarView`). */
   private get view(): BodyView {
-    return avatarView(this.shape.id, this.accessories, this.bodyWorn().some(({ pick }) => pick === this.accessories.head));
+    const drawn = this.bodyWorn(), has = (pick: AccessoryPick | undefined): boolean => drawn.some((w) => w.pick === pick);
+    return avatarView(this.shape.id, has(this.accessories.neck) ? this.accessories : { head: this.accessories.head }, has(this.accessories.head));
   }
 
   /** The body accessories' outlines on this shape, in their colours for a body of `colour`. */
