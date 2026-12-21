@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AVATAR_SHAPES } from '../src/core/avatarShapes.js';
-import { accessoryView, HEAD_ACCESSORY_VIEW } from '../src/core/avatarAccessories.js';
+import { avatarView } from '../src/core/avatarFraming.js';
 import { seededRandom } from '../src/core/random.js';
 import { avatarShape } from '../src/avatar/shapes.js';
 import { bytesFromBase64 } from '../src/avatar/meshCodec.js';
@@ -34,12 +34,13 @@ function mountsOf(data: AccessoryBakeData): { rest: AccessoryMountLike[]; tracks
 }
 
 describe('the view while a hat is worn', () => {
-  it('zooms to 0.8 and lowers by 3.5 box units only with a head accessory', () => {
-    expect(HEAD_ACCESSORY_VIEW).toEqual({ zoom: 0.8, drop: 3.5 });
-    expect(accessoryView({ head: { id: 'copa' } })).toBe(HEAD_ACCESSORY_VIEW);
+  it('makes room only for a head accessory, keeping the shape\'s own size otherwise', () => {
+    expect(avatarView('cubo', { head: { id: 'copa' } })).toEqual({ zoom: 1, drop: 2 });
     for (const worn of [null, undefined, {}, { neck: { id: 'bufanda' as const } }, { eyes: { id: 'gafas' as const } }]) {
-      expect(accessoryView(worn)).toEqual({ zoom: 1, drop: 0 });
+      expect(avatarView('cubo', worn)).toEqual({ zoom: 1, drop: 0 });
+      expect(avatarView('bola', worn)).toEqual(avatarView('bola'));
     }
+    expect(avatarView('bola', { head: { id: 'copa' } }, false)).toEqual(avatarView('bola'));
   });
 });
 

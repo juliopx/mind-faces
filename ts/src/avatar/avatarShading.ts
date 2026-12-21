@@ -199,7 +199,7 @@ export interface AccessoryFrame {
   readonly flex?: readonly PartFlex[];
 }
 
-/** The view's framing (`accessoryView`): the whole picture drawn at `zoom` about the box's centre and
+/** The view's framing (`avatarView`): the whole picture drawn at `zoom` about the box's centre and
  *  lowered by `drop` box units. */
 export interface BodyView {
   readonly zoom: number;

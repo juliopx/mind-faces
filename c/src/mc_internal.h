@@ -203,6 +203,9 @@ struct mind_cubo_anim;
 void mc_anim_set_avatar(struct mind_cubo_anim *anim, int shape);
 /** mind_cubo_set_mesh's: which shape that mesh is (the cube's, or MIND_CUBO_AVATAR_CUSTOM). */
 void mc_avatar_mesh_set(const mind_cubo_mesh_t *mesh);
+/* The drawn shape's framing (core/avatarFraming.ts avatarView): the whole view's zoom about the box's
+ * centre and its drop (box units, down), bare or with the head accessory of this index worn (-1: none). */
+void mc_avatar_view(int head_accessory, float *zoom, float *drop);
 /** A row (an unknown index: the cube's). */
 const mc_avatar_shape_t *mc_avatar_shape(int shape);
 /** A shape's rest pose: the cube's is mind_cubo_rest_matrix's, to the bit. */

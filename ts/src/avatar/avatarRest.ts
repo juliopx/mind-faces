@@ -1,4 +1,5 @@
-import { accessoryView, type AvatarAccessories } from '../core/avatarAccessories.js';
+import { type AvatarAccessories } from '../core/avatarAccessories.js';
+import { avatarView } from '../core/avatarFraming.js';
 import type { AvatarShapeId } from '../core/avatarShapes.js';
 import type { FaceSize } from '../core/motionConstants.js';
 import {
@@ -94,22 +95,24 @@ export interface AvatarRestPaint {
   /** The shape's face layout; none is the plane's own (the cube's: scale 1, no drop). */
   placement?: FacePlacement;
   /** What the avatar wears; the face layer draws its eyes and face slots (cube/accessoryFace.ts), and a
-   *  head accessory frames the view (`accessoryView`). */
+   *  head accessory makes room in the view (`avatarView`). */
   accessories?: AvatarAccessories;
   /** The body accessories' outlines (AvatarView gives them; none: the body alone). */
   outfit?: readonly AvatarOutfitPart[];
   /** The framing, when not the one the accessories ask for (AvatarView's, for a head accessory it
    *  cannot draw). */
   view?: { readonly zoom: number; readonly drop: number };
+  /** The shape, for its framing when `view` is not given (none: the cube). */
+  shape?: AvatarShapeId;
 }
 
 /** The rest pose, painted: the glyph, the state's colour on the body and the face, no breath, the
  *  face centred where its layout puts it, eyes open and the mouth as drawn, the face accessories settled
- *  on the glyph's reactions, the body accessories' outlines, all of it framed for a head accessory. */
+ *  on the glyph's reactions, the body accessories' outlines, all of it framed (`avatarView`). */
 export function paintAvatarRest(
-  root: HTMLElement, nodes: AvatarRestNodes, writer: DomWriter, { state, glyph, colour, placement, accessories, outfit, view: framing }: AvatarRestPaint,
+  root: HTMLElement, nodes: AvatarRestNodes, writer: DomWriter, { state, glyph, colour, placement, accessories, outfit, view: framing, shape }: AvatarRestPaint,
 ): void {
-  const view = framing ?? accessoryView(accessories);
+  const view = framing ?? avatarView(shape ?? 'cubo', accessories);
   writer.put(nodes.silhouette, 'viewBox', silhouetteViewBox(view));
   paintOutfit(nodes, writer, outfit ?? []);
   nodes.plane.setAccessories(accessories ?? {});

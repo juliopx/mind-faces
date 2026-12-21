@@ -1,5 +1,6 @@
 /** `mind-faces/core`: the face's motion, geometry, mouth, mood and emotion logic. Pure: no DOM, no React. */
 export * from './avatarAccessories.js';
+export * from './avatarFraming.js';
 export * from './avatarShapes.js';
 export * from './colour.js';
 export * from './emotionStore.js';

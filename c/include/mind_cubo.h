@@ -118,8 +118,8 @@ typedef struct {
     uint8_t eyes, face;      /* the eyes and face slots' accessory: its MF_AVATAR_ACCESSORIES index + 1
                               * (gafas, gafasdesol, monoculo; manillar, morsa, bigotito), 0 none */
     uint8_t head, neck;      /* the head and neck slots' (copa, gorro, boina, corona, lazo, brote;
-                              * pajarita, bufanda), the same way. A head accessory zooms the whole view
-                              * out (MF_ACCESSORY_VIEW_ZOOM, lowered by MF_ACCESSORY_VIEW_DROP) */
+                              * pajarita, bufanda), the same way. A head accessory makes room in the
+                              * view: a zoom and a drop per shape (MF_AVATAR_FRAMING) */
     float eyes_rgb[3];       /* each one's main colour, 0-255 */
     float face_rgb[3];
     float glasses[7];        /* the glasses' pose (cube/accessoryFace.ts GlassesPose): drop, scale, turn
