@@ -87,7 +87,7 @@ inside the target; any other frame is drawn whole.
 
 **Shapes, accessories and work memory.** The flat cube needs no work memory. A mesh body (the rounder
 cube, `mind_cubo_set_mesh`, or one of the 14 shapes, `mind_cubo_set_avatar`) draws in work memory you give
-it and keep: `mind_cubo_avatar_work_size()` fits any shape wearing any head and neck accessory, 176,456
+it and keep: `mind_cubo_avatar_work_size()` fits any shape wearing any head and neck accessory, 177,364
 bytes on the watch's level of detail (put it in PSRAM). `mind_cubo_avatar_work_size_bare()`, 122,716 there,
 draws every shape without its hat or scarf; to dress later, allocate the larger size and call
 `mind_cubo_set_avatar` again with it. The face accessories (glasses, moustaches) need none: they are drawn on the face.

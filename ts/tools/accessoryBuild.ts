@@ -399,22 +399,87 @@ export function frameUp(u: V3): M3 {
   return colsOf(x, u, cross3(x, u));
 }
 
+/** The scarf's shape (stage units): the band's half height and thickness, how far it sinks into the
+ *  body, the knit's ribs (a share of the thickness, every other segment), and the share of its height
+ *  the band keeps where the knot gathers it. */
+export const SCARF_SHAPE = { hh: 0.044, ht: 0.03, sink: 0.009, rib: 0.12, pinch: 0.5 } as const;
+
+/** The convex hull of points in a plane, counter-clockwise (Andrew's monotone chain). */
+export function convexHull(points: ReadonlyArray<readonly [number, number]>): Array<[number, number]> {
+  const p = [...points].sort((u, v) => u[0] - v[0] || u[1] - v[1]).map(([x, y]): [number, number] => [x, y]);
+  const turn = (o: readonly number[], q: readonly number[], r: readonly number[]): number => (q[0]! - o[0]!) * (r[1]! - o[1]!) - (q[1]! - o[1]!) * (r[0]! - o[0]!);
+  const half = (list: Array<[number, number]>): Array<[number, number]> => {
+    const h: Array<[number, number]> = [];
+    for (const q of list) { while (h.length >= 2 && turn(h[h.length - 2]!, h[h.length - 1]!, q) <= 0) h.pop(); h.push(q); }
+    h.pop();
+    return h;
+  };
+  return [...half(p), ...half([...p].reverse())];
+}
+
+/** How far from the origin the ray along (cx, sy) leaves a convex polygon round the origin. */
+export function rayToPolygon(poly: ReadonlyArray<readonly [number, number]>, cx: number, sy: number): number {
+  let best = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const [x1, y1] = poly[i]!, [x2, y2] = poly[(i + 1) % poly.length]!;
+    const ex = x2 - x1, ey = y2 - y1, den = cx * ey - sy * ex;
+    if (Math.abs(den) < 1e-12) continue;
+    const t = (x1 * ey - y1 * ex) / den, s2 = (x1 * sy - y1 * cx) / den;
+    if (t > 0 && s2 >= -1e-9 && s2 <= 1 + 1e-9) best = Math.min(best, t);
+  }
+  return best;
+}
+
 /**
- * The scarf on one body (the prototype's `scarfGeo`): a knitted band that follows the body's outline at
- * the neck (`yN`, stage units, around `cen`), with stripes, a knot at the front right and two tails that
- * hang down along the body. In the frame `f` is given in (view space).
+ * The scarf on one body: a soft knitted band laid on the body round its neck (`yN`, stage units, around
+ * `cen`), following its faces, with stripes, a knot at the front right and two tails that
+ * hang down along the body. Each section of the band lies on the surface under it (its out axis the
+ * surface's normal there, its height along the surface), so on a slope it lies flat instead of standing
+ * out; deep dents (a cloud's lobes) are bridged, as wool would. In the frame `f` is given in (view space);
+ * `floor` is the lowest a tail may hang (stage units).
  */
-export function buildScarf(f: StageSdf, cen: V3, yN: number, lod: Lod): BuiltMesh {
+export function buildScarf(f: StageSdf, cen: V3, yN: number, lod: Lod, floor = -0.44): BuiltMesh {
   const { N, M, knot } = SCARF_LOD[lod];
+  const { hh, ht, sink, rib, pinch } = SCARF_SHAPE;
   const tl = deg(10), u: V3 = [0, Math.cos(tl), Math.sin(tl)], a: V3 = [1, 0, 0], b: V3 = [0, -Math.sin(tl), Math.cos(tl)];
   let c0: V3 = [cen[0], yN, cen[2]]; if (f(c0) > 0) c0 = [0, yN, 0];
-  const dirs = Array.from({ length: N }, (_, i) => { const ph = 2 * Math.PI * i / N; return add3(scl3(a, Math.cos(ph)), scl3(b, Math.sin(ph))); });
-  let rho = dirs.map((d) => outlineAt(f, c0, d));
-  for (let k = 0; k < 8; k++) rho = rho.map((r, i) => Math.max(r, (rho[(i + N - 1) % N]! + rho[(i + 1) % N]!) / 2));   // bridge the dents
-  for (let k = 0; k < 2; k++) rho = rho.map((r, i) => 0.25 * rho[(i + N - 1) % N]! + 0.5 * r + 0.25 * rho[(i + 1) % N]!);
-  const hh = 0.031, ht = 0.021, m = new Mesh();
-  const ctr = (i: number): V3 => add3(c0, scl3(dirs[i % N]!, rho[i % N]! + ht * 0.5));
-  const ringV = dirs.map((d, i) => Array.from({ length: M }, (_, j) => { const ps = 2 * Math.PI * j / M; return m.vert(add3(ctr(i), add3(scl3(d, ht * Math.cos(ps)), scl3(u, hh * Math.sin(ps))))); }));
+  const phase = (i: number): number => 2 * Math.PI * i / N;
+  const dirs = Array.from({ length: N }, (_, i) => add3(scl3(a, Math.cos(phase(i))), scl3(b, Math.sin(phase(i)))));
+  // The body's slice at the neck, finely, and its convex hull: the band lies on every face of the body and
+  // goes straight across a dent (a cloud's lobes), as wool pulled round it would. Then the hull is read
+  // along the band's own directions.
+  const fine = 192;
+  const slice: Array<[number, number]> = Array.from({ length: fine }, (_, i) => {
+    const ph = 2 * Math.PI * i / fine, r = outlineAt(f, c0, add3(scl3(a, Math.cos(ph)), scl3(b, Math.sin(ph))));
+    return [r * Math.cos(ph), r * Math.sin(ph)];
+  });
+  const hull = convexHull(slice);
+  const rho = dirs.map((_, i) => rayToPolygon(hull, Math.cos(phase(i)), Math.sin(phase(i))));
+  const on = dirs.map((d, i) => add3(c0, scl3(d, rho[i]!)));
+  // The section's axes: out along the surface's normal under it (the radial direction where the band
+  // bridges a dent, away from the surface), up along the surface.
+  const axes = on.map((p, i) => {
+    const g = gradAt(f, p), d = dirs[i]!;
+    const n = f(p) > 0.004 ? norm3(lerp3(d, g, 0.5)) : norm3(lerp3(d, g, 0.85));
+    const up = norm3(sub3(u, scl3(n, dot3(u, n))));
+    return { n, up };
+  });
+  const ribbed = (i: number): number => 1 + (i % 2 === 0 ? rib : -rib) * 0.5;
+  // The knot, front right (the prototype's segment 5 of 28, the same angle at any N), gathers the band:
+  // it narrows towards the knot on both sides, to `pinch` of its height at the knot.
+  const ik = Math.round(5 * N / 28);
+  const gathered = (i: number): number => {
+    const away = Math.min((i - ik + N) % N, (ik - i + N) % N) * 28 / N;
+    return 1 - (1 - pinch) * Math.exp(-((away / 2.2) ** 2));
+  };
+  const m = new Mesh();
+  const ctr = (i: number): V3 => add3(on[i % N]!, scl3(axes[i % N]!.n, ht * ribbed(i % N) - sink));
+  // A soft, slightly flattened section: wider along the surface than it is thick.
+  const sec = (x: number): number => Math.sign(x) * Math.abs(x) ** 0.75;
+  const ringV = dirs.map((_, i) => Array.from({ length: M }, (__, j) => {
+    const ps = 2 * Math.PI * j / M, { n, up } = axes[i]!, t = ht * ribbed(i);
+    return m.vert(add3(ctr(i), add3(scl3(n, t * sec(Math.cos(ps))), scl3(up, hh * gathered(i) * sec(Math.sin(ps))))));
+  }));
   // Every fourth segment, the second of each four, is a stripe (N = 28: the prototype's, i % 4 === 1).
   const band = (stripe: boolean): void => {
     for (let i = 0; i < N; i++) {
@@ -428,28 +493,37 @@ export function buildScarf(f: StageSdf, cen: V3, yN: number, lod: Lod): BuiltMes
   };
   m.part({ name: 'lana', role: 'main' }); band(false);
   m.part({ name: 'rayas', role: 'accent' }); band(true);
-  // The knot, front right: the prototype's segment 5 of 28, the same angle at any N.
-  const ik = Math.round(5 * N / 28), dk = dirs[ik]!, K = add3(ctr(ik), scl3(dk, ht * 0.7)), Ok = frameUp(u);
-  const ox: V3 = [Ok[0][0], Ok[1][0], Ok[2][0]];
+  const nk = axes[ik]!.n, uk = axes[ik]!.up, K = add3(ctr(ik), scl3(nk, ht * 1.2));
+  const ok = norm3(cross3(uk, nk));
   m.part({ name: 'nudo', role: 'main' });
-  blob(m, knot, (q) => add3(K, add3(add3(scl3(dk, q[2] * 0.022), scl3(u, q[1] * 0.033)), scl3(ox, q[0] * 0.03))));
-  // The tails: strips that hang from the knot, pushed out so they rest on the body. Each is a box
-  // section, capped at the knot and at its fringe's end; its fringe (the last segment) is the accent.
-  const S = 5, th = 0.011;
-  const tailRings = (dx: number, Ln: number, w: number): { rings: number[][]; pts: V3[] } => {
+  blob(m, knot, (q) => add3(K, add3(add3(scl3(nk, q[2] * 0.046), scl3(uk, q[1] * 0.062)), scl3(ok, q[0] * 0.06))));
+  // The tails: wide strips that hang from the knot, laid on the body where it is under them and free
+  // below it. Each is a box section, wider at the fringe, capped at the knot and at the fringe's end;
+  // the fringe (the last segment) is the accent.
+  const S = 5, th = 0.016;
+  // A tail ends a little under the body at most, and never under `floor` (where it would leave the box
+  // once the body is framed): on a body worn low it is shorter.
+  const lowest = Math.max(c0[1] - outlineAt(f, c0, [0, -1, 0]) - 0.075, floor);
+  const tailRings = (dx: number, length: number, w: number): { rings: number[][]; pts: V3[] } => {
+    const Ln = Math.max(0.07, Math.min(length, K[1] - 0.03 - lowest));
     const pts: V3[] = [];
     for (let k = 0; k < S; k++) {
-      let p = add3(K, [dx * (1 + k * 0.5), -0.012 - Ln * k / (S - 1), 0.01]);
-      for (let it = 0; it < 4; it++) { const d = f(p); if (d >= th * 0.6 + 0.003) break; p = add3(p, scl3(gradAt(f, p), th * 0.6 + 0.004 - d)); }
+      // The first ring is inside the knot, so a tail comes out of it; the rest hang below.
+      let p = k === 0 ? add3(K, [dx * 0.5, -0.006, 0.004]) : add3(K, [dx * (1 + k * 0.3), -0.03 - Ln * k / (S - 1), 0.016]);
+      for (let it = 0; it < 6; it++) { const d = f(p); if (d >= th * 0.6 + 0.003) break; p = add3(p, scl3(gradAt(f, p), th * 0.6 + 0.004 - d)); }
       pts.push(p);
     }
     const rings = pts.map((p, k) => {
-      const T = norm3(sub3(pts[Math.min(k + 1, S - 1)]!, pts[Math.max(k - 1, 0)]!)), n = gradAt(f, p), sd = norm3(cross3(T, n)), nz = cross3(sd, T);
-      return ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([i, j]) => m.vert(add3(p, add3(scl3(sd, i * w / 2), scl3(nz, j * th / 2)))));
+      const T = norm3(sub3(pts[Math.min(k + 1, S - 1)]!, pts[Math.max(k - 1, 0)]!));
+      // Facing the body where it lies on it, the viewer where it hangs free.
+      const g = f(p) < th * 2 ? gradAt(f, p) : [0, 0, 1] as V3;
+      // Narrow where it leaves the knot, widening to the fringe.
+      const sd = norm3(cross3(T, g)), nz = cross3(sd, T), wk = w * (k === 0 ? 0.5 : 0.8 + 0.4 * k / (S - 1));
+      return ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([i, j]) => m.vert(add3(p, add3(scl3(sd, i * wk / 2), scl3(nz, j * th / 2)))));
     });
     return { rings, pts };
   };
-  const tails = [tailRings(-0.016, 0.12, 0.046), tailRings(0.02, 0.094, 0.042)];
+  const tails = [tailRings(-0.026, 0.25, 0.078), tailRings(0.03, 0.195, 0.07)];
   const segment = (rings: number[][], pts: V3[], k: number): void => {
     for (let e = 0; e < 4; e++) {
       const e1 = (e + 1) % 4, q = m.v[rings[k]![e]!]!, q1 = m.v[rings[k]![e1]!]!;

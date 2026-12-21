@@ -1,3 +1,4 @@
+import { AVATAR_FRAMING } from '../src/core/avatarFraming.js';
 import { AVATAR_ACCESSORY_TABLE } from '../src/core/avatarAccessories.js';
 import type { AvatarShapeId } from '../src/core/avatarShapes.js';
 import { AVATAR_SHAPE_TABLE } from '../src/avatar/shapes.js';
@@ -200,6 +201,9 @@ export const SEAT_SPECS: Readonly<Record<BodyAccessoryId, SeatSpec>> = {
 /** How far the sprout's foot goes into the body. */
 export const SINK_STEM = 0.016;
 
+/** The lowest a scarf's tail may hang once the body is framed (box units below the box's centre). */
+export const SCARF_FLOOR = 45;
+
 /** The neck: where neckwear sits on a body (the prototype's `yN`). */
 export const neckOf = (body: Body): number => Math.max(-body.face.y - 0.152 * body.face.s, body.bottom + 0.11);
 
@@ -252,7 +256,7 @@ export function mountFor(
       const at = surfaceFrom(f, [cen[0], yN, cen[2]], [0, 0, 1]);
       return { mount: seatFlat(f, at, [0, 0, 1], 0, spec.samples) };
     }
-    case 'scarf': return { geo: buildScarf(f, cen, yN, lod) };
+    case 'scarf': return { geo: buildScarf(f, cen, yN, lod, -SCARF_FLOOR * STAGE / AVATAR_FRAMING[body.id].zoom) };
   }
 }
 

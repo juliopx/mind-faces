@@ -109,7 +109,10 @@ bake:accessories`), so nothing seats them at run time.
 - **Seating** is the accessories prototype's, ported number for number: a hat is pushed down its up
   axis until its brim rests on the body, then settles along the slope and stretches to fit; flat things
   (the bow, the bow tie) lie on the surface facing its normal; the sprout plants its stem; the scarf is
-  built around each body's neck. Each shape's up direction and lean, and where the bow goes instead of
+  built on each body: its band follows the convex hull of the body's slice at the neck (square on the cube,
+  straight across a cloud's dents), each section lying on the surface under it; the knot, front right,
+  gathers the band to half its height; and the two tails come out of the knot and hang as far as the body
+  leaves room, never under 45 box units once the body is framed (`SCARF_FLOOR`). Each shape's up direction and lean, and where the bow goes instead of
   its own place, are `ACCESSORY_WEAR` (`ts/src/avatar/accessoryWear.ts`): the cube's up leans most of
   the way to its rest pose's, the cushion and the drop use theirs, and the pyramid has its own height
   and two places for the bow on a ridge.
@@ -153,8 +156,9 @@ whatever moves it.
   centre (the widest shape's reach before this framing): `tetra`, `tetrakonpeito`, `prismatri`, `nube` and
   `gominola` stop there, a few per cent smaller. With a head accessory the shape keeps that size and goes
   down just enough for the accessory's top to stay under −46; only when the body would then reach past 44
-  below (any turn, or a neck accessory at rest) does the view get smaller, by as little as that needs (the
-  smallest is 0.87). The table is derived from the outlines and the meshes (`pnpm frame:avatars` prints it;
+  below (any turn) does the view get smaller, by as little as that needs. A scarf's tails hang under the
+  body, so a head accessory over a scarf has a row of its own, a little smaller (`FRAMED_NECK_ACCESSORIES`,
+  the table's `neck`; the smallest is 0.86); a scarf alone changes nothing. The table is derived from the outlines and the meshes (`pnpm frame:avatars` prints it;
   `test/avatarFraming.test.ts` fails while it is stale). A custom C mesh is framed as the cube.
 - **The web.** Each exposure draws the accessories into its depth pass and its colour pass with the body,
   one draw each, so they blur with it and hide what is behind them. Their uniform block (640 bytes) holds the
@@ -177,7 +181,7 @@ whatever moves it.
   (`mc_dither_565`, `mc_dither_px`). The accessories' adjacency is baked (welded by position at bake time).
 - **Levels of detail.** The web and the desktop library (level 4) draw the web's meshes; the watch (level 3)
   draws its own, within 200 triangles for a hat and 250 for neckwear (`mc_acc_bodies`).
-- **Work memory.** Dressed, a mesh body needs more work memory: `mind_cubo_avatar_work_size()` is 176,456
+- **Work memory.** Dressed, a mesh body needs more work memory: `mind_cubo_avatar_work_size()` is 177,364
   bytes at level 3 (the hexagonal prism with the largest hat and the scarf, and the accessories' 6 KB tone
   table), where `mind_cubo_avatar_work_size_bare()`, 122,716, draws every shape undressed. With less than the
   dressed size, the body is drawn without its accessories. The desktop library starts bare and grows to the

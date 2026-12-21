@@ -1860,7 +1860,7 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
      * The whole view is framed about the box's centre (mc_avatar_view): the shape's own zoom, and with a
      * head accessory the room for it, the breath on top, unzoomed. */
     const float k0 = (float)box_px / 100.0f;
-    int head_worn = -1;
+    int head_worn = -1, neck_worn = -1;
     {
         const mc_acc_body_t *worn[2] = {NULL, NULL};
         const uint8_t pick[2] = {sc->dress.head, sc->dress.neck};
@@ -1888,6 +1888,7 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
         if (!(hat_y > 0.25f && hat_y < 4.0f)) hat_y = body_y;
         F.dressed = mc_body_dress(worn[0], worn[1], mind_cubo_avatar_drawn(), hr, track, at, body_y, hat_y, sc->dress.hat_sway);
         if (F.dressed && worn[0]) head_worn = (int)pick[0] - 1;
+        if (F.dressed && worn[1]) neck_worn = (int)pick[1] - 1;
         if (F.dressed)
             for (int w = 0; w < 2; w++)
                 for (int r = 0; r < 3; r++)
@@ -1895,7 +1896,7 @@ static void prepare(const mind_cubo_scene_t *sc, const mind_cubo_glyph_t *glyph,
                         F.mat_rgb[1 + 3 * w + r][j] = (uint8_t)to8(w ? sc->dress.neck_rgb[r][j] : sc->dress.head_rgb[r][j]);
     }
     float zoom, drop;
-    mc_avatar_view(head_worn, &zoom, &drop);
+    mc_avatar_view(head_worn, neck_worn, &zoom, &drop);
     const float k = k0 * zoom;
     F.k = k;
     F.ox = (float)F.left + (float)box_px / 2;

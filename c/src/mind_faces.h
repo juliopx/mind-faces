@@ -514,23 +514,28 @@
 /* ── The framing (core/avatarFraming.ts) ── */
 
 #define MF_AVATAR_HEAD_ACCESSORY_COUNT (6) /* core/avatarFraming.ts HEAD_ACCESSORIES.length: the head accessories, in MF_AVATAR_ACCESSORIES order: a framing row's columns */
-/* AVATAR_FRAMING: row i is MF_AVATAR_SHAPES row i; zoom: the whole view's scale about the box's centre, bare; then, for each head accessory, the zoom and the drop (box units, down) while it is worn */
-/* X(id, zoom, copa_zoom, copa_drop, gorro_zoom, gorro_drop, boina_zoom, boina_drop, corona_zoom, corona_drop, lazo_zoom, lazo_drop, brote_zoom, brote_drop) */
+#define MF_AVATAR_FRAMED_NECK_COUNT (1) /* core/avatarFraming.ts FRAMED_NECK_ACCESSORIES.length: the neck accessories a head accessory is framed over with a row of its own */
+/* FRAMED_NECK_ACCESSORIES: each one's MF_AVATAR_ACCESSORIES index, in the order of a framing row's neck blocks */
+/* X(accessory) */
+#define MF_AVATAR_FRAMED_NECKS(X) \
+  X(13)
+/* AVATAR_FRAMING: row i is MF_AVATAR_SHAPES row i; zoom: the whole view's scale about the box's centre, bare; then, for each head accessory, the zoom and the drop (box units, down) while it is worn; then the same block again over each of MF_AVATAR_FRAMED_NECKS */
+/* X(id, zoom, copa_zoom, copa_drop, gorro_zoom, gorro_drop, boina_zoom, boina_drop, corona_zoom, corona_drop, lazo_zoom, lazo_drop, brote_zoom, brote_drop, bufanda_copa_zoom, bufanda_copa_drop, bufanda_gorro_zoom, bufanda_gorro_drop, bufanda_boina_zoom, bufanda_boina_drop, bufanda_corona_zoom, bufanda_corona_drop, bufanda_lazo_zoom, bufanda_lazo_drop, bufanda_brote_zoom, bufanda_brote_drop) */
 #define MF_AVATAR_FRAMING(X) \
-  X(CUBO, 1.0f, 1.0f, 2.0f, 1.0f, 4.8f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f) \
-  X(BOLA, 1.058f, 1.025f, 8.74f, 0.959f, 10.99f, 1.058f, 0.0f, 1.058f, 3.32f, 1.058f, 0.0f, 1.058f, 6.7f) \
-  X(COJIN, 0.973f, 0.941f, 5.39f, 0.887f, 7.6f, 0.973f, 0.0f, 0.973f, 0.0f, 0.973f, 0.0f, 0.973f, 2.44f) \
-  X(MALVAVISCO, 1.058f, 0.995f, 7.55f, 0.918f, 10.37f, 1.058f, 0.56f, 1.058f, 3.53f, 1.058f, 0.0f, 1.037f, 6.03f) \
-  X(GOMINOLA, 1.109f, 1.008f, 2.28f, 0.985f, 3.23f, 1.109f, 0.0f, 1.084f, 0.0f, 1.109f, 0.0f, 1.027f, 1.47f) \
-  X(GOTA, 1.232f, 1.077f, 3.52f, 1.136f, 1.27f, 1.2f, 0.0f, 1.172f, 0.0f, 1.232f, 0.0f, 1.087f, 3.13f) \
-  X(NUBE, 1.05f, 0.971f, 3.31f, 0.919f, 5.47f, 1.05f, 0.0f, 1.05f, 0.0f, 1.05f, 0.0f, 1.05f, 0.0f) \
-  X(KONPEITO, 1.212f, 1.072f, 8.03f, 1.014f, 9.98f, 1.212f, 0.05f, 1.194f, 3.93f, 1.212f, 0.0f, 1.161f, 5.06f) \
-  X(TETRA, 1.018f, 0.891f, 5.5f, 0.907f, 4.8f, 1.018f, 0.0f, 0.957f, 2.63f, 1.018f, 0.0f, 0.916f, 4.4f) \
-  X(PIRAMIDE, 0.955f, 0.925f, 4.48f, 0.873f, 6.7f, 0.955f, 0.0f, 0.955f, 0.0f, 0.955f, 0.0f, 0.955f, 0.03f) \
-  X(PRISMATRI, 1.296f, 1.065f, 7.86f, 1.019f, 9.42f, 1.224f, 2.46f, 1.161f, 4.6f, 1.296f, 0.0f, 1.098f, 6.72f) \
-  X(PRISMAHEX, 1.083f, 0.968f, 5.87f, 0.889f, 8.96f, 1.079f, 1.48f, 1.049f, 2.67f, 1.083f, 0.0f, 1.007f, 4.34f) \
-  X(OCTAEDRO, 1.005f, 0.94f, 6.99f, 0.922f, 7.67f, 1.005f, 0.0f, 1.005f, 4.26f, 1.005f, 0.0f, 0.966f, 5.96f) \
-  X(TETRAKONPEITO, 1.017f, 0.875f, 6.14f, 0.866f, 6.51f, 0.999f, 0.76f, 0.937f, 3.46f, 1.017f, 0.0f, 0.898f, 5.16f)
+  X(CUBO, 1.0f, 1.0f, 2.0f, 1.0f, 4.8f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.983f, 1.16f, 0.953f, 2.43f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f) \
+  X(BOLA, 1.058f, 1.029f, 8.93f, 0.963f, 11.18f, 1.058f, 0.0f, 1.058f, 3.32f, 1.058f, 0.0f, 1.058f, 6.7f, 0.938f, 4.06f, 0.882f, 6.41f, 1.056f, 0.0f, 1.009f, 1.02f, 1.058f, 0.0f, 0.974f, 2.51f) \
+  X(COJIN, 0.973f, 0.941f, 5.39f, 0.887f, 7.6f, 0.973f, 0.0f, 0.973f, 0.0f, 0.973f, 0.0f, 0.973f, 2.44f, 0.918f, 4.14f, 0.867f, 6.37f, 0.973f, 0.0f, 0.973f, 0.0f, 0.973f, 0.0f, 0.966f, 2.09f) \
+  X(MALVAVISCO, 1.058f, 0.995f, 7.55f, 0.918f, 10.37f, 1.058f, 0.56f, 1.058f, 3.53f, 1.058f, 0.0f, 1.037f, 6.03f, 0.936f, 4.33f, 0.867f, 7.24f, 1.042f, 0.0f, 1.009f, 1.22f, 1.058f, 0.0f, 0.972f, 2.79f) \
+  X(GOMINOLA, 1.109f, 1.028f, 3.23f, 1.004f, 4.18f, 1.109f, 0.0f, 1.107f, 0.07f, 1.109f, 0.0f, 1.048f, 2.42f, 1.01f, 2.38f, 0.987f, 3.34f, 1.109f, 0.0f, 1.087f, 0.0f, 1.109f, 0.0f, 1.03f, 1.57f) \
+  X(GOTA, 1.232f, 1.115f, 5.29f, 1.179f, 3.06f, 1.232f, 0.07f, 1.218f, 1.73f, 1.232f, 0.0f, 1.126f, 4.9f, 1.066f, 3.05f, 1.125f, 0.8f, 1.187f, 0.0f, 1.16f, 0.0f, 1.232f, 0.0f, 1.077f, 2.66f) \
+  X(NUBE, 1.05f, 0.971f, 3.31f, 0.919f, 5.47f, 1.05f, 0.0f, 1.05f, 0.0f, 1.05f, 0.0f, 1.05f, 0.0f, 0.971f, 3.31f, 0.919f, 5.47f, 1.05f, 0.0f, 1.05f, 0.0f, 1.05f, 0.0f, 1.05f, 0.0f) \
+  X(KONPEITO, 1.212f, 1.072f, 8.03f, 1.014f, 9.98f, 1.212f, 0.05f, 1.194f, 3.93f, 1.212f, 0.0f, 1.161f, 5.06f, 1.061f, 7.49f, 1.004f, 9.45f, 1.212f, 0.05f, 1.181f, 3.37f, 1.212f, 0.0f, 1.148f, 4.51f) \
+  X(TETRA, 1.018f, 0.891f, 5.5f, 0.907f, 4.8f, 1.018f, 0.0f, 0.957f, 2.63f, 1.018f, 0.0f, 0.916f, 4.4f, 0.891f, 5.5f, 0.907f, 4.8f, 1.018f, 0.0f, 0.957f, 2.63f, 1.018f, 0.0f, 0.916f, 4.4f) \
+  X(PIRAMIDE, 0.955f, 0.925f, 4.48f, 0.873f, 6.7f, 0.955f, 0.0f, 0.955f, 0.0f, 0.955f, 0.0f, 0.955f, 0.03f, 0.925f, 4.48f, 0.873f, 6.7f, 0.955f, 0.0f, 0.955f, 0.0f, 0.955f, 0.0f, 0.955f, 0.03f) \
+  X(PRISMATRI, 1.296f, 1.065f, 7.86f, 1.019f, 9.42f, 1.224f, 2.46f, 1.161f, 4.6f, 1.296f, 0.0f, 1.098f, 6.72f, 1.065f, 7.86f, 1.019f, 9.42f, 1.224f, 2.46f, 1.161f, 4.6f, 1.296f, 0.0f, 1.098f, 6.72f) \
+  X(PRISMAHEX, 1.083f, 0.968f, 5.87f, 0.889f, 8.96f, 1.079f, 1.48f, 1.049f, 2.67f, 1.083f, 0.0f, 1.007f, 4.34f, 0.938f, 4.25f, 0.864f, 7.38f, 1.042f, 0.0f, 1.014f, 1.03f, 1.083f, 0.0f, 0.974f, 2.7f) \
+  X(OCTAEDRO, 1.005f, 0.94f, 6.99f, 0.922f, 7.67f, 1.005f, 0.0f, 1.005f, 4.26f, 1.005f, 0.0f, 0.966f, 5.96f, 0.881f, 3.67f, 0.865f, 4.37f, 0.998f, 0.0f, 0.939f, 0.97f, 1.005f, 0.0f, 0.904f, 2.61f) \
+  X(TETRAKONPEITO, 1.017f, 0.875f, 6.14f, 0.866f, 6.51f, 0.999f, 0.76f, 0.937f, 3.46f, 1.017f, 0.0f, 0.898f, 5.16f, 0.875f, 6.14f, 0.866f, 6.51f, 0.999f, 0.76f, 0.937f, 3.46f, 1.017f, 0.0f, 0.898f, 5.16f)
 
 /* ── The body accessories' mounts (cube/accessoryMount.ts) ── */
 

@@ -39,11 +39,15 @@ static const mc_avatar_shape_t SHAPES[MF_AVATAR_SHAPE_COUNT] = {MF_AVATAR_SHAPES
 #undef MC_AVATAR_ROW
 
 /* The framing (core/avatarFraming.ts AVATAR_FRAMING): each shape's zoom bare, then a zoom and a drop per
- * head accessory, in MF_AVATAR_ACCESSORIES order. */
+ * head accessory, in MF_AVATAR_ACCESSORIES order: block 0 with no neck accessory that needs room, then a
+ * block over each of MF_AVATAR_FRAMED_NECKS (a scarf's tails hang under the body). */
 typedef struct {
     float zoom;
-    float head[2 * MF_AVATAR_HEAD_ACCESSORY_COUNT];
+    float head[(1 + MF_AVATAR_FRAMED_NECK_COUNT) * 2 * MF_AVATAR_HEAD_ACCESSORY_COUNT];
 } mc_framing_t;
+#define MC_FRAMED_NECK(accessory) accessory,
+static const int FRAMED_NECKS[MF_AVATAR_FRAMED_NECK_COUNT] = {MF_AVATAR_FRAMED_NECKS(MC_FRAMED_NECK)};
+#undef MC_FRAMED_NECK
 #define MC_FRAMING_ROW(id, zoom, ...) {zoom, {__VA_ARGS__}},
 static const mc_framing_t FRAMING[MF_AVATAR_SHAPE_COUNT] = {MF_AVATAR_FRAMING(MC_FRAMING_ROW)};
 #undef MC_FRAMING_ROW
@@ -142,17 +146,20 @@ static MC_COLD struct { int8_t drawn; } R;
 
 int mind_cubo_avatar_drawn(void) { return R.drawn; }
 
-void mc_avatar_view(int head_accessory, float *zoom, float *drop)
+void mc_avatar_view(int head_accessory, int neck_accessory, float *zoom, float *drop)
 {
     /* A custom mesh is framed as the cube, the shape every other one matches. */
     const mc_framing_t *row = &FRAMING[R.drawn >= 0 && R.drawn < MF_AVATAR_SHAPE_COUNT ? R.drawn : 0];
     *zoom = row->zoom;
     *drop = 0;
     if (head_accessory < 0 || head_accessory >= MF_AVATAR_ACCESSORY_COUNT || mind_cubo_accessory_slot(head_accessory) != MIND_CUBO_SLOT_HEAD) return;
-    int column = 0;
+    int column = 0, block = 0;
     for (int i = 0; i < head_accessory; i++) column += mind_cubo_accessory_slot(i) == MIND_CUBO_SLOT_HEAD;
-    *zoom = row->head[2 * column];
-    *drop = row->head[2 * column + 1];
+    for (int i = 0; i < MF_AVATAR_FRAMED_NECK_COUNT; i++)
+        if (FRAMED_NECKS[i] == neck_accessory) block = i + 1;
+    const float *at = row->head + 2 * (block * MF_AVATAR_HEAD_ACCESSORY_COUNT + column);
+    *zoom = at[0];
+    *drop = at[1];
 }
 
 void mc_avatar_mesh_set(const mind_cubo_mesh_t *mesh)

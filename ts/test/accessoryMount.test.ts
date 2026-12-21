@@ -41,6 +41,9 @@ describe('the view while a hat is worn', () => {
       expect(avatarView('bola', worn)).toEqual(avatarView('bola'));
     }
     expect(avatarView('bola', { head: { id: 'copa' } }, false)).toEqual(avatarView('bola'));
+    // over a scarf the hat's room is a little smaller (the tails hang under the body); over a bow tie it is the hat's own
+    expect(avatarView('cubo', { head: { id: 'copa' }, neck: { id: 'bufanda' } })).toEqual({ zoom: 0.983, drop: 1.16 });
+    expect(avatarView('cubo', { head: { id: 'copa' }, neck: { id: 'pajarita' } })).toEqual({ zoom: 1, drop: 2 });
   });
 });
 

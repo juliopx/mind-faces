@@ -26,7 +26,7 @@ import {
 import { AVATAR_SHAPES } from '../src/core/avatarShapes.js';
 import { GAMUT_SEARCH, SRGB_CHROMA_CEILING } from '../src/core/oklab.js';
 import { AVATAR_SHAPE_TABLE } from '../src/avatar/shapes.js';
-import { AVATAR_FRAMING, HEAD_ACCESSORIES } from '../src/core/avatarFraming.js';
+import { AVATAR_FRAMING, FRAMED_NECK_ACCESSORIES, HEAD_ACCESSORIES } from '../src/core/avatarFraming.js';
 import { AVATAR_STATES, DEFAULT_PALETTE } from '../src/core/palette.js';
 import {
   BABBLE_COMMA_CHANCE, BABBLE_CONSONANTS, BABBLE_MAX_SYLLABLES, BABBLE_STOP_CHANCE, BABBLE_VOWELS,
@@ -601,13 +601,20 @@ export function cConstants(): CGroup[] {
     {
       title: 'The framing', file: 'core/avatarFraming.ts', entries: [
         int('AVATAR_HEAD_ACCESSORY_COUNT', HEAD_ACCESSORIES.length, 'core/avatarFraming.ts HEAD_ACCESSORIES.length', 'the head accessories, in MF_AVATAR_ACCESSORIES order: a framing row\'s columns'),
-        table('AVATAR_FRAMING', ['id', 'zoom', ...HEAD_ACCESSORIES.flatMap((h) => [`${h}_zoom`, `${h}_drop`])],
+        int('AVATAR_FRAMED_NECK_COUNT', FRAMED_NECK_ACCESSORIES.length, 'core/avatarFraming.ts FRAMED_NECK_ACCESSORIES.length', 'the neck accessories a head accessory is framed over with a row of its own'),
+        table('AVATAR_FRAMED_NECKS', ['accessory'], FRAMED_NECK_ACCESSORIES.map((n) => [cint(AVATAR_ACCESSORIES.indexOf(n))]), 'FRAMED_NECK_ACCESSORIES',
+          'each one\'s MF_AVATAR_ACCESSORIES index, in the order of a framing row\'s neck blocks'),
+        table('AVATAR_FRAMING', [
+          'id', 'zoom', ...HEAD_ACCESSORIES.flatMap((h) => [`${h}_zoom`, `${h}_drop`]),
+          ...FRAMED_NECK_ACCESSORIES.flatMap((n) => HEAD_ACCESSORIES.flatMap((h) => [`${n}_${h}_zoom`, `${n}_${h}_drop`])),
+        ],
           AVATAR_SHAPES.map((id) => {
             const row = AVATAR_FRAMING[id];
             const f = (value: number): CCell => ({ type: 'float', value });
-            return [ident(id), f(row.zoom), ...HEAD_ACCESSORIES.flatMap((h) => { const v = row.head[h] ?? [row.zoom, 0]; return [f(v[0]), f(v[1])]; })];
+            const block = (rows: (typeof row)['head']): CCell[] => HEAD_ACCESSORIES.flatMap((h) => { const v = rows[h] ?? [row.zoom, 0]; return [f(v[0]), f(v[1])]; });
+            return [ident(id), f(row.zoom), ...block(row.head), ...FRAMED_NECK_ACCESSORIES.flatMap((n) => block(row.neck[n] ?? row.head))];
           }), 'AVATAR_FRAMING',
-          'row i is MF_AVATAR_SHAPES row i; zoom: the whole view\'s scale about the box\'s centre, bare; then, for each head accessory, the zoom and the drop (box units, down) while it is worn'),
+          'row i is MF_AVATAR_SHAPES row i; zoom: the whole view\'s scale about the box\'s centre, bare; then, for each head accessory, the zoom and the drop (box units, down) while it is worn; then the same block again over each of MF_AVATAR_FRAMED_NECKS'),
       ],
     },
     {
