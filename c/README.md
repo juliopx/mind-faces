@@ -14,7 +14,7 @@ breathes, looks around and moves its mouth with speech, as the web library does.
 The component is `juliopx/mind_faces` on the ESP Component Registry, for ESP-IDF 5.4 or newer:
 
 ```sh
-idf.py add-dependency "juliopx/mind_faces^0.2.1" # x-release-please-version
+idf.py add-dependency "juliopx/mind_faces^0.3.0" # x-release-please-version
 ```
 
 The component manager adds it to `main`'s requirements. Another component of yours names it in its
@@ -123,7 +123,7 @@ This folder is also a CMake project, outside ESP-IDF: the desktop library as the
 include(FetchContent)
 FetchContent_Declare(mind_faces
     GIT_REPOSITORY https://github.com/juliopx/mind-faces.git
-    GIT_TAG v0.2.1 # x-release-please-version
+    GIT_TAG v0.3.0 # x-release-please-version
     SOURCE_SUBDIR c)
 FetchContent_MakeAvailable(mind_faces)
 target_link_libraries(your_app PRIVATE mind_faces::mind_faces)
