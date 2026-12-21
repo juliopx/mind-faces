@@ -4,4 +4,4 @@ dependencies:
   lvgl/lvgl:
     version: "^9.2.0"
   juliopx/mind_faces:
-    version: "^0.2.1" # x-release-please-version
+    version: "^0.3.0" # x-release-please-version

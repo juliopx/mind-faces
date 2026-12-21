@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/juliopx/mind-faces/compare/v0.2.1...v0.3.0) (2026-12-21)
+
+
+### ⚠ BREAKING CHANGES
+
+* **avatar:** HEAD_ACCESSORY_VIEW and accessoryView are gone; use avatarView(shape, worn) from mind-faces/core. MF_ACCESSORY_VIEW_ZOOM and MF_ACCESSORY_VIEW_DROP are replaced by MF_AVATAR_FRAMING.
+
+### Bug fixes
+
+* **avatar:** fit the scarf to each body, with a knot that gathers it ([#53](https://github.com/juliopx/mind-faces/issues/53)) ([1bf58f9](https://github.com/juliopx/mind-faces/commit/1bf58f99e6a93158253593624a78f3b830372657))
+* **avatar:** frame every shape at the cube's size and make room for a hat ([#51](https://github.com/juliopx/mind-faces/issues/51)) ([52b2378](https://github.com/juliopx/mind-faces/commit/52b23784faa1b9acb9ace8fe6ea590630b4f949a))
+
 ## [0.2.1](https://github.com/juliopx/mind-faces/compare/v0.2.0...v0.2.1) (2026-12-19)
 
 

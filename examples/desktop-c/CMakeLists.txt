@@ -17,7 +17,7 @@ else()
     endif()
     FetchContent_Declare(mind_faces
         GIT_REPOSITORY https://github.com/juliopx/mind-faces.git
-        GIT_TAG v0.2.1 # x-release-please-version
+        GIT_TAG v0.3.0 # x-release-please-version
         GIT_SHALLOW TRUE
         SOURCE_SUBDIR c)
     FetchContent_MakeAvailable(mind_faces)

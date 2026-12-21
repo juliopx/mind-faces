@@ -1,6 +1,6 @@
 {
   "name": "mind-faces",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Mind's animated faces: the expression catalogue, the face's motion, a WebGPU/WebGL2 avatar renderer and a React component.",
   "keywords": [
     "face",
