@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/juliopx/mind-faces/compare/v0.3.0...v0.4.0) (2026-12-24)
+
+
+### Features
+
+* **avatar:** round the cube and the accessories where they are drawn large ([#54](https://github.com/juliopx/mind-faces/issues/54)) ([dafd9b7](https://github.com/juliopx/mind-faces/commit/dafd9b7ca99f8fa4ac350790a9207ce57e70c89f))
+
 ## [0.3.0](https://github.com/juliopx/mind-faces/compare/v0.2.1...v0.3.0) (2026-12-21)
 
 
