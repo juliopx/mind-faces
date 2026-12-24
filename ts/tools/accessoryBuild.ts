@@ -13,7 +13,8 @@
  * - the sprout's stem has a cap at its foot, and its leaves are thin solids (a diamond section, sharp
  *   at the rim, `LEAF_THICKNESS` thick at the rib) instead of two-sided sheets;
  * - the hair bow's tails are slabs `RIBBON_THICKNESS` thick; the scarf's tails are capped at the knot.
- * Each mesh comes in two levels of detail: `web` (the web and the desktop library: the prototype's) and
+ * Each mesh comes in two levels of detail: `web` (the web and the desktop library: round at the size of a phone's or a car's screen; not yet
+ * the scarf, whose vertices are baked for every body and pose) and
  * `watch` (head ≤ 200 triangles, neck ≤ 250: fewer sides, coarser balls for the small blobs).
  */
 
@@ -121,7 +122,7 @@ export const OCTA: Ball = {
   F: [[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4], [2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5]],
 };
 
-const ICO0 = icosphere(0), ICO1 = icosphere(1);
+const ICO0 = icosphere(0), ICO1 = icosphere(1), ICO2 = icosphere(2);
 
 // ── The mesh builder ───────────────────────────────────────────────────────────────────────────
 
@@ -242,13 +243,29 @@ function slab(m: Mesh, outline: readonly (readonly [number, number])[], z: numbe
 export const RIBBON_THICKNESS = 0.004;
 export const LEAF_THICKNESS = 0.0025;
 
-const fuzz = (u: V3): number => 1 + 0.07 * Math.sin(9 * u[0] + 2) * Math.sin(7 * u[1] + 1) + 0.05 * Math.sin(11 * u[2]);
+/** The pompom's wool, `k` of it: the finer ball shows every lump, so it takes less. */
+const fuzz = (u: V3, k = 1): number => 1 + k * (0.07 * Math.sin(9 * u[0] + 2) * Math.sin(7 * u[1] + 1) + 0.05 * Math.sin(11 * u[2]));
+
+/** The finer lathes' profile: a smooth curve (Catmull-Rom) through the
+ *  points from index `from` on, one more point halfway along each stretch; the points before it stay corners.
+ *  `loop` closes it. */
+function smooth(p: ReadonlyArray<readonly [number, number]>, from: number, loop = false): Array<[number, number]> {
+  const out: Array<[number, number]> = p.slice(0, from).map(([r, y]) => [r, y]), q = p.slice(from), n = q.length;
+  const at = (i: number): readonly [number, number] => loop ? q[(i + n) % n]! : q[Math.min(Math.max(i, 0), n - 1)]!;
+  for (let i = 0; i < n; i++) {
+    out.push([q[i]![0], q[i]![1]]);
+    if (i + 1 === n && !loop) break;
+    const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    out.push([Math.max(0, (9 * (b[0] + c[0]) - a[0] - d[0]) / 16), (9 * (b[1] + c[1]) - a[1] - d[1]) / 16]);
+  }
+  return out;
+}
 
 /** Drops profile points by index (the watch's coarser lathes). */
 const without = <T>(list: readonly T[], drop: readonly number[]): T[] => list.filter((_, i) => !drop.includes(i));
 
 export function buildTopHat(lod: Lod): BuiltMesh {
-  const m = new Mesh(), n = lod === 'web' ? 16 : 8, k = (p: V3): V3 => scl3(p, 1.1);
+  const m = new Mesh(), n = lod === 'web' ? 32 : 8, k = (p: V3): V3 => scl3(p, 1.1);
   const crown: Array<[number, number]> = [[0, 0.002], [0.09, 0], [0.155, 0.002], [0.166, 0.009], [0.158, 0.017], [0.1, 0.014], [0.092, 0.02], [0.093, 0.062], [0.1, 0.17], [0.094, 0.179], [0, 0.181]];
   m.part({ name: 'copa', role: 'main', flex: 0.35 });
   lathe(m, lod === 'web' ? crown : without(crown, [1, 7]), n, k);
@@ -258,28 +275,31 @@ export function buildTopHat(lod: Lod): BuiltMesh {
 }
 
 export function buildBeanie(lod: Lod): BuiltMesh {
-  const m = new Mesh(), n = lod === 'web' ? 16 : 8;
+  const m = new Mesh(), n = lod === 'web' ? 32 : 8;
   m.part({ name: 'gorro', role: 'main', flex: 0.4 });
-  lathe(m, [[0, 0.044], [0.124, 0.044], [0.129, 0.078], [0.121, 0.116], [0.099, 0.15], [0.063, 0.172], [0.022, 0.181], [0, 0.182]], n);
+  const crown: Array<[number, number]> = [[0, 0.044], [0.124, 0.044], [0.129, 0.078], [0.121, 0.116], [0.099, 0.15], [0.063, 0.172], [0.022, 0.181], [0, 0.182]];
+  lathe(m, lod === 'web' ? smooth(crown, 1) : crown, n);
   m.part({ name: 'vuelta', role: 'dark', flex: 0.4 });
-  lathe(m, [[0.128, -0.003], [0.137, 0.002], [0.141, 0.024], [0.137, 0.046], [0.127, 0.05]], n, undefined, true);
+  const cuff: Array<[number, number]> = [[0.128, -0.003], [0.137, 0.002], [0.141, 0.024], [0.137, 0.046], [0.127, 0.05]];
+  lathe(m, lod === 'web' ? smooth(cuff, 0, true) : cuff, n, undefined, true);
   m.part({ name: 'borla', role: 'accent', flex: 0.4, flex2: 1.3, pivot: [0, 0.18, 0] });
-  blob(m, lod === 'web' ? ICO1 : ICO0, (u) => { const k = 0.042 * fuzz(u); return [u[0] * k, 0.205 + u[1] * k, u[2] * k]; });
+  blob(m, lod === 'web' ? ICO2 : ICO0, (u) => { const k = 0.042 * fuzz(u, lod === 'web' ? 0.4 : 1); return [u[0] * k, 0.205 + u[1] * k, u[2] * k]; });
   return m.build();
 }
 
 export function buildBeret(lod: Lod): BuiltMesh {
-  const m = new Mesh(), n = lod === 'web' ? 18 : 9;
+  const m = new Mesh(), n = lod === 'web' ? 36 : 9;
   // The band sits level on the head; the soft top slides over to one side and droops there.
   const flop = (q: V3): V3 => {
     const p = scl3(q, 1.15);
     return [p[0] + 0.5 * p[1] + 0.02 * Math.max(0, p[1] - 0.02) / 0.056 * (p[0] > 0 ? 1 : 0.3), p[1] - 0.16 * Math.max(0, p[0] - 0.04), p[2]];
   };
   m.part({ name: 'boina', role: 'main', flex: 0.4 });
-  lathe(m, [[0, 0.004], [0.098, 0], [0.104, 0.01], [0.135, 0.022], [0.16, 0.034], [0.169, 0.047], [0.159, 0.059], [0.12, 0.069], [0.06, 0.075], [0, 0.076]], n, flop);
+  const top: Array<[number, number]> = [[0, 0.004], [0.098, 0], [0.104, 0.01], [0.135, 0.022], [0.16, 0.034], [0.169, 0.047], [0.159, 0.059], [0.12, 0.069], [0.06, 0.075], [0, 0.076]];
+  lathe(m, lod === 'web' ? smooth(top, 2) : top, n, flop);
   m.part({ name: 'rabito', role: 'main', flex: 0.4, flex2: 1.0, pivot: flop([0, 0.074, 0]) });
   const stalk = flop([0, 0.07, 0]);
-  lathe(m, [[0, 0.07], [0.009, 0.07], [0.008, 0.09], [0.004, 0.094], [0, 0.095]], lod === 'web' ? 6 : 4,
+  lathe(m, [[0, 0.07], [0.009, 0.07], [0.008, 0.09], [0.004, 0.094], [0, 0.095]], lod === 'web' ? 10 : 4,
     (p) => add3(stalk, [p[0] - 0.006 * (p[1] - 0.07) / 0.025, p[1] - 0.07, p[2]]));
   return m.build();
 }
@@ -305,7 +325,7 @@ export function buildCrown(lod: Lod): BuiltMesh {
   m.part({ name: 'perlas', role: 'accent', flex: 0.3 });
   for (let j = period / 2; j < n; j += period) {
     const c = at(rAt(h(j)) - th / 2, h(j) + 0.009, j);
-    blob(m, lod === 'web' ? ICO0 : OCTA, (u) => add3(c, scl3(u, 0.014)));
+    blob(m, lod === 'web' ? ICO1 : OCTA, (u) => add3(c, scl3(u, 0.014)));
   }
   return m.build();
 }
@@ -320,7 +340,7 @@ export function buildBow(hair: boolean, lod: Lod): BuiltMesh {
     let p: V3 = [0.006 + s * L, u[1] * H * (0.3 + 0.7 * s), u[2] * T * (0.45 + 0.55 * s) + 0.004];
     p = apply3(RZ(lift), p); return side > 0 ? p : apply3(RY(Math.PI), p);
   };
-  const lobeBall = lod === 'web' ? ICO1 : uvBall(8, 4);
+  const lobeBall = lod === 'web' ? ICO2 : uvBall(8, 4);
   m.part({ name: 'alas', role: 'main', flex: hair ? 0.6 : 0.12 });
   blob(m, lobeBall, lobe(1)); blob(m, lobeBall, lobe(-1));
   if (hair) {   // two short tails with a notch, as thin slabs
@@ -334,23 +354,23 @@ export function buildBow(hair: boolean, lod: Lod): BuiltMesh {
     }
   }
   m.part({ name: 'nudo', role: 'dark', flex: hair ? 0.6 : 0.12 });
-  blob(m, lod === 'web' ? ICO1 : ICO0, (u) => [u[0] * (hair ? 0.024 : 0.02), u[1] * (hair ? 0.032 : 0.027), u[2] * (hair ? 0.022 : 0.018) + 0.008]);
+  blob(m, lod === 'web' ? ICO2 : ICO0, (u) => [u[0] * (hair ? 0.024 : 0.02), u[1] * (hair ? 0.032 : 0.027), u[2] * (hair ? 0.022 : 0.018) + 0.008]);
   return m.build();
 }
 
-export function buildSprout(_lod: Lod): BuiltMesh {
-  const m = new Mesh(), C: V3 = [0.012, 0.076, 0];
-  const path = Array.from({ length: 5 }, (_, k) => {
-    const s = k / 4, a: V3 = [0, -0.004, 0], b: V3 = [0, 0.05, 0];
+export function buildSprout(lod: Lod): BuiltMesh {
+  const m = new Mesh(), C: V3 = [0.012, 0.076, 0], bends = lod === 'web' ? 8 : 4;
+  const path = Array.from({ length: bends + 1 }, (_, k) => {
+    const s = k / bends, a: V3 = [0, -0.004, 0], b: V3 = [0, 0.05, 0];
     return add3(add3(scl3(a, (1 - s) ** 2), scl3(b, 2 * s * (1 - s))), scl3(C, s * s));
   });
   m.part({ name: 'tallo', role: 'main', flex: 1, pivot: [0, 0, 0] });
-  tube(m, path, path.map((_, k) => 0.0085 - k * 0.0006), 6);
+  tube(m, path, path.map((_, k) => 0.0085 - k * 0.0024 / bends), lod === 'web' ? 12 : 6);
   m.part({ name: 'hojas', role: 'accent', flex: 1, flex2: 0.6, pivot: C });
   // A leaf: the prototype's folded sheet (its rim rises w/2 towards +z) as a thin solid, a diamond
   // section at each station, LEAF_THICKNESS thick at the rib and sharp at the rim, a point at each end.
   const leaf = (ang: number, Ln: number, W: number, tz: number): void => {
-    const R = mul3(RZ(ang), RX(tz)), st = [0.25, 0.52, 0.78], w = (s: number): number => W * 0.5 * Math.sin(Math.PI * s) ** 0.75 * (1 - 0.2 * s);
+    const R = mul3(RZ(ang), RX(tz)), st = lod === 'web' ? [0.04, 0.12, 0.22, 0.33, 0.44, 0.55, 0.66, 0.77, 0.87, 0.95] : [0.25, 0.52, 0.78], w = (s: number): number => W * 0.5 * Math.sin(Math.PI * s) ** 0.75 * (1 - 0.2 * s);
     const P = (q: V3): V3 => add3(C, apply3(R, q)), th = LEAF_THICKNESS / 2;
     const base = m.vert(P([0, 0, 0])), tip = m.vert(P([Ln, 0, 0]));
     const rings = st.map((s) => [[w(s), w(s) * 0.5], [0, th], [-w(s), w(s) * 0.5], [0, -th]].map(([y, z]) => m.vert(P([Ln * s, y!, z!]))));

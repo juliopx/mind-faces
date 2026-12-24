@@ -217,9 +217,9 @@ coverage (up to 23 of 255 in the tests), as it is in a browser.
     switch then costs a full redraw.
 - **Threads.** The library takes no locks. Call a face from one thread at a time. The pixels change only
   inside `mind_face_advance`: upload them between two advances.
-- **Size.** 1 to 2048 px. The mesh body (`MIND_FACE_BODY_MESH`) goes up to 640 px, where its triangles
-  follow its rounded outline within 2 px (within 4 px at 640, where the rounding's flat facets show). The
-  mesh is the rounder cube (motion v2): as wide as the flat body at rest, its corners softer. A larger mesh body needs a finer mesh. A Retina face of 512 pt is
+- **Size.** 1 to 2048 px. The mesh body (`MIND_FACE_BODY_MESH`) goes up to 640 px, the most the engine's
+  row buffers hold (`MC_BODY_ROWS`); its outline is round there (the scarf still shows its facets). The mesh
+  is the rounder cube (motion v2): as wide as the flat body at rest, its corners softer. A Retina face of 512 pt is
   1024 px: fine with the flat body.
 - **Time.** One step is at most 50 ms, as on the web, so after a long stall the face does not jump.
 - Little-endian hosts only (every current Mac and PC).
@@ -266,6 +266,6 @@ ranges are two runs of the same scene.)
 Without blur only what changed is drawn: the inside of the cube is filled as runs, and the edges and
 features are computed pixel by pixel. With blur, each sub-frame is drawn and summed in full over the
 region the cube covers, which is why blur grows with the area. Memory: 4 bytes per pixel, plus 12 bytes
-per pixel with blur on. The mesh body needs about 37 KB more (the mesh cube, bare); a shape of `mind_face_set_avatar` 461 KB, its
-first time (`mind_cubo_avatar_work_size_bare`). The first head or neck accessory grows either to 570 KB
+per pixel with blur on. The mesh body needs about 230 KB more (the mesh cube, bare); a shape of `mind_face_set_avatar` 416 KB, its
+first time (`mind_cubo_avatar_work_size_bare`). The first head or neck accessory grows either to 651 KB
 (`mind_cubo_avatar_work_size`, any shape in any body accessories), once, and the face keeps it.

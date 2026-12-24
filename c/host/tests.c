@@ -47,7 +47,7 @@ static void test_palette(void)
 }
 
 /* The mesh's silhouette against its own rounded box's, in area. The mesh rounds each edge with two flat
- * facets (make_cube_mesh.py 2: 300 triangles, what the watch can draw at the drawn cube's cost), so it is a
+ * facets (make_cube_mesh.py, the coarse one: 300 triangles, what the watch can draw at the drawn cube's cost), so it is a
  * little smaller. With the rounder cube (motion v2: radius 14.5 for 11) the facets are larger: 0.42-0.49 %
  * corner-on and near it, up to 0.96 % mid-roll and with the head turned (it was 0.24-0.69 %), about a pixel
  * at the corners at 404 px. This mesh was chosen over the finer one on the watch. */

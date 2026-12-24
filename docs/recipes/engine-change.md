@@ -16,7 +16,7 @@ What are you changing?
 │       mc_mesh.c, mc_glyph.c
 ├── The C side only (speed, memory, the LVGL glue c/src/mind_cubo_lvgl.c, the desktop API in c/desktop/)
 │     → c/ only; behaviour must not change, and the goldens prove it
-└── A mesh → never by hand: pnpm bake:avatar (shapes) or python3 host/make_cube_mesh.py 2 from c/ (the cube)
+└── A mesh → never by hand: pnpm bake:avatar (shapes) or python3 host/make_cube_mesh.py from c/ (the cube)
 ```
 
 ## The engine's constraints

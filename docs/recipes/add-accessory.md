@@ -54,8 +54,9 @@ goldens.
 **The bake.**
 
 - **The mesh.** Add its builder to `ts/tools/accessoryBuild.ts` (`lathe`, `blob`, `tube` and `slab` are
-  there) for both levels of detail: the web's, as drawn, and the watch's, within its budget
-  (`TRIANGLE_BUDGET`: head 200 triangles, neck 250). Every part must be closed: a ribbon or a leaf is a
+  there) for both levels of detail, each within its budget (`TRIANGLE_BUDGET`): the web's, which a phone's or
+  a car's screen draws up to 640 px, so it must look round there (lathes of 32 sides, `smooth` for their
+  profiles, `ICO2` balls; head 2000 triangles, neck 1000), and the watch's (head 200, neck 250). Every part must be closed: a ribbon or a leaf is a
   thin slab, never a single-sided sheet. Name its parts with their colour role (`main`, `dark`, `accent`).
 - **The motion.** Each part's `PartSpec` says how it moves with the hat's sway («Motion» in
   `docs/design.md`): `flex`, the share of the sway it bends by about the accessory's origin (0 for a part

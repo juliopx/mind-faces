@@ -177,7 +177,7 @@ function warnAccessoryOnce(loader: AccessoryMeshLoader | null, id: BodyAccessory
 
 const isBodyAccessory = (id: string): id is BodyAccessoryId => (BODY_ACCESSORIES as readonly string[]).includes(id);
 
-/** The body accessories' rest outlines (61 KB of paths), loaded the first time a face wears one, so a page
+/** The body accessories' rest outlines (63 KB of paths), loaded the first time a face wears one, so a page
  *  that never dresses its faces does not carry them. */
 interface Outlines { readonly ACCESSORY_SILHOUETTES: typeof ACCESSORY_SILHOUETTES; readonly ACCESSORY_SILHOUETTE_ROLES: typeof ACCESSORY_SILHOUETTE_ROLES }
 let outlines: Outlines | null = null;

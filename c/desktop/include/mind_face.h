@@ -36,8 +36,7 @@
  *     but not two at once). The pixels are written only inside mind_face_advance; read them (upload)
  *     between two advances.
  *   - Size: 1 to MIND_FACE_MAX_SIZE pixels (2048). The mesh body (MIND_FACE_BODY_MESH) only up to
- *     MIND_FACE_MAX_MESH_SIZE (640): its triangles follow the drawn outline within 2 px there, and a
- *     larger mesh body needs a finer mesh. A request beyond a limit returns NULL.
+ *     MIND_FACE_MAX_MESH_SIZE (640): the most the engine's row buffers hold. A request beyond a limit returns NULL.
  *   - Time: mind_face_advance clamps a step to 50 ms (as the web face): a long stall does not jump.
  *
  * Little-endian hosts only (every Mac and PC): the pixel is written as one 32-bit word.
