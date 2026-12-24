@@ -211,7 +211,8 @@ static int rim_band_cap_of(const mind_cubo_mesh_t *mesh) { return rim_cap_of(mes
 /* Room for the band lists: as many bands as each triangle can span at the largest box. Turned, a
  * triangle is at most its longest edge tall (k px per unit, its corners rounded to 1/16 px each):
  * n rows of centres, (n + 6) / 8 + 1 bands. Back faces are counted too: a bound for any turn
- * (the cube's: 4260 entries, 8.5 KB; a frame of 640 px lists at most about 1400). The entries are
+ * (the watch's cube: 4260 entries, 8.5 KB, of which a frame of 640 px lists at most about
+ * 1400; the desktop library's: 18840). The entries are
  * 16-bit: a mesh that would need more than 65535 keeps the fallback. */
 static int band_cap_of(const mind_cubo_mesh_t *mesh)
 {

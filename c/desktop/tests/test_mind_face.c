@@ -518,6 +518,21 @@ static void test_face_accessories(void)
     free(bare);
 }
 
+/* The cube here is level 4's, as the other shapes: no edge of its mesh turns the surface more than 8 degrees
+ * (the watch's coarse one, 22.5, showed its facets on a phone's screen). */
+static void test_cube_is_round(void)
+{
+    const mind_cubo_mesh_t *m = mind_cubo_mesh_cube();
+    float worst = 1.0f;
+    for (int t = 0; t < m->ntris; t++)
+        for (int e = 0; e < 3; e++) {
+            const float *a = m->nrm + 3 * m->tri[3 * t + e], *b = m->nrm + 3 * m->tri[3 * t + (e + 1) % 3];
+            const float d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            if (d < worst) worst = d;
+        }
+    CHECK(worst > 0.99f, "the cube's mesh turns at most 8 degrees along an edge (cos %f)", (double)worst);
+}
+
 /* The body accessories through the desktop entry points: every head and neck accessory changes a
  * mesh body's pixels (the mesh cube's and a shape's, level 4), a head one zooming the face out; the
  * flat cube shows none; taken off, the bare face again. */
@@ -675,6 +690,7 @@ int main(void)
     test_dirty_rect(MIND_FACE_BODY_FLAT);
     test_dirty_rect(MIND_FACE_BODY_MESH);
     test_first_rect();
+    test_cube_is_round();
     test_accessories();
     test_face_accessories();
     test_body_accessories();

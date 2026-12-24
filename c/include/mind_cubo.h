@@ -362,7 +362,8 @@ const mind_cubo_mesh_t *mind_cubo_mesh_cube(void);
 /** The work memory a mesh needs: its vertices and triangles as one frame sees them, the triangles
  *  of each band of rows (room for the largest box a mesh is drawn in, 640 px), the body's colours
  *  (the 16-bit dither table among them) and a row of cells for each of the two tasks that may draw
- *  rows at once. The same at every box: the cube's is 36,604 bytes, at the watch's 404 px too. It
+ *  rows at once. The same at every box: the watch's cube is 36,604 bytes, at 404 px too; the desktop
+ *  library's (MC_AVATAR_LEVEL 4) 229,624. It
  *  grows with the mesh, about 77 bytes per triangle and 5 per vertex over a fixed 13 KB. */
 size_t mind_cubo_mesh_work_size(const mind_cubo_mesh_t *mesh);
 /** Draws the cube's body from a mesh instead of its flat faces (for another shape, see

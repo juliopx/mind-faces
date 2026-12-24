@@ -138,10 +138,10 @@ A shape the loader was not given is drawn as its flat silhouette, with one conso
 and shape; the loader is not asked for it again. The body accessories are the same: the lean `AvatarView`
 draws hats and neckwear only from `env.accessories`, a loader with the accessories the page offers, and
 leaves out (warned once) any it was not given. For a page with one shape (the cube),
-built with Vite (`examples/vanilla`): 25 JS files and 1,052 KB with `mind-faces/avatar` (the eight body
-accessories among them, the scarf 377 KB), 4 files and 267 KB with `mind-faces/avatar/lean`; inlined into
-one file, 1,054 KB (555 KB gzipped) against 267 KB (118 KB). Either way the page fetches the same 207 KB;
-the accessories' outlines (60 KB, their own chunk) only when a face wears one. `Face`
+built with Vite (`examples/vanilla`): 25 JS files and about 1,125 KB with `mind-faces/avatar` (the eight body
+accessories among them, the scarf 377 KB), 4 files and 276 KB with `mind-faces/avatar/lean`; inlined into
+one file, about 1,127 KB (about 590 KB gzipped) against 276 KB (118 KB). Either way the page fetches the same 207 KB;
+the accessories' outlines (63 KB, their own chunk) only when a face wears one. `Face`
 (`mind-faces/react`) uses `mind-faces/avatar`'s loaders.
 
 ```js
@@ -226,7 +226,7 @@ mouth moves down under them). They react to the expression and to talking, in th
 of the 14 shapes, ride its turns, spins and hops, blur with it and take its sheen in motion; while a head
 accessory is worn the whole face is drawn at 0.8 and a little lower, so the hat fits the box. They show at
 every size, and on the flat silhouette (no GPU, reduced motion, forced colours) as their rest outlines.
-Each one's mesh loads the first time a face wears it (5 to 9 KB a hat, the scarf 377 KB: it is built on
+Each one's mesh loads the first time a face wears it (8 to 30 KB a hat, the scarf 377 KB: it is built on
 each body); until then the face shows its silhouette with the accessory's outline. Without React, pass
 `accessories` in `AvatarView`'s options or call `view.setAccessories(…)`. The face parts themselves are
 `mind-faces/cube`'s (`faceAccessoryParts`, `faceTraits`, `FaceAccessoryMotion`).
@@ -353,12 +353,13 @@ one is stale, and rebakes three shapes (cubo, bola, tetrakonpeito) to compare by
 `tools/accessory-bake.ts` builds the eight body accessories (`copa`, `gorro`, `boina`, `corona`, `lazo`,
 `brote`, `pajarita`, `bufanda`; `src/avatar/accessoryWear.ts`) from the accessories prototype's builders
 (`tools/accessoryBuild.ts`) and seats them on every body (`tools/accessorySeat.ts`, the prototype's
-`seatHat`, `seatFlat` and `mountFor`) at two levels of detail: the web's and the desktop library's, as
-drawn in the prototype, and the watch's (head at most 200 triangles, neck 250). It writes one module per
+`seatHat`, `seatFlat` and `mountFor`) at two levels of detail: the web's and the desktop library's,
+round at the size of a phone's or a car's screen (the scarf, baked for every body and pose, still shows its
+facets there), and the watch's (head at most 200 triangles, neck 250). It writes one module per
 accessory (`src/avatar/accessories/<id>.ts`: int16 positions, octahedral normals and a part byte per
 vertex, `src/avatar/accessoryCodec.ts`), the rest outlines per shape and accessory
 (`src/avatar/accessorySilhouettes.ts`) and the C tables (`../c/src/mc_mesh_accessories.h`, `_l3.c` for the
-watch and `_l4.c` for the desktop library: about 106 KB and 216 KB of flash, the scarf most of it). A
+watch and `_l4.c` for the desktop library: about 113 KB and 304 KB of flash, the scarf most of it). A
 mounted accessory is one mesh and a mount per body; the scarf is built on each body, one topology with
 its own vertices. The bodies that roll (cubo, cojín) also get a track per axis of their rest frame: the
 seat every eighth of a quarter turn, which a renderer blends between (`rollTrackPhase`).

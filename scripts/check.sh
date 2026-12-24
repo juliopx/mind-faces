@@ -64,7 +64,7 @@ fresh_cube_mesh() {
     CUBE_SCRATCH=$(mktemp -d)
     mkdir "$CUBE_SCRATCH/host" "$CUBE_SCRATCH/src"
     cp "$ROOT/c/host/make_cube_mesh.py" "$CUBE_SCRATCH/host/"
-    python3 "$CUBE_SCRATCH/host/make_cube_mesh.py" 2 >/dev/null
+    python3 "$CUBE_SCRATCH/host/make_cube_mesh.py" >/dev/null
     if cmp -s "$CUBE_SCRATCH/src/mc_mesh_cube.c" "$ROOT/c/src/mc_mesh_cube.c"; then rc=0; else rc=1; fi
     rm -rf "$CUBE_SCRATCH"
     CUBE_SCRATCH=""
@@ -82,7 +82,7 @@ step "generated: C header and motion parity table" \
     "Run c/host/sync_faces.sh and commit ts/c/mind_faces.h, c/src/mind_faces.h and c/host/motion_parity.txt." \
     "$ROOT/c/host/sync_faces.sh" --check
 step "generated: the cube's mesh" \
-    "Run 'python3 host/make_cube_mesh.py 2' from c/ and commit c/src/mc_mesh_cube.c (never edit it by hand)." \
+    "Run 'python3 host/make_cube_mesh.py' from c/ and commit c/src/mc_mesh_cube.c (never edit it by hand)." \
     fresh_cube_mesh
 step "generated header compiles as C99 and C++" "Fix ts/c/generate.ts (or the check in ts/c/check/), then run c/host/sync_faces.sh." \
     sh "$TS/c/check/check.sh"

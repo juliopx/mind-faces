@@ -70,7 +70,7 @@ export const C_LEVEL: Readonly<Record<Lod, 3 | 4>> = { watch: 3, web: 4 };
 /** The triangle budget of each level of detail, by slot. */
 export const TRIANGLE_BUDGET: Readonly<Record<Lod, Readonly<Record<'head' | 'neck', number>>>> = {
   watch: { head: 200, neck: 250 },
-  web: { head: 640, neck: 640 },
+  web: { head: 2000, neck: 1000 },
 };
 
 // ── Baking ─────────────────────────────────────────────────────────────────────────────────────

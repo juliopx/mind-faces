@@ -36,7 +36,7 @@ stops at the first failure, saying what to do about it. In order:
 | typecheck | `tsc --noEmit` over the library, the tests, the demo and the tools | fix the type errors |
 | npm package | `scripts/check-package.sh` (`pnpm check:package`): packs the package (its `prepack` builds `dist/`), checks the tarball's contents, runs publint and Are the Types Wrong on it, installs it into an empty project, imports every entry under plain Node (React absent, then present), type-checks a small file against it, and type-checks and builds the web examples (`examples/react-vite`, `examples/vanilla`) with Vite against it | see the failure: the tarball, the manifest, an entry or an example |
 | generated: C header and motion parity table | renders `ts/c/mind_faces.h` and `c/host/motion_parity.txt` aside and compares them with the committed copies | run `c/host/sync_faces.sh` and commit |
-| generated: the cube's mesh | renders `c/src/mc_mesh_cube.c` aside and compares it | run `python3 host/make_cube_mesh.py 2` from `c/` and commit |
+| generated: the cube's mesh | renders `c/src/mc_mesh_cube.c` aside and compares it | run `python3 host/make_cube_mesh.py` from `c/` and commit |
 | generated header compiles | `ts/c/check/check.sh`: the header as C99 and C++, every warning an error | fix `ts/c/generate.ts` |
 | C engine | `make -C c/host` and `cubo_host test`: the engine's tests, including the TS↔C motion parity replay | see the failing checks |
 | C desktop library | `make -C c/desktop test` | see the failing checks |
@@ -67,7 +67,7 @@ outputs together. The check fails while any generated file is stale.
 | `c/src/mc_mesh_shapes.h`, `c/src/mc_mesh_shapes_l3.c`, `c/src/mc_mesh_shapes_l4.c`, `ts/src/avatar/meshes/**`, `ts/src/avatar/silhouettes.ts` | `ts/src/avatar/shapes.ts` and the bake's other inputs (`BAKE_INPUTS` in `ts/tools/avatarBakeOutputs.ts`) | `pnpm bake:avatar` in `ts/` |
 | `c/src/mc_mesh_accessories.h`, `c/src/mc_mesh_accessories_l3.c`, `c/src/mc_mesh_accessories_l4.c`, `ts/src/avatar/accessories/**`, `ts/src/avatar/accessorySilhouettes.ts` | `ts/src/avatar/accessoryWear.ts`, `ts/tools/accessoryBuild.ts`, `ts/tools/accessorySeat.ts` and the bake's other inputs (`ACCESSORY_BAKE_INPUTS` in `ts/tools/accessoryBakeOutputs.ts`) | `pnpm bake:accessories` in `ts/` |
 | `AVATAR_FRAMING` in `ts/src/core/avatarFraming.ts` (a checked table, not a generated file) | the shapes' outlines and meshes and the accessories' outlines (`ts/tools/avatarFraming.ts`) | `pnpm frame:avatars` in `ts/` prints it to paste; after a change to an accessory's shape, bake first, then this, then `pnpm bake:accessories` again (the table is one of the bake's inputs: the scarf's tails stop at the framed box) |
-| `c/src/mc_mesh_cube.c` | `c/host/make_cube_mesh.py` | `python3 host/make_cube_mesh.py 2` from `c/` |
+| `c/src/mc_mesh_cube.c` | `c/host/make_cube_mesh.py` | `python3 host/make_cube_mesh.py` from `c/` |
 | `c/host/goldens/*.png` | the C renderer | `pnpm goldens:update` in `ts/` (only for a change you meant) |
 
 The rest of `c/` (the renderer, the motion, the glyph drawings) is a hand-written port of the

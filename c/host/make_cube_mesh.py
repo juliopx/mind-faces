@@ -2,82 +2,94 @@
 """Writes src/mc_mesh_cube.c: Mind's cube as a 3D mesh (a box of half-side h with every edge
 rounded by a sphere of radius R), whose outline at any turn is the hull of the inner cube grown by R.
 Each face is a grid: the flat square, half of each edge's quarter cylinder and a third of each
-corner's sphere octant, n steps per 45 degrees.
+corner's sphere octant, n steps per 45 degrees. The file holds two of them, as the other shapes have two
+levels: a build of MC_AVATAR_LEVEL 4 (the desktop library: phones, cars) compiles the fine one, whose edges
+look round at MIND_FACE_MAX_MESH_SIZE; any other build (the watch) the coarse one.
 
 The rounder cube (motion v2): the shapes prototype's rounded box, core 0.137 and
 radius 0.14 (it was 0.167 and 0.11, the drawn cube's proportions), at the drawn cube's size at rest:
 the corner-on hexagon keeps its inradius h·√2 + R = HALF·√2, so the cube is as wide as before and as
 the web's, only softer. The drawn (flat) cube keeps its radius of 11.
 
-    python3 host/make_cube_mesh.py [n]      (n = 3 by default)
+    python3 host/make_cube_mesh.py [coarse] [fine]      (coarse = 2 and fine = 8 by default)
 """
 import math, sys
 
-n = int(sys.argv[1]) if len(sys.argv) > 1 else 3
 HALF = 24.5                                     # CUBE_HALF: the hexagon's inradius over √2
 CORE_PER_RADIUS = 0.137 / 0.14                  # the prototype's sdBox(p, 0.137, 0.14)
 RADIUS = HALF / (1 / math.sqrt(2) + CORE_PER_RADIUS)
 h = HALF - RADIUS / math.sqrt(2)                # = CORE_PER_RADIUS · RADIUS
-tan = [math.tan(math.radians(-45 + 45 * i / n)) for i in range(n + 1)] + [math.tan(math.radians(45 * i / n)) for i in range(n + 1)]
-off = [-h] * (n + 1) + [h] * (n + 1)
-N = 2 * n + 2
 
-verts, index, tris = [], {}, []
-def vertex(p, d):
-    key = tuple(round(c * 4096) for c in p)
-    if key not in index:
-        index[key] = len(verts)
-        verts.append((p, d))
-    return index[key]
+def cube(n):
+    tan = [math.tan(math.radians(-45 + 45 * i / n)) for i in range(n + 1)] + [math.tan(math.radians(45 * i / n)) for i in range(n + 1)]
+    off = [-h] * (n + 1) + [h] * (n + 1)
+    N = 2 * n + 2
 
-for a in range(3):
-    for s in (1, -1):
-        u, v = (a + 1) % 3, (a + 2) % 3
-        if s < 0: u, v = v, u          # u x v points out of the face
-        grid = [[0] * N for _ in range(N)]
-        for i in range(N):
-            for j in range(N):
-                d = [0.0, 0.0, 0.0]
-                d[u], d[v], d[a] = tan[i], tan[j], float(s)
-                l = math.sqrt(sum(c * c for c in d))
-                d = [c / l for c in d]
-                p = [0.0, 0.0, 0.0]
-                p[u], p[v], p[a] = off[i], off[j], s * h
-                grid[i][j] = vertex([p[k] + RADIUS * d[k] for k in range(3)], d)
-        for i in range(N - 1):
-            for j in range(N - 1):
-                q = [grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]]
-                # the diagonal that leaves the corner's own vertex: the two halves mirror each other
-                if (i < n) == (j < n): tris += [(q[0], q[1], q[2]), (q[0], q[2], q[3])]
-                else: tris += [(q[0], q[1], q[3]), (q[1], q[2], q[3])]
+    verts, index, tris = [], {}, []
+    def vertex(p, d):
+        key = tuple(round(c * 4096) for c in p)
+        if key not in index:
+            index[key] = len(verts)
+            verts.append((p, d))
+        return index[key]
 
-edge = {}
-for t, tr in enumerate(tris):
-    for e in range(3):
-        k = (tr[e], tr[(e + 1) % 3])
-        assert k not in edge, "an edge used twice the same way"
-        edge[k] = t
-adj = []
-for tr in tris:
-    for e in range(3):
-        adj.append(edge[(tr[(e + 1) % 3], tr[e])])   # a closed surface: every edge has its other side
-assert len(verts) < 65535
+    for a in range(3):
+        for s in (1, -1):
+            u, v = (a + 1) % 3, (a + 2) % 3
+            if s < 0: u, v = v, u          # u x v points out of the face
+            grid = [[0] * N for _ in range(N)]
+            for i in range(N):
+                for j in range(N):
+                    d = [0.0, 0.0, 0.0]
+                    d[u], d[v], d[a] = tan[i], tan[j], float(s)
+                    l = math.sqrt(sum(c * c for c in d))
+                    d = [c / l for c in d]
+                    p = [0.0, 0.0, 0.0]
+                    p[u], p[v], p[a] = off[i], off[j], s * h
+                    grid[i][j] = vertex([p[k] + RADIUS * d[k] for k in range(3)], d)
+            for i in range(N - 1):
+                for j in range(N - 1):
+                    q = [grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]]
+                    # the diagonal that leaves the corner's own vertex: the two halves mirror each other
+                    if (i < n) == (j < n): tris += [(q[0], q[1], q[2]), (q[0], q[2], q[3])]
+                    else: tris += [(q[0], q[1], q[3]), (q[1], q[2], q[3])]
+
+    edge = {}
+    for t, tr in enumerate(tris):
+        for e in range(3):
+            k = (tr[e], tr[(e + 1) % 3])
+            assert k not in edge, "an edge used twice the same way"
+            edge[k] = t
+    adj = []
+    for tr in tris:
+        for e in range(3):
+            adj.append(edge[(tr[(e + 1) % 3], tr[e])])   # a closed surface: every edge has its other side
+    assert len(verts) < 65535
+    return verts, tris, adj
 
 f = lambda c: "%.6gf" % c if ("." in "%.6g" % c or "e" in "%.6g" % c) else "%.6g.0f" % c
-out = ["/* Generated by host/make_cube_mesh.py %d: do not edit. Mind's cube as a 3D mesh: %d vertices, %d" % (n, len(verts), len(tris)),
-       " * triangles, %d steps per 45 degrees of rounding; a box of half-side %.4f rounded by %.4f. */" % (n, h, RADIUS),
+
+def tables(n):
+    verts, tris, adj = cube(n)
+    out = ["/* %d steps per 45 degrees: %d vertices, %d triangles. */" % (n, len(verts), len(tris)),
+           "static const float POS[%d] = {" % (len(verts) * 3)]
+    out += ["    " + ", ".join(f(c) for c in p) + "," for p, _ in verts]
+    out += ["};", "static const float NRM[%d] = {" % (len(verts) * 3)]
+    out += ["    " + ", ".join(f(c) for c in d) + "," for _, d in verts]
+    out += ["};", "static const uint16_t TRI[%d] = {" % (len(tris) * 3)]
+    out += ["    " + "  ".join("%d, %d, %d," % t for t in tris[i:i + 6]) for i in range(0, len(tris), 6)]
+    out += ["};", "static const uint16_t ADJ[%d] = {" % (len(tris) * 3)]
+    out += ["    " + " ".join("%d," % x for x in adj[i:i + 18]) for i in range(0, len(adj), 18)]
+    out += ["};", "static const mind_cubo_mesh_t MESH = {%d, %d, POS, NRM, TRI, ADJ};" % (len(verts), len(tris))]
+    print("%d steps: %d vertices, %d triangles" % (n, len(verts), len(tris)))
+    return out
+
+coarse = int(sys.argv[1]) if len(sys.argv) > 1 else 2
+fine = int(sys.argv[2]) if len(sys.argv) > 2 else 8
+out = ["/* Generated by host/make_cube_mesh.py %d %d: do not edit. Mind's cube as a 3D mesh, a box of half-side" % (coarse, fine),
+       " * %.4f rounded by %.4f, at two levels of detail; a build compiles only its own. */" % (h, RADIUS),
        '#include "mind_cubo.h"', "",
-       "static const float POS[%d] = {" % (len(verts) * 3)]
-out += ["    " + ", ".join(f(c) for c in p) + "," for p, _ in verts]
-out += ["};", "static const float NRM[%d] = {" % (len(verts) * 3)]
-out += ["    " + ", ".join(f(c) for c in d) + "," for _, d in verts]
-out += ["};", "static const uint16_t TRI[%d] = {" % (len(tris) * 3)]
-out += ["    " + "  ".join("%d, %d, %d," % t for t in tris[i:i + 6]) for i in range(0, len(tris), 6)]
-out += ["};", "static const uint16_t ADJ[%d] = {" % (len(tris) * 3)]
-out += ["    " + " ".join("%d," % x for x in adj[i:i + 18]) for i in range(0, len(adj), 18)]
-out += ["};", "",
-        "const mind_cubo_mesh_t *mind_cubo_mesh_cube(void)", "{",
-        "    static const mind_cubo_mesh_t mesh = {%d, %d, POS, NRM, TRI, ADJ};" % (len(verts), len(tris)),
-        "    return &mesh;", "}", ""]
+       "#if defined(MC_AVATAR_LEVEL) && MC_AVATAR_LEVEL == 4", ""]
+out += tables(fine) + ["", "#else", ""] + tables(coarse) + ["", "#endif", ""]
+out += ["const mind_cubo_mesh_t *mind_cubo_mesh_cube(void) { return &MESH; }", ""]
 open(__file__.rsplit("/host/", 1)[0] + "/src/mc_mesh_cube.c", "w").write("\n".join(out))
-print("%d vertices, %d triangles" % (len(verts), len(tris)))
